@@ -15,6 +15,8 @@ The profile (`server/pulse-sources/event-wire-profiles.js`) says where the title
 |---|---|---|---|
 | `dpl_cms_events_v1` | DPL CMS, the shared CMS of Danish public libraries | `/api/v1/events`, a JSON array of upcoming events with UTC-offset instants | Branch address only. Points come from the reviewed venue registry. |
 | `nuxt_wordpress_acf_events_v1` | Headless WordPress event posts with an ACF `information` group, rendered by Nuxt (goteborg.com) | The `__NUXT_DATA__` state the public page embeds. One page fetch carries every listed event and occurrence. | The publisher's map pin, used only when it has street-level detail. A city or area pin stays mapless. |
+| `wordpress_event_manager_time_v1` | Event Manager (WordPress REST), run by Helsingborg for nine Skåne municipalities | `/wp/v2/event/time`, asked for the window and for a radius around the anchor (rounded to about 110 m). Numbered pages, at most 5. | The venue point, used when the venue has a street address. Links are the organiser's `event_link`; the platform has no public page per event, and none is constructed. |
+| `turid_v8_events` | TURID v8, a regional tourism database (Visit Värmland) | `/api/v8/events?from&to`, numbered pages until `total_pages`, at most 10. No place filter exists for events, so rows near the anchor are kept first when the row limit applies. | The first place's point, used when it has a street address. An event at several places has no single point. Links are the API's Swedish slug on the row's reviewed `source_url`. |
 
 ## Rules the adapter keeps
 
@@ -22,10 +24,13 @@ The profile (`server/pulse-sources/event-wire-profiles.js`) says where the title
 - **Explicit series grouping:** Nuxt post IDs and DPL `series.uuid` group accepted occurrences from the same publisher, title and venue into one Live row per bucket. Its `occurrences` list retains every accepted slot, identity, timezone and individual source link. Card and sheet expand that list. Matching titles alone never establish recurrence. Provider and browse limits still apply and remain reported as partial/truncated coverage.
 - **Written dates before timezone conversion:** the bounded scan considers up to 5000 source slots and filters written dates before the 400-slot conversion budget. Floating clocks use the source's reviewed local day. Explicit UTC offsets retain two days of slack because written offset and venue zone can differ by up to 28 hours. The converted local-day filter stays authoritative.
 - **No guessed times.** A clock is used only when the source states it. A missing or backwards end is left out, never guessed. Floating local clocks are converted in the row's IANA timezone, including clock changes.
-- **Dropped records:** cancelled records, online-only records and records outside the window.
-- **Bounded fetch:** one bounded fetch, same-origin redirects only, and no provider-supplied URLs are followed.
+- **Dropped records:** cancelled records and occasions, online-only records and records outside the window.
+- **Date plus clock:** a profile can state an occasion as a date field and a clock field. TURID's `00:00:00` without an end clock is its "no time" value, so such an occasion stays a date.
+- **Bounded fetch:** one fetch, or one query over numbered pages that share one deadline and one byte budget. Same-origin redirects only, and no provider-supplied URLs are followed. Completed pages survive a later page's failure and are reported as truncated.
+- **Anchor to a third party:** only profiles whose platform filters by place receive the anchor, rounded to three decimals, with the walking radius in whole kilometres (1–10). A profile that needs the anchor is unavailable without one; it never falls back to a region-wide query.
+- **Regional rows do not attest local scope.** A source covering a county or several municipalities uses an `official_regional_*` family, so a row without a point is never shown as evidence for every place in that region.
 - **Body bound:** declared excessive lengths are rejected before reading, and native streams are cancelled as soon as the byte cap is exceeded.
-- **Robots:** both sources allow the paths used. Göteborg & Co's CMS API (`cms.goteborg.com`) is robots-excluded and is not used.
+- **Robots:** every source allows the paths used. Göteborg & Co's CMS API (`cms.goteborg.com`) is robots-excluded and is not used.
 - **Unknown reuse terms:** rows stay `pulse_only` with `terms_status: "unknown"`, like the existing Barcelona and Rome rows.
 
 ## Reviewed venue registry
@@ -56,4 +61,4 @@ Request-time discovery has a cancellable 30-second total budget within the exist
 
 4. **Review the diff** of `config/reviewed-event-venues.json`, then run `node --test tests/mapped-event-source-provider.test.js`.
 
-**Next platform profiles:** Helsingborg's Event Manager API (WordPress REST) and Visit Värmland's TURID v8 API. Both carry coordinates and occurrence lists.
+**Next platform profiles:** Sitevision app state (`AppRegistry.registerInitialState`; Linköping, Kalmar, Sundsvall) and Deichman's Next.js state (Oslo).

@@ -74,6 +74,8 @@ test("reviewed local profile selects two independent event publishers around Sim
       "dpl-aalborg-libraries",
       "dpl-randers-libraries",
       "dpl-vejle-libraries",
+      "helsingborg-event-manager",
+      "turid-visit-varmland",
     ],
   );
   assert.equal(new Set(feeds.map((feed) => feed.source_identity)).size, feeds.length);
@@ -120,7 +122,8 @@ test("reviewed open regional events API covers nearby anchors without becoming a
   assert.equal(plan[0].kind, "linked_events");
   assert.equal(plan[0].license, "CC-BY 4.0");
   assert.deepEqual(buildAnchorEventSourcePlan({ anchor: { lat: 60.2055, lng: 24.6559 }, registry }).map((s) => s.id), ["helsinki-region-linked-events"]);
-  assert.equal(buildAnchorEventSourcePlan({ anchor: { lat: 55.7029, lng: 13.1929 }, registry }).length, 0);
+  // Kalmar has no reviewed source: a regional API never becomes a fallback outside its own area.
+  assert.equal(buildAnchorEventSourcePlan({ anchor: { lat: 56.6634, lng: 16.3568 }, registry }).length, 0);
   let requestedUrl;
   const result = await collectAnchorEvents({
     anchor, now: "2026-09-25T10:00:00Z", selectedDate: "2026-09-25", registry,
@@ -197,11 +200,15 @@ test("reviewed local profile selects Malmö's current calendar and excludes the 
     registry,
   });
 
+  // Malmö lies inside the bounding box of the Skåne municipalities that share
+  // Helsingborg's Event Manager; that API is asked by distance from the anchor.
   assert.deepEqual(malmoPlan.map((source) => source.id), [
     "malmo-municipal-calendar",
+    "helsingborg-event-manager",
   ]);
   assert.deepEqual(malmoPlan.map((source) => source.kind), [
     "sitevision_calendar",
+    "mapped_events",
   ]);
   assert.ok(malmoPlan.every((source) => source.source_tier === "official"));
   assert.equal(

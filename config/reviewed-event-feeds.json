@@ -424,5 +424,62 @@
     "reviewed_at": "2026-10-13",
     "review_scope": "Public library calendar (DPL CMS events API): factual title, start/end, branch, address and link only; no descriptions or images. Reuse terms unknown; branch points come from the reviewed venue registry.",
     "pulse_only": true
+  },
+  {
+    "id": "helsingborg-event-manager",
+    "label": "Helsingborgs evenemangsdatabas",
+    "adapter": "mapped_events",
+    "wire_profile": "wordpress_event_manager_time_v1",
+    "endpoint": "https://api.helsingborg.se/event/json/wp/v2/event/time",
+    "bbox": [
+      12.5396323,
+      55.1370957,
+      13.9633125,
+      56.4277838
+    ],
+    "timezone": "Europe/Stockholm",
+    "source_language": "sv",
+    "source_tier": "official",
+    "confidence": "medium",
+    "source_family": "official_regional_event_api",
+    "source_identity": "api.helsingborg.se",
+    "page_size": 150,
+    "horizon_days": 8,
+    "license": null,
+    "terms_status": "unknown",
+    "status": "active",
+    "runtime_policy": "bounded_refresh",
+    "reviewed_at": "2026-10-15",
+    "review_scope": "Helsingborg's public Event Manager API, shared by Helsingborg, Landskrona, Ängelholm, Örkelljunga, Höör, Hörby, Eslöv, Skurup and Trelleborg (bbox = union of their OSM boundaries). Queried by window and by distance from the anchor rounded to ~110 m; robots allow. Factual title, occasions, venue, street-level point and organiser link only. Reuse terms unknown.",
+    "pulse_only": true
+  },
+  {
+    "id": "turid-visit-varmland",
+    "label": "Visit Värmland (TURID)",
+    "adapter": "mapped_events",
+    "wire_profile": "turid_v8_events",
+    "endpoint": "https://turid.visitvarmland.com/api/v8/events",
+    "source_url": "https://www.visitvarmland.com/",
+    "bbox": [
+      11.6911282,
+      58.725326,
+      14.475715,
+      61.0560011
+    ],
+    "timezone": "Europe/Stockholm",
+    "source_language": "sv",
+    "source_tier": "official",
+    "confidence": "medium",
+    "source_family": "official_regional_tourism_database",
+    "source_identity": "turid.visitvarmland.com",
+    "page_size": 400,
+    "horizon_days": 8,
+    "license": null,
+    "terms_status": "unknown",
+    "status": "active",
+    "runtime_policy": "bounded_refresh",
+    "reviewed_at": "2026-10-15",
+    "review_scope": "Visit Värmland's documented TURID v8 events API for Värmland län (bbox = OSM county boundary), queried by window; robots allow. Event links are the API's own Swedish slugs on visitvarmland.com (sampled: 200 with matching titles). Factual title, occasions, place, point and link only. Reuse terms unknown.",
+    "pulse_only": true
   }
 ]

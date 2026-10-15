@@ -40,6 +40,8 @@ const MAX_HORIZON_DAYS = 31;
 const MAX_RECORDS = 5000;
 const MAX_OCCURRENCES_PER_RECORD = 400;
 const MAX_TITLE_LENGTH = 200;
+const MAX_PAGES = 20;
+const MAX_GEO_RADIUS_KM = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function buildDescriptor(options = {}) {
@@ -90,17 +92,16 @@ function createMappedEventSourceProvider(providerOptions = {}) {
           const window = collectionWindow(collectionContext.date, timezone, providerOptions);
           if (!window) return emptyCollection("unavailable", "collection_context_unavailable");
 
-          const fetched = await fetchBoundedText(fetcher, endpoint, {
+          const read = await readSourceRecords(fetcher, endpoint, profile, {
+            window,
+            anchor: providerOptions.anchor,
+            radiusM: providerOptions.radiusM,
             timeoutMs: clampInteger(providerOptions.timeoutMs, 50, 60000, DEFAULT_TIMEOUT_MS),
             maxBytes: clampInteger(providerOptions.maxBytes, 1024, MAX_BYTES, DEFAULT_MAX_BYTES),
-            accept: profile.payload === "json" ? "application/json" : "text/html",
             userAgent: providerOptions.userAgent,
           });
-          if (!fetched.ok) return emptyCollection("failed", fetched.reason);
-
-          const state = parseState(profile.payload, fetched.text);
-          const records = state == null ? null : selectRecords(state, profile.records);
-          if (!records) return emptyCollection("failed", "source_payload_invalid");
+          if (!read.ok) return emptyCollection(read.status || "failed", read.reason);
+          const records = read.records;
 
           const registry = providerOptions.venueRegistry instanceof Map
             ? providerOptions.venueRegistry
@@ -112,6 +113,7 @@ function createMappedEventSourceProvider(providerOptions = {}) {
             endpoint,
             registry,
             window,
+            publicBaseUrl: httpUrl(providerOptions.sourceUrl),
             sourceLanguage: normalizeLanguage(providerOptions.sourceLanguage),
             retrievedAt: new Date().toISOString(),
           };
@@ -125,12 +127,17 @@ function createMappedEventSourceProvider(providerOptions = {}) {
           }
           if (records.length > 0 && mappedRecords === 0) return emptyCollection("failed", "source_payload_invalid");
 
-          rows.sort((left, right) => sortKey(left).localeCompare(sortKey(right)) || left.id.localeCompare(right.id));
+          // A region-wide source can list more than the row limit. Rows with a
+          // point near the anchor go first, then rows without a point (later
+          // geometry gates decide those), so the limit drops distant rows.
+          const near = (row) => anchorRank(row, providerOptions.anchor, providerOptions.radiusM);
+          rows.sort((left, right) => near(left) - near(right) ||
+            sortKey(left).localeCompare(sortKey(right)) || left.id.localeCompare(right.id));
           const seen = new Set();
           const unique = rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
           const limit = clampInteger(providerOptions.limit, 1, MAX_LIMIT, DEFAULT_LIMIT);
           const kept = unique.slice(0, limit);
-          const truncated = unique.length > kept.length || records.length > MAX_RECORDS || mapping.occurrenceTruncated;
+          const truncated = unique.length > kept.length || records.length > MAX_RECORDS || mapping.occurrenceTruncated || read.truncated;
           return {
             events: [],
             signals: [],
@@ -183,6 +190,73 @@ async function readMappedSourceVenues({ endpoint, wireProfile, fetcher, timeoutM
   return { ok: true, reason: null, venues };
 }
 
+/**
+ * Read a profile's records: one fetch, or the profile's bounded query and
+ * numbered pages. A query states the collection window and, when the platform
+ * filters by place, the anchor rounded to about 110 m and the walking radius.
+ * One deadline and one byte budget cover every page. Evidence from completed
+ * pages survives a later page's failure and is reported as truncated.
+ */
+async function readSourceRecords(fetcher, endpoint, profile, options) {
+  const request = profile.request || null;
+  const accept = profile.payload === "json" ? "application/json" : "text/html";
+  const paged = Boolean(request?.page_param);
+  const maxPages = paged ? clampInteger(request.max_pages, 1, MAX_PAGES, 10) : 1;
+  const deadline = Date.now() + options.timeoutMs;
+  let remainingBytes = options.maxBytes;
+  const records = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    let url;
+    try {
+      url = buildRequestUrl(endpoint, request, { ...options, page });
+    } catch (_error) {
+      return { ok: false, status: "unavailable", reason: "source_endpoint_unavailable" };
+    }
+    if (!url) return { ok: false, status: "unavailable", reason: "trusted_anchor_unavailable" };
+    const timeLeft = deadline - Date.now();
+    if (timeLeft < 50 || remainingBytes < 1024) {
+      return page === 1 ? { ok: false, reason: "source_timeout" } : { ok: true, records, truncated: true };
+    }
+    const fetched = await fetchBoundedText(fetcher, url, { timeoutMs: timeLeft, maxBytes: remainingBytes, accept, userAgent: options.userAgent });
+    const state = fetched.ok ? parseState(profile.payload, fetched.text) : null;
+    const pageRecords = state == null ? null : selectRecords(state, profile.records);
+    if (!pageRecords) {
+      const reason = fetched.ok ? "source_payload_invalid" : fetched.reason;
+      return page === 1 ? { ok: false, reason } : { ok: true, records, truncated: true };
+    }
+    remainingBytes -= Buffer.byteLength(fetched.text, "utf8");
+    records.push(...pageRecords);
+    if (!paged) break;
+    const totalPages = request.total_pages_path ? Number(readPath(state, request.total_pages_path)) : Number.NaN;
+    const lastPage = Number.isFinite(totalPages) ? page >= totalPages : pageRecords.length < request.per_page;
+    if (lastPage) break;
+    if (page === maxPages) return { ok: true, records, truncated: true };
+  }
+  return { ok: true, records, truncated: false };
+}
+
+function buildRequestUrl(endpoint, request, { window, anchor, radiusM, page }) {
+  const url = new URL(endpoint);
+  if (!request) return url.toString();
+  if (request.date_params) {
+    url.searchParams.set(request.date_params.from, window.startDate);
+    url.searchParams.set(request.date_params.to, window.endDate);
+  }
+  if (request.geo_params) {
+    const lat = Number(anchor?.lat);
+    const lng = Number(anchor?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    url.searchParams.set(request.geo_params.latlng, `${lat.toFixed(3)},${lng.toFixed(3)}`);
+    const km = Math.min(MAX_GEO_RADIUS_KM, Math.max(1, Math.ceil((Number(radiusM) || 3000) / 1000)));
+    url.searchParams.set(request.geo_params.distance_km, String(km));
+  }
+  if (request.page_param) {
+    url.searchParams.set(request.page_param, String(page));
+    if (request.per_page_param) url.searchParams.set(request.per_page_param, String(request.per_page));
+  }
+  return url.toString();
+}
+
 function parseState(kind, text) {
   if (kind === "json") {
     try {
@@ -228,7 +302,8 @@ function mapRecord(record, context) {
   const locationType = scalarString(readPath(record, fields.location_type));
   if (locationType && (profile.online_location_types || []).includes(locationType.toLowerCase())) return [];
 
-  const sourceUrl = httpUrl(readPath(record, fields.url));
+  const sourceUrl = httpUrl(readPath(record, fields.url)) ||
+    publicPathUrl(readPath(record, fields.url_path), context.publicBaseUrl);
   const venue = cleanText(readPath(record, fields.venue));
   const street = cleanText(readPath(record, fields.street)) || joinStreet(
     cleanText(readPath(record, fields.street_name)),
@@ -288,13 +363,50 @@ function mapRecord(record, context) {
 function occurrenceSlots(record, spec, window) {
   const list = readPath(record, spec.path);
   if (!Array.isArray(list)) return null;
-  const scanned = list.slice(0, MAX_RECORDS)
-    .map((entry) => ({ start: readPath(entry, spec.start), end: readPath(entry, spec.end), allDay: false }));
+  // A slot the publisher marks cancelled is not an occurrence. It still shows
+  // the record is readable, like a slot outside the window.
+  const listed = list.slice(0, MAX_RECORDS);
+  const scanned = listed
+    .filter((entry) => !slotCancelled(entry, spec))
+    .map((entry) => ({ start: slotValue(entry, spec.start, spec.start_date, spec.start_time),
+      end: slotValue(entry, spec.end, spec.end_date, spec.end_time, spec.start_date), allDay: false }));
+  const cancelled = listed.length - scanned.length;
+  if (spec.blank_clock_is_date) {
+    for (const slot of scanned) {
+      if (typeof slot.start === "string" && blankClock(slot)) {
+        slot.start = slot.start.slice(0, 10);
+        slot.end = typeof slot.end === "string" ? slot.end.slice(0, 10) : slot.end;
+      }
+    }
+  }
   // Bound cheap written-date inspection separately; only potentially relevant
   // slots spend the conversion budget. Offset instants retain one day's slack.
   const relevant = window ? scanned.filter(slot => slotMayOverlap(slot, window)) : scanned;
-  return { slots: relevant.slice(0, MAX_OCCURRENCES_PER_RECORD), outsideWindow: scanned.length - relevant.length,
+  return { slots: relevant.slice(0, MAX_OCCURRENCES_PER_RECORD), outsideWindow: scanned.length - relevant.length + cancelled,
     truncated: list.length > MAX_RECORDS || relevant.length > MAX_OCCURRENCES_PER_RECORD };
+}
+
+function slotCancelled(entry, spec) {
+  const status = scalarString(readPath(entry, spec.status));
+  return Boolean(status && (spec.skip_statuses || []).includes(status.toLowerCase()));
+}
+
+// A slot's start or end: one field, or a date field plus a clock field. A
+// clock the platform uses for "no time" (`00:00:00` without an end clock) is
+// not a stated time, so the slot stays a date. An end clock without its own
+// date takes the slot's start date; a resulting end before the start is
+// dropped later, never moved to the next day.
+function slotValue(entry, path, datePath, timePath, fallbackDatePath = null) {
+  if (path) return readPath(entry, path);
+  const date = scalarString(readPath(entry, datePath)) || (fallbackDatePath ? scalarString(readPath(entry, fallbackDatePath)) : null);
+  if (!date) return null;
+  const time = scalarString(readPath(entry, timePath));
+  if (!time || !/^\d{2}:\d{2}(?::\d{2})?$/.test(time)) return date;
+  return `${date}T${time}`;
+}
+
+function blankClock(slot) {
+  return /T00:00(?::00)?$/.test(slot.start || "") && (!slot.end || /T00:00(?::00)?$/.test(slot.end) || normalizeSourceEventDate(slot.end));
 }
 
 // Cheap pre-filter on the written dates before timezone conversion,
@@ -360,6 +472,8 @@ function venueGeometry(record, { profile, street, postalCode, country, registry,
   const lng = Number(readPath(record, fields.lng));
   const hasPin = fields.lat && fields.lng && readPath(record, fields.lat) != null && readPath(record, fields.lng) != null &&
     Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+  const venues = profile.single_venue_path ? readPath(record, profile.single_venue_path) : null;
+  if (Array.isArray(venues) && venues.length > 1) return null;
   if (hasPin) {
     const required = profile.geometry_requires_any || [];
     const precise = required.length === 0 || required.some((key) => cleanText(readPath(record, fields[key])));
@@ -383,6 +497,18 @@ function inWindow(atom, window) {
   const startsOn = atom.starts_on;
   const endsOn = atom.ends_on || startsOn;
   return Boolean(startsOn) && endsOn >= window.startDate && startsOn <= window.endDate;
+}
+
+function anchorRank(atom, anchor, radiusM) {
+  const lat = Number(anchor?.lat);
+  const lng = Number(anchor?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return 0;
+  if (!Number.isFinite(atom.lat) || !Number.isFinite(atom.lng)) return 1;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(atom.lat - lat);
+  const dLng = toRad(atom.lng - lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat)) * Math.cos(toRad(atom.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h)) <= (Number(radiusM) || 3000) ? 0 : 2;
 }
 
 function sortKey(atom) {
@@ -498,6 +624,20 @@ function httpUrl(value) {
   try {
     const url = new URL(raw);
     return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+// A publisher slug ("evenemang/musik/konsert") on the reviewed public site. A
+// value that is absolute, protocol-relative or climbs out of the site is not a
+// slug and gives no link.
+function publicPathUrl(value, base) {
+  const path = scalarString(value);
+  if (!path || !base || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//") || path.split("/").includes("..")) return null;
+  try {
+    const url = new URL(path.replace(/^\/+/, ""), base.endsWith("/") ? base : `${base}/`);
+    return new URL(base).host === url.host && url.pathname.length > 1 ? url.toString() : null;
   } catch (_error) {
     return null;
   }

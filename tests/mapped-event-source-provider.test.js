@@ -219,7 +219,7 @@ test("reviewed manifest rows bind Göteborg and Danish libraries to known wire p
   const feeds = registry().filter((feed) => feed.adapter === "mapped_events");
   assert.ok(feeds.length >= 7);
   for (const feed of feeds) {
-    assert.ok(["dpl_cms_events_v1", "nuxt_wordpress_acf_events_v1"].includes(feed.wire_profile), feed.id);
+    assert.ok(require("../server/pulse-sources/event-wire-profiles").resolveWireProfile(feed.wire_profile), feed.id);
     assert.ok(feed.timezone && feed.source_language, feed.id);
     assert.equal(feed.pulse_only, true, `${feed.id}: unknown reuse terms stay Pulse-only`);
     assert.equal(feed.terms_status, "unknown");

@@ -287,6 +287,8 @@ function normalizeEventFeedRow(f, index = 0) {
       : null,
     event_path_prefix: firstString(f.event_path_prefix, f.eventPathPrefix),
     wire_profile: firstString(f.wire_profile, f.wireProfile),
+    // The reviewed public site a profile's slug paths resolve against.
+    source_url: firstString(f.source_url, f.sourceUrl),
     // Configuring an endpoint proves collection intent, not ownership or
     // official status. Missing review metadata stays conservative.
     source_tier: f.source_tier != null ? String(f.source_tier) : "unknown",
@@ -1435,6 +1437,8 @@ function createLocalEventProvider(source, { anchor, fetcher, radiusM, timeoutMs,
       id: source.id,
       status: "active",
       wireProfile: source.wire_profile || undefined,
+      anchor,
+      radiusM,
       timezone: source.timezone || source.fallback_timezone || undefined,
       sourceLanguage: source.source_language || undefined,
       limit: source.page_size || undefined,
