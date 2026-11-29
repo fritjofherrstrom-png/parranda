@@ -5,7 +5,7 @@ const { once } = require('node:events');
 const { chromium } = require('playwright-core');
 const { buildApp } = require('../server/app');
 
-test('built landing and saved day render Archivo from localhost at mobile and desktop widths', { timeout: 30000 }, async t => {
+test('landing and saved day render their self-hosted typefaces at mobile and desktop widths', { timeout: 30000 }, async t => {
   const host = '127.0.0.1';
   const app = buildApp({ placeSuggestions: null, placeResolver: null, openDataLoader: null,
     eventSupply: null, sourceCatalog: null, reviewedPlaceSource: null, weatherProvider: async () => null });
@@ -21,7 +21,7 @@ test('built landing and saved day render Archivo from localhost at mobile and de
   t.after(() => browser.close());
   const context = await browser.newContext();
   // Even without a third-party connection, these two routes can render the
-  // approved variable face. Exercise the real compiled CSS and static handler.
+  // intended typefaces. Exercise the real compiled CSS and static handler.
   await context.route(url => url.origin !== origin, route => route.abort());
   const date = '2026-11-19';
   const place = 'Łódź';
@@ -53,8 +53,8 @@ test('built landing and saved day render Archivo from localhost at mobile and de
   });
 
   for (const [width, lang, pathname, title, stretch, weight] of [
-    [320, 'sv', '/', /nästa stopp/i, '125%', '900'],
-    [1440, 'en', '/', /next stop/i, '125%', '900'],
+    [320, 'sv', '/', /nästa stopp/i, '99%', '690'],
+    [1440, 'en', '/', /next stop/i, '99%', '690'],
     [390, 'sv', '/anywhere?saved=font-fixture', /en dag i łódź/i, '112%', '900'],
     [1440, 'en', '/anywhere?saved=font-fixture', /a day in łódź/i, '112%', '900'],
   ]) {
@@ -69,8 +69,10 @@ test('built landing and saved day render Archivo from localhost at mobile and de
     const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'h1' });
     const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
     const label = `${pathname} ${lang} at ${width}px`;
-    assert.ok(fonts.length > 0 && fonts.every(font => /^Archivo\b/.test(font.familyName) && font.isCustomFont),
-      `${label}: ${JSON.stringify(fonts)}`);
+    const expectedFamilies = pathname === '/' ? ['Archivo', 'Instrument Serif'] : ['Archivo'];
+    const renderedFamilies = fonts.map(font => font.familyName.replace(/^Archivo\b.*/, 'Archivo'));
+    assert.deepEqual([...new Set(renderedFamilies)].sort(), expectedFamilies, label);
+    assert.ok(fonts.every(font => font.isCustomFont), `${label}: ${JSON.stringify(fonts)}`);
     const metrics = await heading.evaluate(element => {
       const style = getComputedStyle(element);
       return { stretch: style.fontStretch, weight: style.fontWeight, scrollWidth: document.documentElement.scrollWidth };

@@ -19,7 +19,7 @@ source of truth; this is the map.
 | Stacking | `--p-z-raised`, `-popover`, `-map-control`, `-map-tooltip`, `-map-overlay`, `-sheet`, low to high | `z-(--p-z-…)` |
 | Text sizes | `text-10/11/13/15/17` in `tailwind.css` (rem) | a numbered size with no `--text-N` in `@theme` produces no CSS; a contract test fails on one |
 | Motion | `--p-ease-out`, the curve inside the `parranda-panel-in`, `parranda-ring-once` and `parranda-ring` keyframes and the icon swap; `--p-ease-drawer` (the iOS sheet curve) for the Live sheet's rise | transitions use `ease-out`; entrances `motion-safe:animate-panel-in`, `motion-safe:animate-ring-once`, `motion-safe:animate-ring-pending`; classes `icon-swap`, `live-sheet-scrim`, `live-sheet-panel` |
-| Type roles | `type-display`, `type-title`, `type-eyebrow`, `type-data` — one family, Archivo: wide for display, narrow (88 %) with lining tabular figures for labels and data, in the case they are written in | |
+| Type roles | `type-display`, `type-title`, `type-eyebrow`, `type-data` — Archivo: wide for display, narrow (88 %) with lining tabular figures for labels and data, in the case they are written in | |
 
 Never write an ink percentage (`parranda-ink/68`), an arbitrary opacity
 (`/[0.07]`), raw black or white, a px text size, a raw or arbitrary z-index, a
@@ -59,7 +59,7 @@ outside the primary action.
 | Micro | `text-11 text-parranda-ink-meta` | photo and excerpt credits only |
 
 Controls are `text-13 font-bold`. The one exception is the terracotta
-action, `text-17 font-extrabold`. The landing keeps `type-display`.
+action, `text-17 font-extrabold`. The landing wordmark keeps `type-display`. Its headline pairs Archivo at weight 690 and 99% width with self-hosted Instrument Serif Italic for the second word. The first-visit steps use the same italic for their sequence numbers.
 
 ## Surfaces — two recipes on paper
 
