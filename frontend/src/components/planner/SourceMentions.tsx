@@ -92,7 +92,7 @@ export function SourceMentionDetails({ mentions, t, lang }: { mentions: SourceMe
             <li key={row.publisher_id} className="text-13 leading-relaxed text-parranda-ink-meta">
               <span className="font-semibold text-parranda-ink-soft">{row.publisher}</span>
               {` · ${t(kindSv, kindEn)} · `}
-              <span lang={row.lang ?? undefined}>”{row.title}”</span>
+              {t("”", "“")}<span lang={row.lang ?? undefined}>{row.title}</span>”
               <span className="block">
                 {own && <>{row.updated_on ? t("Uppdaterad", "Updated") : t("Publicerad", "Published")}{" "}<time dateTime={own}>{dateLabel(own, lang)}</time>{" · "}</>}
                 {t("Kontrollerad", "Checked")}{" "}<time dateTime={row.checked_on}>{dateLabel(row.checked_on, lang)}</time>

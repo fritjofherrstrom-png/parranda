@@ -65,7 +65,7 @@ for (const lang of ['sv', 'en']) test(`${lang}: the row counts publishers and th
   assert.ok(details, 'each source is described under "About this place information"');
   assert.match(details.textContent, lang === 'sv' ? /reseguide/ : /travel guide/);
   assert.match(details.textContent, /CC BY-SA 4\.0/);
-  assert.match(details.textContent, /Gothenburg/);
+  assert.ok(details.textContent.includes(lang === 'sv' ? '”Gothenburg”' : '“Gothenburg”'), 'the page title is quoted the way the reading language quotes');
   assert.ok([...details.querySelectorAll('time')].some(time => time.getAttribute('datetime') === '2019-11-17'), "the listing's own date");
   assert.match(details.textContent, lang === 'sv' ? /inga betyg/ : /no ratings/);
   assert.doesNotMatch(panel.textContent, /Rekommenderas av|Recommended by|betyg \d|rated|★/);
