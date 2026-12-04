@@ -127,6 +127,16 @@ export function ExternalIcon({ className }: IconProps) {
   );
 }
 
+/** Written about elsewhere: a guide, an encyclopedia, an article (source mentions). */
+export function SourcesIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <path d="M12 6.8C10.2 5.5 7.8 5 5 5.3v11.9c2.8-.3 5.2.2 7 1.5 1.8-1.3 4.2-1.8 7-1.5V5.3c-2.8-.3-5.2.2-7 1.5Z" />
+      <path d="M12 6.8v11.9" />
+    </Icon>
+  );
+}
+
 export function StarIcon({ className, filled = false }: IconProps & { filled?: boolean }) {
   return (
     <Icon className={className} fill={filled ? "currentColor" : "none"}>

@@ -1138,6 +1138,13 @@ async function hydrateComposedPlaceMedia(composition, lang) {
     // Media never fail a day; the stops keep what they had (request-supplied
     // media fields were already dropped before anything could throw).
   }
+  // Source mentions read the media pass's verified Wikidata ids, so they run
+  // after it, on the same final day (docs/SOURCE_MENTIONS.md). Local only.
+  try {
+    require("../place-mentions").hydrateSourceMentions(route, { lang: typeof lang === "string" && lang.toLowerCase().startsWith("sv") ? "sv" : "en" });
+  } catch (_error) {
+    // Mentions never fail a day either.
+  }
 }
 
 async function composeFinalAgnosticRouteOutput(args) {

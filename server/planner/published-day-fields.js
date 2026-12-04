@@ -11,6 +11,7 @@ const { eventOccurrenceForDate } = require('../candidates/evening-event-weave');
 const { parsePlaceRef } = require('../place-candidates/place-ref');
 const { venueMentionsMatchPlace } = require('../place-candidates/venue-mentions');
 const { isApprovedVenueArticleUrl } = require('../place-candidates/venue-mention-policy');
+const { isPublicMentionUrl, SOURCE_MENTION_KINDS, SOURCE_MENTION_BINDINGS, MAX_SOURCE_MENTIONS } = require('../../shared/source-mentions.mjs');
 const { CANONICAL_INTENTS } = require('../candidates/intent-vocabulary');
 const MAX_BYTES = 1048576;
 // Additional projector policy, NOT source cardinality caps. Refuse, never cut.
@@ -77,7 +78,17 @@ const fields = {
     article_url: r('venueArticleUrl'), article_title: r('label500'), relation_kind: r(enumeration('mentioned','listed','recommended')),
     published_on: rule('date',true,true), updated_on: rule('date',true,true), verified_at: r('instant'), source_evidence: r('VenueMentionEvidence'),
     independence: r(enumeration('independent','not_independent','unknown')), sponsorship: r(enumeration('sponsored','not_sponsored','unknown')) },
-  Provenance: { attribution: o(array('Attribution')), venue_mentions: o(array('VenueMention',0,8)) },
+  // docs/SOURCE_MENTIONS.md: one row per publisher, re-derived from the
+  // server's own producers for this exact stop before a day is shared.
+  SourceMentionBinding: { label: r('label500'), lat: r('lat'), lng: r('lng'), via: r(enumeration(...SOURCE_MENTION_BINDINGS)) },
+  SourceMention: { producer_id: r('mentionToken'), publisher_id: r('mentionToken'), publisher: r('string'),
+    kind: r(enumeration(...SOURCE_MENTION_KINDS)), title: r('label500'), url: r('mentionUrl'), lang: rule('string',true,true),
+    license: rule('string',true,true), attribution: rule('string',true,true), published_on: rule('date',true,true),
+    updated_on: rule('date',true,true), checked_on: r('date'),
+    independence: r(enumeration('independent','not_independent','unknown')), sponsorship: r(enumeration('sponsored','not_sponsored','unknown')),
+    binding: r('SourceMentionBinding') },
+  Provenance: { attribution: o(array('Attribution')), venue_mentions: o(array('VenueMention',0,8)),
+    source_mentions: o(array('SourceMention',1,MAX_SOURCE_MENTIONS)) },
   TimeWindow: { label: o('string'), kind: r(enumeration('daily','continuous','all_day','occurrences','period')), starts_at: n('instant'), ends_at: n('instant'),
     starts_on: n('date'), ends_on: n('date'), local_start: n('clock'), local_end: n('clock'), timezone: n('string'),
     dates: o(array('date',0,60)), all_day_explicit: o('bool'), spans_midnight: o('bool') },
@@ -318,6 +329,13 @@ function budget(privacy) {
       if (value.length > 2048 || !isApprovedVenueArticleUrl(value)) throw new Error('unattested article url');
       return value;
     }
+    if (type === 'mentionToken' && !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(value)) throw new Error('mention token');
+    // Like article_url: its own syntactic rule here, authority from the
+    // Stop-level re-derivation below. Never enlarges the source witness bag.
+    if (type === 'mentionUrl') {
+      if (!isPublicMentionUrl(value)) throw new Error('mention url');
+      return value;
+    }
     if (type === 'shortUrl' && value.length > 2048) throw new Error('short url');
     if (type === 'url' || type === 'shortUrl' || /^(?:[a-z][a-z0-9+.-]*:\/\/|https?:|ftp:|file:|data:|javascript:|\/\/)/i.test(value)) url(value);
     return value;
@@ -358,6 +376,8 @@ function validateObject(type,value) {
       !require('../place-candidates/visit-content').visitContentMatchesStop(value, value.visit_content)) refuse();
   if (type === 'Stop' && value.provenance?.venue_mentions &&
       !venueMentionsMatchPlace(value,value.provenance.venue_mentions)) refuse();
+  if (type === 'Stop' && value.provenance?.source_mentions &&
+      !require('../place-mentions').sourceMentionsMatchStop(value,value.provenance.source_mentions)) refuse();
   if (type === 'PrimaryRoute' && ((value.geometry_mode === 'walking' && value.geometry_source !== 'osrm') ||
       (value.geometry_attribution && value.geometry_mode !== 'walking'))) refuse();
   if (type === 'Promotion') {
