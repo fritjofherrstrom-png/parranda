@@ -55,7 +55,7 @@ outside the primary action.
 | Title | `type-title`; section titles `type-title text-xl` | the day's h1, "Live in …" |
 | Name | `text-17 font-bold leading-tight` | stop names, live event names, aside-row titles |
 | Body | `text-15 leading-relaxed` (600 for a kicker or emphasis) | the facts sentence, the idea, an excerpt, a fit sentence |
-| Meta | `type-data text-13 text-parranda-ink-meta` (`dataLine`); a number may be `text-parranda-ink` | date and weather, walk legs, subtitles, facts, the picks rhythm |
+| Meta | `type-data text-13 text-parranda-ink-meta` (`dataLine`); a number may be `text-parranda-ink` | date and weather, walk legs, subtitles, facts, the picks rhythm, a stop's source count ("Nämnd i 2 källor") |
 | Micro | `text-11 text-parranda-ink-meta` | photo and excerpt credits only |
 
 Controls are `text-13 font-bold`. The one exception is the terracotta
