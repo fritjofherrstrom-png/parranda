@@ -69,6 +69,15 @@ function writeJson(file, value) {
 async function build({ dump, out, sha1, wiki, dumpDate, log = console.error }) {
   const proc = spawn("bzcat", [dump], { stdio: ["ignore", "pipe", "inherit"] });
   const lines = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity });
+  const closed = new Promise(resolve => proc.on("close", resolve));
+  const manifest = await buildFromLines(lines, { out, sha1, wiki, dumpDate, log });
+  const code = await closed;
+  if (code !== 0) throw new Error(`bzcat exited with ${code}`);
+  return manifest;
+}
+
+/** Builds the store from any async/sync iterable of dump lines (tests pass an array). */
+async function buildFromLines(lines, { out, sha1 = null, wiki, dumpDate, log = () => {} }) {
   const tiles = new Map(), buckets = new Map();
   const stats = { pages: 0, articles: 0, articles_with_listings: 0, listings: 0, with_point: 0, qid_only: 0 };
   for await (const page of pages(lines)) {
@@ -95,8 +104,6 @@ async function build({ dump, out, sha1, wiki, dumpDate, log = console.error }) {
     }
     if (stats.pages % 20000 === 0) log(`… ${stats.pages} pages, ${stats.listings} listings`);
   }
-  const code = await new Promise(resolve => proc.on("close", resolve));
-  if (code !== 0) throw new Error(`bzcat exited with ${code}`);
 
   const tmp = `${out}.tmp-${process.pid}`;
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -137,4 +144,4 @@ if (require.main === module) {
     .catch(error => { console.error(error); process.exit(1); });
 }
 
-module.exports = { build, pages, unescapeXml };
+module.exports = { build, buildFromLines, pages, unescapeXml };

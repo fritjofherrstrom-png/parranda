@@ -57,8 +57,7 @@ export function SourceMentionFact({ mentions, t }: { mentions: SourceMention[]; 
         {t("Nämnd i", "Mentioned in")}{" "}
         {mentions.map((row, i) => (
           <span key={row.publisher_id}>
-            {i > 0 && <span aria-hidden="true"> · </span>}
-            {i > 0 && <span className="sr-only">, </span>}
+            {i > 0 && " · "}
             <a
               href={row.url}
               target="_blank"
