@@ -325,6 +325,10 @@ test('with the feature off the response is the response without media, byte for 
   const on = await setup(t);
   const hydrated = await request(on.server);
   assertHydrated(museumOf(hydrated.body));
-  assert.equal(JSON.stringify(stripMedia(hydrated.body)), JSON.stringify(plain.body),
+  // The Wikipedia source mention (docs/SOURCE_MENTIONS.md) is read from the
+  // same media record, so it is as additive as the media themselves.
+  assert.deepEqual(museumOf(hydrated.body).provenance.source_mentions.map(row => row.publisher), ['Wikipedia']);
+  const withoutMentions = value => JSON.parse(JSON.stringify(value), (key, item) => key === 'source_mentions' ? undefined : item);
+  assert.equal(JSON.stringify(stripMedia(withoutMentions(hydrated.body))), JSON.stringify(plain.body),
     'media are purely additive: same stops, order, geometry and copy');
 });

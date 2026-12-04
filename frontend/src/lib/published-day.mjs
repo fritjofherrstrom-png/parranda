@@ -5,6 +5,7 @@ import { MAX_PLANNER_PREFERENCES, PLANNER_PREFERENCE_KEYS, normalizeDayEdit, nor
 import { isLiveOccurrenceId } from './live-stop-choice.mjs';
 import { validPlaceRef } from './anywhere-share.mjs';
 import { readVenueMentions } from '../../../shared/venue-mentions.mjs';
+import { readSourceMentions } from '../../../shared/source-mentions.mjs';
 
 export const MAX_PUBLISHED_DAY_BYTES = 1048576;
 const REF = /^[a-f0-9]{48}$/;
@@ -62,6 +63,10 @@ export function parsePublishedDay(value, { ref, decision, now = Date.now() } = {
     for (const stop of stops) if (stop.provenance && Object.hasOwn(stop.provenance,'venue_mentions')) {
       const mentions = stop.provenance.venue_mentions;
       requireValue(Array.isArray(mentions) && readVenueMentions(mentions,stop).length === mentions.length);
+    }
+    for (const stop of stops) if (stop.provenance && Object.hasOwn(stop.provenance,'source_mentions')) {
+      const mentions = stop.provenance.source_mentions;
+      requireValue(Array.isArray(mentions) && mentions.length > 0 && readSourceMentions(mentions,stop).length === mentions.length);
     }
     if (cls.status === 'edited_empty') requireValue(i.dayEdit?.target_stop_count === 0 && day.primary_route === null && day.manual_empty_day === true && e.manual_edit_published === true);
     else requireValue(stops.length > 0 && e.promotion?.promote === true && !day.manual_empty_day);

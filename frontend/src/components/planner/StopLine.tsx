@@ -22,6 +22,7 @@ import { lineProgress } from "../../lib/line-progress.mjs";
 import { eventSourceLink } from "../../lib/pulse-view.mjs";
 import LiveEventTiming from "./LiveEventTiming";
 import VenueMentions from "./VenueMentions";
+import { SourceMentionCount, SourceMentionDetails, SourceMentionFact, stopSourceMentions } from "./SourceMentions";
 import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
 import { mapsPlaceUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
@@ -651,6 +652,8 @@ export default function StopLine({
           const subtitle = normalizeStopSubtitle(stop);
           // A curated visit note wins over the excerpt (the normalizer agrees).
           const about = visitContent ? null : normalizeStopAbout(stop);
+          // Which publications mention or list this place (server-owned rows).
+          const mentions = stopSourceMentions(stop);
           const partialLabels = partialPreferenceLabels(stop, selected, lang);
           const matchedLabels = stopMatchedPreferences(stop, selected).map((key) => pickLabel(key, lang));
           const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
@@ -790,9 +793,13 @@ export default function StopLine({
                       a control; the whole row stays the one disclosure. Kept
                       and source-closed facts stay visible as statuses; other
                       hours wait inside the place. */}
-                  {(stopKindLabel || kept) && (
+                  {(stopKindLabel || kept || mentions.length > 0) && (
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       {stopKindLabel && <StopCategory type={stop?.type} label={stopKindLabel} glyph={!withPhotos} />}
+                      {/* How many publications mention it: a quiet count, the
+                          names wait inside the place. */}
+                      {stopKindLabel && mentions.length > 0 && <span aria-hidden="true" className={dataLine}>·</span>}
+                      <SourceMentionCount count={mentions.length} t={t} />
                       {kept && (
                         // Clay only on the sign: clay text on the chip's fill
                         // falls under 4.5:1 in day mode; an icon needs 3:1.
@@ -843,7 +850,7 @@ export default function StopLine({
                       local day, never an "open now" claim. The walk into the
                       stop is already on the line above the row, read out with
                       where it starts. */}
-                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || placeDetails.address || hoursLabel || hoursUnknown) && (
+                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || placeDetails.address || hoursLabel || hoursUnknown || mentions.length > 0) && (
                     <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-13 leading-snug text-parranda-ink-soft">
                       {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0) && (
                         <>
@@ -868,6 +875,7 @@ export default function StopLine({
                       {hoursUnknown && !hoursLabel && (
                         <span>{t("Öppettider saknas för den valda dagen", "Opening hours unavailable for the selected day")}</span>
                       )}
+                      <SourceMentionFact mentions={mentions} t={t} />
                     </div>
                   )}
                   {(pin || website) && (
@@ -938,7 +946,7 @@ export default function StopLine({
                     )}
                     </div>
                   </div>
-                  {(visitContent || sourceLabel || stop?.candidate_status === "partial") && (
+                  {(visitContent || sourceLabel || stop?.candidate_status === "partial" || mentions.length > 0) && (
                     <details className="group/about">
                       <summary className="flex min-h-11 w-full cursor-pointer list-none items-center justify-between gap-3 text-13 font-semibold text-parranda-ink-meta transition-colors hover:text-parranda-ink [&::-webkit-details-marker]:hidden">
                         {visitContent ? t("Mer om platsen", "More about this place") : t("Om platsinformationen", "About this place information")}
@@ -972,10 +980,13 @@ export default function StopLine({
                               : t(`Källa: ${sourceLabel}`, `Source: ${sourceLabel}`)}
                           </p>
                         )}
+                        <SourceMentionDetails mentions={mentions} t={t} lang={lang} />
                       </div>
                     </details>
                   )}
-                  <VenueMentions stop={stop} t={t} lang={lang} />
+                  {/* A day saved before source mentions carries only the
+                      reviewed-article relation; it keeps its own disclosure. */}
+                  {mentions.length === 0 && <VenueMentions stop={stop} t={t} lang={lang} />}
                 </div>
               )}
             </li>
