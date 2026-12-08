@@ -90,10 +90,22 @@ const DEFAULT_USER_AGENT = "Parranda/1.0 (+https://github.com/fritjofherrstrom-p
 // directory sample in day-capacity.js).
 const DEFAULT_RADIUS_KM = DEFAULT_WALKING_REACH_KM;
 const DEFAULT_LIMIT = 25;
-// How many raw elements to ask Overpass for before balancing down to the final
-// limit. Wider than the limit so scarce categories survive a dense centre;
-// still small and bounded (one query).
+// The bounded plan: how many raw elements to ask Overpass for before balancing
+// down to the final limit. Wider than the limit so scarce categories survive a
+// dense centre; still small and bounded (one query). Each group prints its
+// share in ascending OSM id, so in a dense centre this is an AGE cut: the
+// ranker sees the ~19 oldest-mapped places per category. Live Overpass and
+// walking-budget requests keep it (see `wholeDiscPlan`).
 const OVERPASS_FETCH_CAP = 150;
+// The whole-disc plan ("Lokalt först 1"): every mapped place inside the disc
+// reaches the unchanged client-side ranker, so the disc radius (at most
+// MAX_RADIUS_KM) bounds the answer, not a count. Only a local extract answers
+// it: the same plan sent to public Overpass timed out server-side in Kraków
+// at 3 km (Dec 2026), and the walking-budget capacity frontier is quadratic in
+// the ranked disc. This is a safety ceiling only, independent of the limit and
+// well above every measured group (largest: Paris food, 11,610 inside 5 km).
+// A group that reaches it is reported as `source_cut`; never a silent age cut.
+const OSM_GROUP_ELEMENT_CEILING = 15000;
 // Keep the client deadline above the bounded server-side query budget. A
 // shorter client deadline turns a valid cold response into fake "no data"
 // before Overpass has exhausted the budget we explicitly gave it.
@@ -294,9 +306,14 @@ function supplyProfile(records, requestedIntents = []) {
 // A first pass is "thin" when it holds too few records OR too few distinct types
 // to compose a varied day. An error result is NOT thin (expanding the radius
 // won't fix a down mirror), and a genuinely rich pass is never expanded.
+// Thinness is a property of the disc, not of the balancing: a whole-disc pass
+// whose disc holds enough records and types is not thin because a
+// single-interest day kept one type (25 cafés); a wider disc cannot add to that.
 function isThinSupply(records) {
   if (!Array.isArray(records)) return true;
   if (typeof records.loader_status === "string" && records.loader_status.startsWith("error")) return false;
+  const disc = records.loader_disc_supply;
+  if (disc && disc.record_count >= THIN_RECORD_COUNT && disc.category_count >= THIN_CATEGORY_COUNT) return false;
   return records.length < THIN_RECORD_COUNT || distinctCategoryCount(records) < THIN_CATEGORY_COUNT;
 }
 
@@ -385,10 +402,20 @@ function createOpenDataLoader({
   // Optional local read path (`osm-extract-store.js`). It answers the same
   // grouped question from a regional extract on disk when it covers the place.
   localSource = null,
+  // Answer requests without a walking budget from the whole disc when the
+  // local extract covers it (`PARRANDA_OSM_WHOLE_DISC=disabled` turns it off).
+  // Live Overpass and walking-budget requests always keep the bounded plan.
+  wholeDisc = true,
 } = {}) {
   if (typeof fetcher !== "function") {
     return null; // honest fail closed: no fetcher → no loader
   }
+  const wholeDiscEnabled = wholeDisc !== false;
+  // Whether a request is asked the whole-disc plan. The walking-budget path
+  // keeps the bounded plan: its capacity frontier pair search is quadratic in
+  // the ranked disc (~30 s of CPU in central Paris) until Hermes lands an
+  // exact-equivalent sub-quadratic search.
+  const wholeDiscFor = (walkingTargetBand) => wholeDiscEnabled && !normalizeWalkingTargetBand(walkingTargetBand);
   // An operator/test that pins a radius keeps it exactly. Otherwise the aperture
   // is derived per request from the walking budget the caller asked for.
   const pinnedRadiusKm = Number.isFinite(radiusKm) ? clamp(radiusKm, 0.1, MAX_RADIUS_KM) : null;
@@ -416,15 +443,21 @@ function createOpenDataLoader({
   function answerLocally(question) {
     if (!localSource || typeof localSource.answer !== "function") return null;
     try {
-      const { groups, perCategory } = planOverpassGroups(question);
+      const { groups, perCategory, named } = planOverpassGroups(question);
+      const categories = [...groups.keys()];
       const answered = localSource.answer({
         anchors: question.anchors,
         radiusM: question.radiusM,
         perCategory,
-        groups: [...groups].map(([category, selectors]) => ({ selectors, named: OSM_OUTDOOR_INTERESTS.has(category) })),
+        groups: [...groups].map(([category, selectors]) => ({ selectors, named: named(category) })),
       });
       if (!answered || !Array.isArray(answered.payload?.elements)) return null;
-      return { payload: answered.payload, snapshot: answered.snapshot || null };
+      // The store counts each group as it prints it. Under the whole-disc plan
+      // a group that printed the whole ceiling may have had more in the disc.
+      const reached = question.wholeDisc && Array.isArray(answered.reached)
+        ? answered.reached.map(index => categories[index]).filter(Boolean) : [];
+      return { payload: answered.payload, snapshot: answered.snapshot || null,
+        sourceCut: reached.length ? noteSourceCut(reached, perCategory, question) : null };
     } catch (_error) {
       return null;
     }
@@ -502,6 +535,14 @@ function createOpenDataLoader({
         try {
           const payload = await response.json();
           if (controller.signal.aborted || elapsedNow() - started >= boundedTimeoutMs) return timedOut();
+          // Overpass reports a query it could not finish (server-side timeout,
+          // memory) as HTTP 200 with a `remark` and no elements. That is a
+          // failed query, not an empty disc: it must never be cached as
+          // `loaded:0`, trigger a sparse-supply expansion, or hide the
+          // previous answer kept as outage fallback.
+          if (isOverpassRuntimeError(payload)) {
+            return { ok: false, status: "error_failed_closed", error: "provider_runtime_error" };
+          }
           gate.observeSuccess(targetEndpoint);
           return { ok: true, payload };
         } catch (_error) {
@@ -527,19 +568,37 @@ function createOpenDataLoader({
     }
   }
 
-  // One geocoded query at a given radius, with mirror failover. Fetch wider than
-  // the final limit so scarce-but-important categories (scenic in a food-dense
-  // centre) survive, then balance down to `boundedLimit` client-side.
+  // Reported once per anchor bucket, radius and group set: a safety ceiling
+  // that bites is an operator signal, not a per-request log line.
+  const reportedSourceCuts = new Set();
+  function noteSourceCut(groups, bound, question) {
+    const cut = { bound, groups, order: "osm_id_ascending", radius_km: Math.round(question.radiusM) / 1000 };
+    const anchor = question.anchors[0];
+    const bucket = `${anchor.lat.toFixed(3)},${anchor.lng.toFixed(3)}`;
+    const signature = `${bucket}:${cut.radius_km}:${cut.groups.join(".")}`;
+    if (!reportedSourceCuts.has(signature)) {
+      reportedSourceCuts.add(signature);
+      console.warn(`[open-data-loader] source cut: ${cut.groups.join(",")} reached ${cut.bound} elements ` +
+        `within ${cut.radius_km} km of ${bucket}; the rest of the group was not read (${cut.order})`);
+    }
+    return cut;
+  }
+
+  // One geocoded query at a given radius, with mirror failover. A covered
+  // place without a walking budget is answered from the whole disc by the
+  // local extract; otherwise (and always on live Overpass) the bounded plan is
+  // asked, exactly as before. The unchanged ranker then balances the answer
+  // down to `boundedLimit` client-side.
   async function fetchAtRadius(lat, lng, radiusM, { queryIntents = [], requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
-    const fetchBreadth = Math.min(boundedLimit * 6, OVERPASS_FETCH_CAP);
     const question = {
       anchors: [{ lat, lng }],
       radiusM,
-      limit: fetchBreadth,
+      limit: Math.min(boundedLimit * 6, OVERPASS_FETCH_CAP),
       mappings: mappingsForRequestedIntents(queryIntents),
       focusedIntents: queryIntents.length ? queryIntents : requestedIntents,
     };
-    const local = answerLocally(question);
+    const wholeDisc = wholeDiscFor(walkingTargetBand);
+    const local = answerLocally(wholeDisc ? { ...question, wholeDisc } : question);
     const localPayload = local?.payload || null;
     const query = buildOverpassQueryForAnchors(question);
     // Try each mirror in order; fail over ONLY on a transport/parse error — a
@@ -548,12 +607,22 @@ function createOpenDataLoader({
     for (const targetEndpoint of localPayload ? [null] : resolvedEndpoints) {
       const attempt = localPayload ? { ok: true, payload: localPayload } : await attemptOverpass(targetEndpoint, query);
       if (attempt.ok) {
-        const records = mapOverpassResponse(attempt.payload, boundedLimit, {
-          origin: { lat, lng },
+        const mapped = mapOsmPayload(attempt.payload);
+        const records = balanceMappedRecords(mapped, boundedLimit, { lat, lng }, {
           requestedIntents,
           walkingTargetBand,
           availabilityWindow,
         });
+        if (localPayload && wholeDisc) {
+          // What the disc itself holds, before balancing. A single-interest
+          // day balanced down to one type is not thin supply when the disc
+          // has the records and types a varied day needs (see isThinSupply).
+          Object.defineProperty(records, "loader_disc_supply", { configurable: true, enumerable: false,
+            value: { record_count: mapped.length, category_count: distinctCategoryCount(mapped) } });
+          if (local.sourceCut) {
+            Object.defineProperty(records, "loader_source_cut", { value: local.sourceCut, enumerable: false, configurable: true });
+          }
+        }
         return withSnapshot(withLoaderStatus(attestPublicPlaceRecords(records, 'osm'), records.length > 0 ? `loaded:${records.length}` : "loaded:0", null), local);
       }
       last = attempt;
@@ -561,20 +630,20 @@ function createOpenDataLoader({
     return withLoaderStatus([], last.status, last.error);
   }
 
-  async function fetchAcrossAnchors(anchors, radiusM, { requestedIntents = [] } = {}) {
+  async function fetchAcrossAnchors(anchors, radiusM, { requestedIntents = [], walkingTargetBand = null } = {}) {
     const boundedAnchors = (Array.isArray(anchors) ? anchors : [])
       .filter((anchor) => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng))
       .slice(0, 2);
     if (!boundedAnchors.length) return { status: "loaded:0", error: null, clusters: [] };
-    const fetchBreadth = Math.min(boundedLimit * 6 * boundedAnchors.length, OVERPASS_FETCH_CAP);
     const question = {
       anchors: boundedAnchors,
       radiusM,
-      limit: fetchBreadth,
+      limit: Math.min(boundedLimit * 6 * boundedAnchors.length, OVERPASS_FETCH_CAP),
       mappings: OSM_TAG_MAP,
       focusedIntents: requestedIntents,
     };
-    const local = answerLocally(question);
+    const wholeDisc = wholeDiscFor(walkingTargetBand);
+    const local = answerLocally(wholeDisc ? { ...question, wholeDisc } : question);
     const localPayload = local?.payload || null;
     const query = buildOverpassQueryForAnchors(question);
     let last = { status: "error_failed_closed", error: "no_endpoint" };
@@ -586,12 +655,14 @@ function createOpenDataLoader({
       }
       const mapped = mapOverpassResponse(
         attempt.payload,
-        // Keep the complete, already provider-capped response until it has been
-        // partitioned. A dense first anchor must not crowd a better second
-        // cluster out of the global candidate limit before comparison.
-        OVERPASS_FETCH_CAP,
+        // Keep the complete, already source-bounded response until it has
+        // been partitioned. A dense first anchor must not crowd a better second
+        // cluster out of the global candidate limit before comparison. A
+        // whole-disc answer is kept whole; each cluster is balanced below.
+        localPayload && wholeDisc ? Number.POSITIVE_INFINITY : OVERPASS_FETCH_CAP,
         { origin: boundedAnchors[0] },
       );
+      const sourceCut = localPayload && wholeDisc ? local.sourceCut : null;
       attestPublicPlaceRecords(mapped, 'osm');
       const buckets = boundedAnchors.map(() => []);
       for (const record of mapped) {
@@ -614,7 +685,8 @@ function createOpenDataLoader({
           null,
         ),
       }));
-      return { status: `loaded:${mapped.length}`, error: null, clusters, snapshot: local?.snapshot || null };
+      return { status: `loaded:${mapped.length}`, error: null, clusters, snapshot: local?.snapshot || null,
+        source_cut: sourceCut };
     }
     return { status: last.status, error: last.error, clusters: [] };
   }
@@ -631,9 +703,9 @@ function createOpenDataLoader({
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return withLoaderStatus([], "loaded:0", null);
 
     const normalizedRequestedIntents = normalizeRequestedIntents(requestedIntents, { osmOnly: true });
-    // Preserve already-acquired requested experiences before the bounded map
-    // cut. Modern rhythm owns density; unrelated category variety must not
-    // consume its supply. Focused selectors share the existing provider cap.
+    // Preserve already-acquired requested experiences before the map is
+    // balanced down to the limit. Modern rhythm owns density; unrelated
+    // category variety must not consume its supply.
     const selectionIntents = dayRhythm || normalizedRequestedIntents.some(intent => STABLE_PLACE_INTEREST_ROLES[intent])
       ? normalizedRequestedIntents : [];
     const normalizedWalkingTargetBand = normalizeWalkingTargetBand(walkingTargetBand);
@@ -765,6 +837,7 @@ function createOpenDataLoader({
         origin,
         walkingTargetBand: normalizedWalkingTargetBand,
       }),
+      ...sourceCutMetadata(first.loader_source_cut, wider?.loader_source_cut),
     });
   };
 
@@ -824,6 +897,7 @@ function createOpenDataLoader({
     }
     const regional = await fetchAcrossAnchors(secondaryAnchors, REGIONAL_CLUSTER_RADIUS_KM * 1000, {
       requestedIntents: request.dayRhythm ? normalizeRequestedIntents(request.requestedIntents, { osmOnly: true }) : [],
+      walkingTargetBand: request.walkingTargetBand,
     });
     const requestedIntents = normalizeRequestedIntents(request.requestedIntents, { osmOnly: true });
     let selected = primary;
@@ -863,6 +937,7 @@ function createOpenDataLoader({
             }),
           }
         : {}),
+      ...sourceCutMetadata(primaryMetadata?.source_cut, regional.source_cut),
       regional_scout: {
         attempted: true,
         status: safeLoaderToken(regional.status),
@@ -876,14 +951,18 @@ function createOpenDataLoader({
   };
 
   // One request's identity: the ~110 m anchor bucket plus everything that
-  // shaped its query. v10 invalidates the modern category-only source cut;
+  // shaped its query. q4 marks a request asked the whole-disc plan: it
+  // invalidates every answer balanced from the per-group id-ordered source cut
+  // (the oldest ~19 places per category), whose q3/q2/bare keys remain outage
+  // fallback only. Bounded-plan requests keep their q3/q2 keys unchanged.
+  // v10 invalidates the modern category-only source cut;
   // v9 included the trusted availability window and rhythm aperture.
   // v8 invalidates every row collected before the aperture
   // followed the walking budget: a `t9` row cached under v7 was gathered from
   // a 1.5 km disc, so reusing it would keep serving the narrow day this fixes.
   // `budgetsKey` is the same identity without the walking budget: requests
   // that differ only in Kort/Lagom/Lång share it.
-  function requestIdentity(request, previousContract = false) {
+  function requestIdentity(request) {
     const band = normalizeWalkingTargetBand(request.walkingTargetBand);
     const radiusKm = pinnedRadiusKm ?? rhythmAwareRadiusKm(band, request.dayRhythm);
     const anchorKey = `${request.lat.toFixed(3)},${request.lng.toFixed(3)}`;
@@ -901,20 +980,38 @@ function createOpenDataLoader({
       radiusKm,
       targetKm: band ? band.targetKm : null,
     };
-    // Exact requests that need the revised map facts refresh their own query.
-    // Keep the previous query's positive outage fallback and share independently
-    // collected neighbour evidence across the two active query revisions.
+    // Exact requests that need the revised map facts refresh their own query
+    // (q3, else q2). A whole-disc request refreshes under q4. The previous
+    // query contracts are kept, newest first, as positive outage fallback
+    // only, and their independently collected neighbour evidence stays
+    // findable while this contract's answer is outstanding.
     const revised = requestedIntents.some(intent => OSM_REVISED_INTERESTS.has(intent));
-    if (previousContract && !revised) return identity;
-    const revision = revised && !previousContract ? "q3" : "q2";
+    if (!wholeDiscFor(band)) {
+      const revision = revised ? "q3" : "q2";
+      return {
+        ...identity,
+        key: `${revision}:${identity.key}`,
+        budgetsKey: `${revision}:${identity.budgetsKey}`,
+        evidenceKey: `${revision}:${identity.evidenceKey}`,
+        previousKeys: [revised ? `q2:${identity.key}` : identity.key],
+        otherIndexKeys: revised
+          ? [`q2:${identity.budgetsKey}`, `q2:${identity.evidenceKey}`]
+          : [`q3:${identity.evidenceKey}`],
+      };
+    }
+    const previousKeys = revised
+      ? [`q3:${identity.key}`, `q2:${identity.key}`]
+      : [`q2:${identity.key}`, identity.key];
     return {
       ...identity,
-      key: `${revision}:${identity.key}`,
-      budgetsKey: `${revision}:${identity.budgetsKey}`,
-      evidenceKey: `${revision}:${identity.evidenceKey}`,
-      otherIndexKeys: revision === "q3"
-        ? [`q2:${identity.budgetsKey}`, `q2:${identity.evidenceKey}`]
-        : [`q3:${identity.evidenceKey}`],
+      key: `q4:${identity.key}`,
+      budgetsKey: `q4:${identity.budgetsKey}`,
+      evidenceKey: `q4:${identity.evidenceKey}`,
+      previousKeys,
+      otherIndexKeys: [
+        `q3:${identity.budgetsKey}`, `q3:${identity.evidenceKey}`,
+        `q2:${identity.budgetsKey}`, `q2:${identity.evidenceKey}`,
+      ],
     };
   }
 
@@ -974,13 +1071,12 @@ function createOpenDataLoader({
     const merged = { ...request, ...anchor };
     if (!canIndexBudgets || !hasAnchor(merged)) return null;
     const own = requestIdentity(merged);
-    const previousKey = requestIdentity(merged, true).key;
     const entries = [own.budgetsKey, own.evidenceKey, ...own.otherIndexKeys].flatMap(key => {
       const index = cache.peek(key);
       return Array.isArray(index) ? index : [];
     });
     const budgets = new Map(entries.filter(entry => typeof entry?.key === "string" &&
-      entry.key !== own.key && entry.key !== previousKey).map(entry => [entry.key, entry]));
+      entry.key !== own.key && !own.previousKeys.includes(entry.key)).map(entry => [entry.key, entry]));
     if (!budgets.size) return null;
     const distance = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) : Number.POSITIVE_INFINITY);
     const best = [...budgets.values()]
@@ -1057,12 +1153,14 @@ function createOpenDataLoader({
     // and cannot prove that the broader query found no additional places.
     if (request.cacheOnly !== true && entry?.status?.startsWith('error') &&
         boundedStaleIfErrorMs > 0 && typeof cache.inspect === 'function') {
-      const old = cache.inspect(requestIdentity(request, true).key);
-      const age = Number.isFinite(old?.expiresAt) ? Math.max(0, now() - old.expiresAt) : Infinity;
-      if (age <= boundedStaleIfErrorMs && Array.isArray(old?.value?.records) && old.value.records.length > 0 &&
-          replayable(old.value.metadata) &&
-          typeof old.value.status === 'string' && !old.value.status.startsWith('error') &&
-          old.value.error !== 'stale_cache_refresh_failed') {
+      const ageOf = (candidate) => Number.isFinite(candidate?.expiresAt) ? Math.max(0, now() - candidate.expiresAt) : Infinity;
+      const old = identity.previousKeys.map(previousKey => cache.inspect(previousKey)).find(candidate =>
+        ageOf(candidate) <= boundedStaleIfErrorMs && Array.isArray(candidate?.value?.records) &&
+        candidate.value.records.length > 0 && replayable(candidate.value.metadata) &&
+        typeof candidate.value.status === 'string' && !candidate.value.status.startsWith('error') &&
+        candidate.value.error !== 'stale_cache_refresh_failed');
+      const age = ageOf(old);
+      if (old) {
         // This validated predecessor read bypasses get/peek. Retain the same
         // source-owned destination proof without granting it to other caches.
         if (canAttestCachedRecords) attestPublicPlaceRecords(old.value.records, 'osm');
@@ -1096,20 +1194,27 @@ function createOpenDataLoader({
   return cachedLoader;
 }
 
-function buildOverpassQuery({ lat, lng, radiusM, limit, mappings = OSM_TAG_MAP, focusedIntents = [] }) {
+function buildOverpassQuery({ lat, lng, radiusM, limit, mappings = OSM_TAG_MAP, focusedIntents = [], wholeDisc = false }) {
   return buildOverpassQueryForAnchors({
     anchors: [{ lat, lng }],
     radiusM,
     limit,
     mappings,
     focusedIntents,
+    wholeDisc,
   });
 }
 
 // The grouped question behind one map query: which selectors form each
 // category group and how many elements each group may return. Overpass and
-// the local extract are both asked this same question.
-function planOverpassGroups({ limit, mappings = OSM_TAG_MAP, focusedIntents = [] }) {
+// the local extract are both asked this same question, and answer it the same
+// way (nodes, then ways, then relations, each by ascending id).
+// - The bounded plan's group size is a share of `limit` (an age cut in a
+//   dense centre). Only outdoor groups are name-filtered.
+// - The whole-disc plan's group size is the fixed safety ceiling, never a
+//   share of the output limit, and every group is name-filtered (the mapper
+//   discards unnamed elements), so both paths count the same elements.
+function planOverpassGroups({ limit, mappings = OSM_TAG_MAP, focusedIntents = [], wholeDisc = false }) {
   // Per-category `out` budgets. Overpass outputs nodes before ways, so a single
   // combined `out center N` lets food/bar/cafe NODES exhaust N before park/
   // castle WAYS are ever emitted — scarce area-typed scenic places vanished
@@ -1130,20 +1235,44 @@ function planOverpassGroups({ limit, mappings = OSM_TAG_MAP, focusedIntents = []
     });
     if (selectors.length) groups.set(intent, selectors);
   }
+  if (wholeDisc) return { groups, perCategory: OSM_GROUP_ELEMENT_CEILING, named: () => true };
   const perCategory = groups.size === broadGroupCount ? Math.max(6, Math.ceil(limit / groups.size))
     : Math.max(1, Math.floor(limit / groups.size));
-  return { groups, perCategory };
+  return { groups, perCategory, named: (category) => OSM_OUTDOOR_INTERESTS.has(category) };
 }
 
-function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_TAG_MAP, focusedIntents = [] }) {
-  const { groups, perCategory } = planOverpassGroups({ limit, mappings, focusedIntents });
+// One `source_cut` for the day from the passes that reached the ceiling, or
+// nothing at all when none did.
+function sourceCutMetadata(...cuts) {
+  const present = cuts.filter(cut => cut && Array.isArray(cut.groups) && cut.groups.length);
+  if (!present.length) return {};
+  return {
+    source_cut: {
+      bound: present[0].bound,
+      groups: [...new Set(present.flatMap(cut => cut.groups))],
+      order: present[0].order,
+      radius_km: Math.max(...present.map(cut => cut.radius_km)),
+    },
+  };
+}
+
+// Overpass answers a query it could not finish with HTTP 200, a `remark` and
+// no (or partial) elements, e.g. "runtime error: Query timed out in "query" at
+// line 1 after 27 seconds." or "runtime error: Query run out of memory".
+function isOverpassRuntimeError(payload) {
+  const remark = typeof payload?.remark === "string" ? payload.remark : "";
+  return /runtime error|timed out|out of memory/i.test(remark);
+}
+
+function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_TAG_MAP, focusedIntents = [], wholeDisc = false }) {
+  const { groups, perCategory, named } = planOverpassGroups({ limit, mappings, focusedIntents, wholeDisc });
   const blocks = [];
   let i = 0;
   for (const [category, entries] of groups) {
     const setName = `c${i}`;
     // Unnamed outdoor features are discarded by the mapper. Keep them out of
     // the focused quota, where node ordering can otherwise hide named ways.
-    const nameFilter = OSM_OUTDOOR_INTERESTS.has(category) ? '["name"]' : '';
+    const nameFilter = named(category) ? '["name"]' : '';
     const filters = entries
       .flatMap(({ key, value, and }) => {
         const selector = [[key, value], ...Object.entries(and || {})]
@@ -1159,9 +1288,13 @@ function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_
 }
 
 function mapOverpassResponse(payload, limit, { origin = null, requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
+  return balanceMappedRecords(mapOsmPayload(payload), limit, origin, { requestedIntents, walkingTargetBand, availabilityWindow });
+}
+
+// Map + dedupe everything the source returned (already bounded by its plan),
+// preserving response order.
+function mapOsmPayload(payload) {
   if (!payload || !Array.isArray(payload.elements)) return [];
-  // Map + dedupe everything Overpass returned (already bounded by the fetch
-  // cap), preserving response order.
   const mapped = [];
   const seenIds = new Set();
   for (const element of payload.elements) {
@@ -1171,7 +1304,7 @@ function mapOverpassResponse(payload, limit, { origin = null, requestedIntents =
     seenIds.add(record.id);
     mapped.push(record);
   }
-  return balanceMappedRecords(mapped, limit, origin, { requestedIntents, walkingTargetBand, availabilityWindow });
+  return mapped;
 }
 
 function balanceMappedRecords(mapped, limit, origin, { requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
@@ -1779,9 +1912,13 @@ function resolveDefaultOpenDataLoader(env = process.env) {
           ? { maxAgeMs: extractMaxAgeDays * 24 * 60 * 60 * 1000 } : {}),
       })
     : null;
+  // "Lokalt först 1": a covered place is answered from the whole disc unless
+  // the operator rolls it back to the bounded plan everywhere.
+  const wholeDiscFlag = String(env?.PARRANDA_OSM_WHOLE_DISC || "").trim().toLowerCase();
   const osmLoader = createOpenDataLoader({
     cache,
     staleIfErrorMs,
+    wholeDisc: !["disabled", "off", "false", "0"].includes(wholeDiscFlag),
     ...(endpointsRaw.length ? { endpoints: endpointsRaw } : {}),
     ...(localSource ? { localSource } : {}),
   });
@@ -2380,6 +2517,7 @@ module.exports = {
   createOvertureBackgroundSource,
   budgetAwareRadiusKm,
   // exported for tests / introspection
+  OSM_GROUP_ELEMENT_CEILING,
   buildOverpassQuery,
   mapOverpassResponse,
   mapOsmElement,

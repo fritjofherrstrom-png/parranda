@@ -7,8 +7,21 @@ The public Overpass endpoint is the only source of OpenStreetMap places today. O
 
 ## How it works
 1. `scripts/build-osm-extract.js` reads a regional `.osm.pbf` and the extract's boundary file (`.poly`) from disk. It keeps named elements that match `OSM_TAG_MAP` and writes them as tile files plus a manifest. It downloads nothing.
-2. `server/place-candidates/osm-extract-store.js` reads those tiles. It answers the grouped question the loader would send to Overpass: the same selectors per category, the same group size, nodes before ways before relations.
+2. `server/place-candidates/osm-extract-store.js` reads those tiles. It answers the grouped question the loader would send to Overpass: the same selectors per category, the same group size, nodes before ways before relations. It reports which groups printed their whole group size (`reached`).
 3. `createOpenDataLoader({ localSource })` asks the store first. An answer goes through the same mapping, balancing and attestation as an Overpass answer. No provider is asked for that query.
+
+## Whole disc where an extract covers ("Lokalt först 1")
+The loader asks one of two plans. Both paths answer a given plan identically.
+- **Whole disc.** Asked of the store for every request without a walking budget (the rhythm path the app uses). Every group is name-filtered and its group size is a fixed safety ceiling (15,000), not a share of the output limit. The whole disc reaches the unchanged ranker, which chooses the 25 records from every mapped place in it. A group that reaches the ceiling is reported as `source_cut` in the collection status and logged once per anchor bucket.
+- **Bounded.** The previous plan: about 19 elements per category group (`min(limit × 6, 150)` shared by the groups), printed by ascending OSM id. In a dense centre that is an age cut. It is still asked of live Overpass (the store does not cover the place), and of the store for walking-budget requests.
+
+Why the two exceptions remain:
+- The whole-disc query sent to public Overpass timed out server-side in Kraków at 3 km (HTTP 200 with a `runtime error` remark, Dec 2026). A live budget has to be measured before any uncovered city gets the whole disc.
+- On walking-budget requests the capacity frontier pair search is quadratic in the ranked disc (about 30 s of CPU for central Paris). It needs an exact-equivalent sub-quadratic search first.
+
+`PARRANDA_OSM_WHOLE_DISC=disabled` rolls every request back to the bounded plan. Whole-disc answers are cached under the `q4` query contract; bounded answers keep their `q3`/`q2` keys, and those stay outage fallback for `q4`.
+
+An Overpass answer with a `runtime error`, `timed out` or `out of memory` remark is a failed query (`provider_runtime_error`), never an empty disc.
 
 The store answers only when all of these hold. Otherwise the loader asks Overpass exactly as before.
 - **Coverage:** every asked circle lies wholly inside one area of the extract's boundary. The centre is inside the outer ring and outside every hole, and no edge of the ring or of any hole comes within the radius (plus 1% and 25 m). A circle across two adjacent areas is refused.

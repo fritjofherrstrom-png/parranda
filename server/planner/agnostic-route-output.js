@@ -260,6 +260,9 @@ function sanitizeLoaderCollectionMetadata(value) {
       ? value.primary_collection_reason
       : null,
     primary_collection_target_km: finiteOrNull(value.primary_collection_target_km),
+    // Present only when a map group reached the loader's safety ceiling, so
+    // part of that group in the disc was not read (oldest ids were kept).
+    ...(sanitizeSourceCut(value.source_cut) ? { source_cut: sanitizeSourceCut(value.source_cut) } : {}),
     spatial_scope: sanitizeSpatialScopeSummary(value.spatial_scope),
     source_completion: value.source_completion && ['partial', 'complete'].includes(value.source_completion.status) ? {
       status: value.source_completion.status,
@@ -309,6 +312,14 @@ function sanitizeMapSnapshot(value) {
     : null;
   if (!read || read.includes(null) || typeof value.includes_live_answer !== "boolean") return { unreadable: true };
   return { extracts: read, includes_live_answer: value.includes_live_answer };
+}
+
+function sanitizeSourceCut(value) {
+  if (!value || typeof value !== "object") return null;
+  const groups = sanitizeTokens(value.groups);
+  const bound = finiteOrNull(value.bound);
+  if (!groups.length || !(bound > 0)) return null;
+  return { bound, groups, order: safeToken(value.order), radius_km: finiteOrNull(value.radius_km) };
 }
 
 function sanitizeSpatialScopeSummary(value) {

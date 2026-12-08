@@ -191,6 +191,10 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
 
   // plan: { anchors: [{lat,lng}], radiusM, groups: [{ selectors, named }], perCategory }
   // Returns an Overpass-shaped payload plus the snapshot it came from, or null.
+  // `perCategory` is honoured exactly as Overpass's `out center N` would be.
+  // Under the loader's whole-disc plan it is a fixed safety ceiling, so a disc
+  // is answered whole. A missing or non-finite bound is not "unbounded": it
+  // returns null. `reached` lists the groups that printed the whole bound.
   function answer(plan) {
     const anchors = (Array.isArray(plan?.anchors) ? plan.anchors : [])
       .filter(anchor => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng));
@@ -229,7 +233,10 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
     const ordered = [...near.values()].sort((a, b) =>
       (KIND_ORDER[a.type] ?? 3) - (KIND_ORDER[b.type] ?? 3) || Number(a.id) - Number(b.id));
     const elements = [];
-    for (const group of plan.groups) {
+    // Groups (by index) that printed the whole bound: as with Overpass, the
+    // disc may hold more of them than were printed.
+    const reached = [];
+    plan.groups.forEach((group, index) => {
       const selectors = Array.isArray(group?.selectors) ? group.selectors : [];
       let taken = 0;
       for (const element of ordered) {
@@ -239,10 +246,12 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
         elements.push(element);
         taken += 1;
       }
-    }
+      if (taken >= perCategory) reached.push(index);
+    });
     return {
       payload: { elements },
       snapshot: { region: region.region, data_timestamp: new Date(region.dataMs).toISOString() },
+      reached,
     };
   }
 
