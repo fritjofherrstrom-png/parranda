@@ -564,8 +564,11 @@ function mapPlannerReservoirToSourceCandidates({
   // may extend an already supported spine. This keeps a useful three-stop thin
   // day possible without padding it with several uncorroborated places.
   if (gatePassingSupportCount > 0 && out.length < boundedLimit) {
-    const deferred = deferredExperimentalSupport.find(
-      ({ rich }) => rich?.candidate_id && !seen.has(rich.candidate_id) && finiteCoords(rich.coordinates),
+    const deferred = chooseSupportBridge(
+      deferredExperimentalSupport.filter(
+        ({ rich }) => rich?.candidate_id && !seen.has(rich.candidate_id) && finiteCoords(rich.coordinates),
+      ),
+      out,
     );
     if (deferred) {
       const coords = finiteCoords(deferred.rich.coordinates);
@@ -620,6 +623,49 @@ function mapPlannerReservoirToSourceCandidates({
   }
 
   return out.filter((candidate) => matchesPreferenceFocus(candidate, requestedIntents, selectionIds));
+}
+
+// Interests whose places are a short pause in a day (a coffee, a drink), not
+// a visit that carries part of it. The classification follows each place's
+// own source-mapped type through preferenceFit; it says nothing about quality.
+const PAUSE_PREFERENCES = new Set(["coffee", "bars"]);
+
+// The single lower-trust bridge (#395) used to go to the first role in fixed
+// role order, so a coffee stop always won over an open museum, gallery or
+// green walk that the day lacked. With whole-disc supply nearly every young
+// place is lower trust, so that order decided most mixed days. The bridge is
+// still one place, drawn from the same gated, focus-filtered options; only
+// the choice between them changes: a place that adds an interest the day does
+// not cover yet comes first, then a visit before a pause, then a place whose
+// known hours cover the window before one with unknown hours. Unknown hours
+// are never treated as closed. Ties keep the original role order.
+function chooseSupportBridge(deferred, out) {
+  if (!deferred.length) return null;
+  const covered = new Set(out.flatMap(candidate => preferenceFit(candidate).coveredPreferences));
+  const key = ({ rich }) => {
+    const interests = preferenceFit(rich).coveredPreferences;
+    return [
+      interests.some(intent => !covered.has(intent)) ? 1 : 0,
+      interests.length && interests.every(intent => PAUSE_PREFERENCES.has(intent)) ? 0 : 1,
+      rich?.availability?.status === "available_in_window" ? 1 : 0,
+    ];
+  };
+  const better = (left, right) => {
+    for (let index = 0; index < left.length; index += 1) {
+      if (left[index] !== right[index]) return left[index] > right[index];
+    }
+    return false;
+  };
+  let best = deferred[0];
+  let bestKey = key(best);
+  for (const entry of deferred.slice(1)) {
+    const entryKey = key(entry);
+    if (better(entryKey, bestKey)) {
+      best = entry;
+      bestKey = entryKey;
+    }
+  }
+  return best;
 }
 
 // A full requested-interest day needs depth, not one winner from its best
