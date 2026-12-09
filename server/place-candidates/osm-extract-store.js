@@ -181,6 +181,9 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
     return elements;
   }
 
+  const askedAnchors = (anchors) => (Array.isArray(anchors) ? anchors : [])
+    .filter(anchor => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng));
+
   // The newest usable region that wholly covers every asked circle.
   function regionFor(anchors, radiusM) {
     return regions
@@ -196,8 +199,7 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
   // is answered whole. A missing or non-finite bound is not "unbounded": it
   // returns null. `reached` lists the groups that printed the whole bound.
   function answer(plan) {
-    const anchors = (Array.isArray(plan?.anchors) ? plan.anchors : [])
-      .filter(anchor => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng));
+    const anchors = askedAnchors(plan?.anchors);
     const radiusM = Number(plan?.radiusM);
     const perCategory = Math.floor(Number(plan?.perCategory));
     if (!anchors.length || !(radiusM > 0) || !(perCategory > 0) || !Array.isArray(plan?.groups)) return null;
@@ -255,6 +257,16 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
     };
   }
 
+  // Whether answer() would read these circles from a region: the same anchor
+  // filtering, the same region choice and the same age limit, without reading
+  // a tile. No anchor covers nothing. A covered disc can still fail to answer
+  // (a damaged tile), so a caller must not treat this as the answer itself.
+  function covers(anchors, radiusM) {
+    const asked = askedAnchors(anchors);
+    const radius = Number(radiusM);
+    return asked.length > 0 && radius > 0 && regionFor(asked, radius) !== null;
+  }
+
   // Whether an answer recorded earlier from an extract may still be replayed:
   // a configured age limit applies to a cached answer as to a direct one.
   function acceptsSnapshot(snapshot) {
@@ -264,6 +276,7 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
 
   return {
     answer,
+    covers,
     acceptsSnapshot,
     describe: () => regions.map(region => ({
       region: region.region,

@@ -32,7 +32,7 @@
 const { createSourceCache } = require("./source-cache");
 const { createBackgroundSource, SOURCE_COMPLETION, SOURCE_SNAPSHOT, SOURCE_PENDING } = require("./background-source");
 const { createWikidataSource, WIKIDATA_CACHE_NAMESPACE } = require("./wikidata-source");
-const { createWikidataAttestingCache, createOsmAttestingCache, attestPublicPlaceRecords } = require('./source-url-evidence');
+const { createWikidataAttestingCache, createOsmAttestingCache, attestPublicPlaceRecords, MAX_CONTEXT_RECORDS } = require('./source-url-evidence');
 const { normalizeSourceNameAliases } = require("./source-name-aliases");
 const { createOvertureSource } = require("./overture-source");
 const { createOvertureSampleCache } = require('./overture-sample-cache');
@@ -94,8 +94,9 @@ const DEFAULT_LIMIT = 25;
 // down to the final limit. Wider than the limit so scarce categories survive a
 // dense centre; still small and bounded (one query). Each group prints its
 // share in ascending OSM id, so in a dense centre this is an AGE cut: the
-// ranker sees the ~19 oldest-mapped places per category. Live Overpass and
-// walking-budget requests keep it (see `wholeDiscPlan`).
+// ranker sees the ~19 oldest-mapped places per category. Live Overpass,
+// walking-budget requests and places no local extract covers keep it (see
+// `wholeDiscFor`).
 const OVERPASS_FETCH_CAP = 150;
 // The whole-disc plan ("Lokalt först 1"): every mapped place inside the disc
 // reaches the unchanged client-side ranker, so the disc radius (at most
@@ -106,6 +107,8 @@ const OVERPASS_FETCH_CAP = 150;
 // well above every measured group (largest: Paris food, 11,610 inside 5 km).
 // A group that reaches it is reported as `source_cut`; never a silent age cut.
 const OSM_GROUP_ELEMENT_CEILING = 15000;
+// How many distinct source cuts one loader remembers having reported.
+const REPORTED_SOURCE_CUTS = 256;
 // Keep the client deadline above the bounded server-side query budget. A
 // shorter client deadline turns a valid cold response into fake "no data"
 // before Overpass has exhausted the budget we explicitly gave it.
@@ -410,15 +413,32 @@ function createOpenDataLoader({
   if (typeof fetcher !== "function") {
     return null; // honest fail closed: no fetcher → no loader
   }
-  const wholeDiscEnabled = wholeDisc !== false;
-  // Whether a request is asked the whole-disc plan. The walking-budget path
-  // keeps the bounded plan: its capacity frontier pair search is quadratic in
-  // the ranked disc (~30 s of CPU in central Paris) until Hermes lands an
-  // exact-equivalent sub-quadratic search.
-  const wholeDiscFor = (walkingTargetBand) => wholeDiscEnabled && !normalizeWalkingTargetBand(walkingTargetBand);
   // An operator/test that pins a radius keeps it exactly. Otherwise the aperture
   // is derived per request from the walking budget the caller asked for.
   const pinnedRadiusKm = Number.isFinite(radiusKm) ? clamp(radiusKm, 0.1, MAX_RADIUS_KM) : null;
+  // Only a store that can say whether it covers a disc answers a whole one.
+  const canAnswerWholeDisc = wholeDisc !== false && typeof localSource?.covers === "function";
+  const storeCovers = (anchors, radiusM) => {
+    try {
+      return localSource.covers(anchors, radiusM) === true;
+    } catch (_error) {
+      return false;
+    }
+  };
+  // Whether a request is answered from the whole disc: the rollback flag is
+  // off, the request has no walking budget, and the local extract covers the
+  // request's own disc. Its cache key (q4) and every map question it asks
+  // follow this one decision, so a key and its plan never disagree. Anything
+  // else (no extract, an uncovered place) keeps main's bounded plan and keys.
+  // The walking-budget path keeps the bounded plan: its capacity frontier pair
+  // search is quadratic in the ranked disc (~30 s of CPU in central Paris)
+  // until Hermes lands an exact-equivalent sub-quadratic search.
+  function wholeDiscFor(request) {
+    if (!canAnswerWholeDisc || !Number.isFinite(request?.lat) || !Number.isFinite(request?.lng)) return false;
+    if (normalizeWalkingTargetBand(request.walkingTargetBand)) return false;
+    const radiusKmOfRequest = pinnedRadiusKm ?? rhythmAwareRadiusKm(null, request.dayRhythm);
+    return storeCovers([{ lat: request.lat, lng: request.lng }], Math.round(radiusKmOfRequest * 1000));
+  }
   const boundedLimit = Math.max(1, Math.min(Math.floor(limit), MAX_LIMIT));
   const boundedTimeoutMs = Math.max(50, Math.floor(timeoutMs));
   const attestingCache = createOsmAttestingCache(cache);
@@ -457,7 +477,7 @@ function createOpenDataLoader({
       const reached = question.wholeDisc && Array.isArray(answered.reached)
         ? answered.reached.map(index => categories[index]).filter(Boolean) : [];
       return { payload: answered.payload, snapshot: answered.snapshot || null,
-        sourceCut: reached.length ? noteSourceCut(reached, perCategory, question) : null };
+        sourceCut: reached.length ? noteSourceCut(reached, perCategory, question, answered.snapshot) : null };
     } catch (_error) {
       return null;
     }
@@ -539,8 +559,14 @@ function createOpenDataLoader({
           // memory) as HTTP 200 with a `remark` and no elements. That is a
           // failed query, not an empty disc: it must never be cached as
           // `loaded:0`, trigger a sparse-supply expansion, or hide the
-          // previous answer kept as outage fallback.
-          if (isOverpassRuntimeError(payload)) {
+          // previous answer kept as outage fallback. A query the mirror ran
+          // out of time or memory for is reported to the gate as a query
+          // timeout, so a mirror that keeps timing out is paused.
+          const runtimeError = overpassRuntimeError(payload);
+          if (runtimeError) {
+            if (/timed out|out of memory/i.test(runtimeError)) gate.observeQueryTimeout(targetEndpoint);
+            // The dispatcher's quota refusal is the same signal as HTTP 429.
+            else if (/rate_limited/i.test(runtimeError)) gate.observeStatus(targetEndpoint, { status: 429 });
             return { ok: false, status: "error_failed_closed", error: "provider_runtime_error" };
           }
           gate.observeSuccess(targetEndpoint);
@@ -568,28 +594,46 @@ function createOpenDataLoader({
     }
   }
 
-  // Reported once per anchor bucket, radius and group set: a safety ceiling
-  // that bites is an operator signal, not a per-request log line.
+  // Reported once per ~11 km area, radius and group set, for at most the
+  // REPORTED_SOURCE_CUTS most recent ones: a safety ceiling that bites is an
+  // operator signal, not a per-request log line, and never the start position.
   const reportedSourceCuts = new Set();
-  function noteSourceCut(groups, bound, question) {
+  function noteSourceCut(groups, bound, question, snapshot) {
     const cut = { bound, groups, order: "osm_id_ascending", radius_km: Math.round(question.radiusM) / 1000 };
     const anchor = question.anchors[0];
-    const bucket = `${anchor.lat.toFixed(3)},${anchor.lng.toFixed(3)}`;
-    const signature = `${bucket}:${cut.radius_km}:${cut.groups.join(".")}`;
+    const area = `${anchor.lat.toFixed(1)},${anchor.lng.toFixed(1)}`;
+    const signature = `${area}:${cut.radius_km}:${cut.groups.join(".")}`;
     if (!reportedSourceCuts.has(signature)) {
       reportedSourceCuts.add(signature);
+      if (reportedSourceCuts.size > REPORTED_SOURCE_CUTS) reportedSourceCuts.delete(reportedSourceCuts.values().next().value);
+      const region = typeof snapshot?.region === "string" ? ` (${snapshot.region})` : "";
       console.warn(`[open-data-loader] source cut: ${cut.groups.join(",")} reached ${cut.bound} elements ` +
-        `within ${cut.radius_km} km of ${bucket}; the rest of the group was not read (${cut.order})`);
+        `within ${cut.radius_km} km of ~${area}${region}; the rest of the group was not read (${cut.order})`);
     }
     return cut;
   }
 
-  // One geocoded query at a given radius, with mirror failover. A covered
-  // place without a walking budget is answered from the whole disc by the
-  // local extract; otherwise (and always on live Overpass) the bounded plan is
-  // asked, exactly as before. The unchanged ranker then balances the answer
-  // down to `boundedLimit` client-side.
-  async function fetchAtRadius(lat, lng, radiusM, { queryIntents = [], requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
+  // A request's map plan (see `wholeDiscFor`). A store that covers a disc it
+  // was asked whole but does not answer it (a damaged tile, an error) leaves
+  // the request with a bounded live answer: `storeFailed` keeps that answer
+  // from being stored as the request's whole-disc (q4) answer. The request's
+  // own disc is the one `wholeDiscFor` found covered, so a miss there is the
+  // store failing, even if coverage has changed since (a region crossing the
+  // age limit). Any other disc (the wider pass, scout anchors) is asked again.
+  const mapPlanFor = (request) => ({ wholeDisc: wholeDiscFor(request), storeFailed: false });
+  function askStore(question, mapPlan, { ownDisc = false } = {}) {
+    const wholeDisc = mapPlan?.wholeDisc === true;
+    const local = answerLocally(wholeDisc ? { ...question, wholeDisc } : question);
+    if (wholeDisc && !local?.payload && (ownDisc || storeCovers(question.anchors, question.radiusM))) mapPlan.storeFailed = true;
+    return local;
+  }
+
+  // One geocoded query at a given radius, with mirror failover. A request
+  // answered from the whole disc asks the local extract for the whole disc;
+  // otherwise (and always on live Overpass) the bounded plan is asked, exactly
+  // as before. The unchanged ranker then balances the answer down to
+  // `boundedLimit` client-side.
+  async function fetchAtRadius(lat, lng, radiusM, { queryIntents = [], requestedIntents = [], walkingTargetBand = null, availabilityWindow = null, mapPlan = null, ownDisc = false } = {}) {
     const question = {
       anchors: [{ lat, lng }],
       radiusM,
@@ -597,8 +641,8 @@ function createOpenDataLoader({
       mappings: mappingsForRequestedIntents(queryIntents),
       focusedIntents: queryIntents.length ? queryIntents : requestedIntents,
     };
-    const wholeDisc = wholeDiscFor(walkingTargetBand);
-    const local = answerLocally(wholeDisc ? { ...question, wholeDisc } : question);
+    const wholeDisc = mapPlan?.wholeDisc === true;
+    const local = askStore(question, mapPlan, { ownDisc });
     const localPayload = local?.payload || null;
     const query = buildOverpassQueryForAnchors(question);
     // Try each mirror in order; fail over ONLY on a transport/parse error — a
@@ -630,7 +674,7 @@ function createOpenDataLoader({
     return withLoaderStatus([], last.status, last.error);
   }
 
-  async function fetchAcrossAnchors(anchors, radiusM, { requestedIntents = [], walkingTargetBand = null } = {}) {
+  async function fetchAcrossAnchors(anchors, radiusM, { requestedIntents = [], mapPlan = null } = {}) {
     const boundedAnchors = (Array.isArray(anchors) ? anchors : [])
       .filter((anchor) => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng))
       .slice(0, 2);
@@ -642,8 +686,8 @@ function createOpenDataLoader({
       mappings: OSM_TAG_MAP,
       focusedIntents: requestedIntents,
     };
-    const wholeDisc = wholeDiscFor(walkingTargetBand);
-    const local = answerLocally(wholeDisc ? { ...question, wholeDisc } : question);
+    const wholeDisc = mapPlan?.wholeDisc === true;
+    const local = askStore(question, mapPlan);
     const localPayload = local?.payload || null;
     const query = buildOverpassQueryForAnchors(question);
     let last = { status: "error_failed_closed", error: "no_endpoint" };
@@ -663,7 +707,11 @@ function createOpenDataLoader({
         { origin: boundedAnchors[0] },
       );
       const sourceCut = localPayload && wholeDisc ? local.sourceCut : null;
-      attestPublicPlaceRecords(mapped, 'osm');
+      // Source evidence refuses (never truncates) a context over its bound,
+      // which a whole-disc union can exceed: attest it in slices.
+      for (let start = 0; start < mapped.length; start += MAX_CONTEXT_RECORDS) {
+        attestPublicPlaceRecords(mapped.slice(start, start + MAX_CONTEXT_RECORDS), 'osm');
+      }
       const buckets = boundedAnchors.map(() => []);
       for (const record of mapped) {
         let nearestIndex = -1;
@@ -699,7 +747,7 @@ function createOpenDataLoader({
     walkingTargetBand = null,
     dayRhythm = null,
     availabilityWindow = null,
-  } = {}, { onAnsweredPass = null } = {}) {
+  } = {}, { onAnsweredPass = null, mapPlan = null } = {}) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return withLoaderStatus([], "loaded:0", null);
 
     const normalizedRequestedIntents = normalizeRequestedIntents(requestedIntents, { osmOnly: true });
@@ -719,6 +767,8 @@ function createOpenDataLoader({
       requestedIntents: selectionIntents,
       walkingTargetBand: normalizedWalkingTargetBand,
       availabilityWindow: normalizedWindow,
+      mapPlan,
+      ownDisc: true,
     });
     const initialProfile = supplyProfile(first, normalizedRequestedIntents);
     const initialDayCapacity = dayCapacityProfile(first, {
@@ -781,6 +831,7 @@ function createOpenDataLoader({
           walking_target: normalizedWalkingTargetBand,
           initial_day_capacity: initialDayCapacity,
           selected_day_capacity: initialDayCapacity,
+          ...sourceCutMetadata(first.loader_source_cut),
         }));
       }
       wider = await fetchAtRadius(lat, lng, Math.round(widerKm * 1000), {
@@ -788,6 +839,7 @@ function createOpenDataLoader({
         requestedIntents: selectionIntents,
         walkingTargetBand: normalizedWalkingTargetBand,
         availabilityWindow: normalizedWindow,
+        mapPlan,
       });
       const combined = mergeLoaderRecords(first, wider, boundedLimit, origin, {
         requestedIntents: selectionIntents,
@@ -837,12 +889,14 @@ function createOpenDataLoader({
         origin,
         walkingTargetBand: normalizedWalkingTargetBand,
       }),
-      ...sourceCutMetadata(first.loader_source_cut, wider?.loader_source_cut),
+      // The cut of the pass(es) whose records the day keeps.
+      ...sourceCutMetadata(first.loader_source_cut,
+        selectedRadiusKm > requestRadiusKm ? wider?.loader_source_cut : null),
     });
   };
 
-  const loadOpenDataAround = async function loadOpenDataAround(request = {}, { onAnsweredPass = null } = {}) {
-    const primary = await loadPrimaryOpenDataAround(request, { onAnsweredPass });
+  const loadOpenDataAround = async function loadOpenDataAround(request = {}, { onAnsweredPass = null, mapPlan = mapPlanFor(request) } = {}) {
+    const primary = await loadPrimaryOpenDataAround(request, { onAnsweredPass, mapPlan });
     const anchorMode = normalizeAnchorMode(request.anchorMode);
     const scope = anchorMode === "place" ? sanitizeTrustedSpatialScope(request.spatialScope) : null;
     const primaryMetadata = primary.loader_metadata || null;
@@ -897,7 +951,7 @@ function createOpenDataLoader({
     }
     const regional = await fetchAcrossAnchors(secondaryAnchors, REGIONAL_CLUSTER_RADIUS_KM * 1000, {
       requestedIntents: request.dayRhythm ? normalizeRequestedIntents(request.requestedIntents, { osmOnly: true }) : [],
-      walkingTargetBand: request.walkingTargetBand,
+      mapPlan,
     });
     const requestedIntents = normalizeRequestedIntents(request.requestedIntents, { osmOnly: true });
     let selected = primary;
@@ -920,8 +974,9 @@ function createOpenDataLoader({
       }
     }
     const selectedRegional = selectedAnchor.id !== "primary";
+    const { source_cut: primarySourceCut = null, ...scoutBaseMetadata } = baseMetadata;
     return withLoaderMetadata(selected, {
-      ...baseMetadata,
+      ...scoutBaseMetadata,
       ...(selectedRegional
         ? {
             selected_radius_km: REGIONAL_CLUSTER_RADIUS_KM,
@@ -937,7 +992,8 @@ function createOpenDataLoader({
             }),
           }
         : {}),
-      ...sourceCutMetadata(primaryMetadata?.source_cut, regional.source_cut),
+      // The cut of the pass whose records the day keeps: the scout's or the primary's.
+      ...sourceCutMetadata(selectedRegional ? regional.source_cut : primarySourceCut),
       regional_scout: {
         attempted: true,
         status: safeLoaderToken(regional.status),
@@ -951,10 +1007,14 @@ function createOpenDataLoader({
   };
 
   // One request's identity: the ~110 m anchor bucket plus everything that
-  // shaped its query. q4 marks a request asked the whole-disc plan: it
-  // invalidates every answer balanced from the per-group id-ordered source cut
-  // (the oldest ~19 places per category), whose q3/q2/bare keys remain outage
-  // fallback only. Bounded-plan requests keep their q3/q2 keys unchanged.
+  // shaped its query. q4 marks a request the local extract answers from the
+  // whole disc (`wholeDiscFor`: no walking budget, its own disc covered, not
+  // rolled back). Its answers are never balanced from the per-group id-ordered
+  // source cut (the oldest ~19 places per category): the q3/q2/bare answers of
+  // the same request remain outage fallback only, and a bounded live answer
+  // given while the store failed is never stored under q4. Every other
+  // request (a walking budget, an uncovered place, no extract, the rollback)
+  // keeps main's q3/q2 identity unchanged.
   // v10 invalidates the modern category-only source cut;
   // v9 included the trusted availability window and rhythm aperture.
   // v8 invalidates every row collected before the aperture
@@ -986,17 +1046,22 @@ function createOpenDataLoader({
     // only, and their independently collected neighbour evidence stays
     // findable while this contract's answer is outstanding.
     const revised = requestedIntents.some(intent => OSM_REVISED_INTERESTS.has(intent));
-    if (!wholeDiscFor(band)) {
+    if (!wholeDiscFor(request)) {
       const revision = revised ? "q3" : "q2";
+      // Where whole-disc answers can exist, the same anchor's unbudgeted
+      // (q4) answers stay neighbour evidence for a walking budget, as on main.
+      const wholeDiscIndexKeys = canAnswerWholeDisc ? [`q4:${identity.budgetsKey}`, `q4:${identity.evidenceKey}`] : [];
       return {
         ...identity,
+        wholeDisc: false,
         key: `${revision}:${identity.key}`,
         budgetsKey: `${revision}:${identity.budgetsKey}`,
         evidenceKey: `${revision}:${identity.evidenceKey}`,
         previousKeys: [revised ? `q2:${identity.key}` : identity.key],
-        otherIndexKeys: revised
-          ? [`q2:${identity.budgetsKey}`, `q2:${identity.evidenceKey}`]
-          : [`q3:${identity.evidenceKey}`],
+        otherIndexKeys: [
+          ...(revised ? [`q2:${identity.budgetsKey}`, `q2:${identity.evidenceKey}`] : [`q3:${identity.evidenceKey}`]),
+          ...wholeDiscIndexKeys,
+        ],
       };
     }
     const previousKeys = revised
@@ -1004,6 +1069,7 @@ function createOpenDataLoader({
       : [`q2:${identity.key}`, identity.key];
     return {
       ...identity,
+      wholeDisc: true,
       key: `q4:${identity.key}`,
       budgetsKey: `q4:${identity.budgetsKey}`,
       evidenceKey: `q4:${identity.evidenceKey}`,
@@ -1019,10 +1085,11 @@ function createOpenDataLoader({
   // or a primary whose regional scout, is outstanding), by request identity.
   // Process-private; cleared when the load settles and its answer is cached.
   const answeredPasses = new Map();
-  async function loadTracked(request, key) {
+  async function loadTracked(request, key, mapPlan) {
     const holder = { records: null };
     try {
       return await loadOpenDataAround(request, {
+        mapPlan,
         onAnsweredPass: (records) => {
           holder.records = records;
           answeredPasses.set(key, holder);
@@ -1039,8 +1106,11 @@ function createOpenDataLoader({
   };
 
   if (!cache || typeof cache.get !== "function") {
-    const trackedLoader = (request = {}) =>
-      hasAnchor(request) ? loadTracked(request, requestIdentity(request).key) : loadOpenDataAround(request);
+    const trackedLoader = (request = {}) => {
+      if (!hasAnchor(request)) return loadOpenDataAround(request);
+      const identity = requestIdentity(request);
+      return loadTracked(request, identity.key, { wholeDisc: identity.wholeDisc, storeFailed: false });
+    };
     trackedLoader.readProgress = readProgress;
     return trackedLoader;
   }
@@ -1107,11 +1177,13 @@ function createOpenDataLoader({
     }
     const identity = requestIdentity(request);
     const key = identity.key;
+    // The key and the map plan come from the same decision.
+    const mapPlan = { wholeDisc: identity.wholeDisc, storeFailed: false };
     let produced = false;
     let entry = request.cacheOnly === true ? cache.peek(key) : await cache.get(
       key,
       async () => {
-        const result = await loadTracked(request, key);
+        const result = await loadTracked(request, key, mapPlan);
         produced = true;
         return {
           records: Array.from(result),
@@ -1121,7 +1193,10 @@ function createOpenDataLoader({
         };
       },
       {
-        shouldStore: (value) => value && typeof value.status === "string" && !value.status.startsWith("error"),
+        // A bounded live answer given because a covering store failed is
+        // served, never stored as this request's whole-disc answer.
+        shouldStore: (value) => !mapPlan.storeFailed &&
+          value && typeof value.status === "string" && !value.status.startsWith("error"),
         // Fresh, stored on disk or kept as the outage fallback: an answer read
         // from an extract obeys the extract's age limit on every replay.
         validateCached: (value) => replayable(value?.metadata),
@@ -1178,7 +1253,7 @@ function createOpenDataLoader({
     }
     // A fresh, stored, non-empty answer becomes findable by the same anchor's
     // other walking budgets. A stale fallback or a failure never does.
-    if (produced && Array.isArray(entry.records) && entry.records.length > 0 &&
+    if (produced && !mapPlan.storeFailed && Array.isArray(entry.records) && entry.records.length > 0 &&
         typeof entry.status === "string" && !entry.status.startsWith("error") &&
         entry.error !== "stale_cache_refresh_failed") {
       rememberBudget(identity);
@@ -1259,9 +1334,10 @@ function sourceCutMetadata(...cuts) {
 // Overpass answers a query it could not finish with HTTP 200, a `remark` and
 // no (or partial) elements, e.g. "runtime error: Query timed out in "query" at
 // line 1 after 27 seconds." or "runtime error: Query run out of memory".
-function isOverpassRuntimeError(payload) {
-  const remark = typeof payload?.remark === "string" ? payload.remark : "";
-  return /runtime error|timed out|out of memory/i.test(remark);
+// Returns that remark, or null for any other answer.
+function overpassRuntimeError(payload) {
+  const remark = typeof payload?.remark === "string" ? payload.remark.trim() : "";
+  return /^runtime error/i.test(remark) ? remark : null;
 }
 
 function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_TAG_MAP, focusedIntents = [], wholeDisc = false }) {

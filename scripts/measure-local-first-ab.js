@@ -11,20 +11,46 @@
 // resolver or reviewed source.
 //
 //   node --require ./tests/helpers/no-live-network.js scripts/measure-local-first-ab.js run \
-//     --a <checkout A> --b <checkout B> --store <extract dir> --mainstream <mainstream.json> --out <dir>
+//     --a <checkout A> --b <checkout B> --store <extract dir> --mainstream <mainstream.json> --out <dir> \
+//     [--frozen <dir>]
 //
 // `run` composes 60 days per side (3 places x 10 seeded starts within 1.5 km
 // of the centre x Saturday 11:00 and Friday 17:00 local, default preferences
-// and rhythm), runs B twice in fresh processes to prove determinism, and
-// writes per-pair JSON, summary.json, summary.sv.md, a counterbalanced blind
-// packet (blind/, one time per start) with its key kept outside it
-// (blind-key/), and frozen label sets. Other subcommands:
+// and rhythm). It runs each side twice in fresh processes to prove
+// determinism, and writes per-pair JSON, summary.json, summary.sv.md, and a
+// counterbalanced blind packet (blind/<place>/, one time per start, file names
+// seeded random tokens, a README for raters). The token-to-pair key is kept
+// outside the packet, in blind-key/KEY.json, and nowhere else. A place where
+// one side repeats one stop on nearly every day is left out of the packet: it
+// cannot be blinded.
+//
+// Frozen label sets (--frozen, default <out>/../frozen) are written only if
+// absent. A present frozen file is never rewritten: `run` checks it against
+// SHA256SUMS and stops before composing anything on a mismatch, a listed file
+// that is missing, or a present file that is not listed. The days are scored
+// with the frozen mainstream set read back from disk. To freeze anew, point
+// --frozen at a fresh directory. Other subcommands:
+//   verify        check a frozen dir against its SHA256SUMS, read-only; exits 1
+//                 on a mismatch, a missing listed file or an unlisted *.json.
+//                 With --store and --mainstream it also recomputes each set and
+//                 fails when a frozen file no longer reproduces byte for byte:
+//                 --frozen <dir> [--store <dir> --mainstream <file>]
+//   freeze        what `run` does to the frozen dir, without composing days;
+//                 also adopts a present but unlisted set into SHA256SUMS, only
+//                 when the rig reproduces it byte for byte. It never rewrites a
+//                 present file or an existing SHA256SUMS line:
+//                 --frozen <dir> --store <dir> --mainstream <file>
 //   side          one side only: --repo --store --out <file>
 //   capture-store turn one saved Overpass capture into a store region:
 //                 --repo --capture <json> --out <dir> --region <name> --lat --lng --cover-m
 //
+// Every output records the checkout's HEAD, whether its tree was dirty, a hash
+// of its uncommitted diff (whole and server/ only), the store path and its
+// region manifests, and the node version.
+//
 // A checkout without node_modules (a bare worktree) is run with NODE_PATH set
-// to this checkout's node_modules; it is never modified.
+// to this checkout's node_modules; it is never modified (git is asked with
+// --no-optional-locks, so not even its index is refreshed).
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -51,6 +77,11 @@ const START_DISC_KM = 1.5;
 const RIG_STAY_MINUTES = 45;
 const HELDOUT_PER_PLACE = 50;
 const HELDOUT_DISC_M = 3000; // the default (balanced) first-pass aperture
+// A stop name on at least this share of one side's blind days at a place, and
+// on none of the other side's, tells a rater which side is which.
+const GIVEAWAY_SHARE = 0.8;
+const BLIND_TOKEN_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+const FROZEN_SUMS = "SHA256SUMS";
 
 function mulberry32(seed) {
   let state = seed >>> 0;
@@ -69,7 +100,8 @@ function distanceKm(a, b) {
     Math.cos(a.lat * k) * Math.cos(b.lat * k) * Math.sin(((b.lng - a.lng) * k) / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
-const sha256 = (value) => crypto.createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
+const sha256 = (value) => crypto.createHash("sha256")
+  .update(typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest("hex");
 const median = (values) => {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
   if (!sorted.length) return null;
@@ -213,7 +245,8 @@ async function runSide({ repo, store, out, limit = Infinity }) {
     process.stderr.write(`${day.pair} ${day.place} #${day.start_index} ${day.time} ${response.status} ${ms}ms ` +
       `stops=${stops.length} km=${route?.estimated_km ?? "-"}\n`);
   }
-  fs.writeFileSync(out, JSON.stringify({ repo, store, sha: gitSha(repo), seed: SEED,
+  fs.writeFileSync(out, JSON.stringify({ repo, store, sha: gitSha(repo), tree: treeState(repo),
+    store_state: storeState(store), node: process.version, seed: SEED,
     walking: "built-in estimate (walkingRouter null, no OSRM)",
     provenance: { loader: req.resolve(path.join(repo, "server/place-candidates/open-data-loader.js")),
       store_module: req.resolve(path.join(repo, "server/place-candidates/osm-extract-store.js")),
@@ -256,10 +289,37 @@ function hoursAt(hours, minute) {
   return "closed_at_arrival";
 }
 
+// Read-only git: --no-optional-locks keeps `status` from refreshing the index.
+function git(repo, ...argv) {
+  return spawnSync("git", ["--no-optional-locks", "-C", repo, ...argv],
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout || "";
+}
+
 function gitSha(repo) {
-  const result = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" });
-  const dirty = spawnSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" }).stdout.trim();
-  return `${result.stdout.trim()}${dirty ? "+dirty" : ""}`;
+  const dirty = git(repo, "status", "--porcelain").trim();
+  return `${git(repo, "rev-parse", "HEAD").trim()}${dirty ? "+dirty" : ""}`;
+}
+
+// What exactly was measured: HEAD plus the uncommitted state, hashed.
+function treeState(repo) {
+  const changed = git(repo, "status", "--porcelain").split("\n").filter(Boolean);
+  const diff = git(repo, "diff", "HEAD", "--binary");
+  const serverDiff = git(repo, "diff", "HEAD", "--binary", "--", "server");
+  const untracked = git(repo, "ls-files", "--others", "--exclude-standard").split("\n").filter(Boolean)
+    .map((file) => ({ path: file, sha256: sha256(fs.readFileSync(path.join(repo, file))) }));
+  return { head: git(repo, "rev-parse", "HEAD").trim(), dirty: changed.length > 0, changed,
+    diff_head_sha256: diff ? sha256(diff) : null, server_diff_head_sha256: serverDiff ? sha256(serverDiff) : null, untracked };
+}
+
+// The store's regions as the run found them (manifest hashes, not tiles).
+function storeState(store) {
+  const regions = fs.existsSync(store) ? fs.readdirSync(store).sort() : [];
+  return { path: store, regions: regions.flatMap((region) => {
+    const manifest = path.join(store, region, "manifest.json");
+    if (!fs.existsSync(manifest)) return [];
+    const parsed = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    return [{ region, data_timestamp: parsed.data_timestamp || null, manifest_sha256: sha256(fs.readFileSync(manifest)) }];
+  }) };
 }
 
 // --- orchestration -------------------------------------------------------------
@@ -324,10 +384,16 @@ function inMainstreamV2(placeKey, names, name) {
   return inMainstream(names.filter((listed) => !blocked.has(listed)), name);
 }
 
-function freeze({ here, store, mainstreamFile, frozenDir }) {
-  fs.mkdirSync(frozenDir, { recursive: true });
+// The frozen sets as this rig computes them from its inputs, as file texts.
+// Nothing is written here. mainstream-v1 is the superseded first version (no
+// overrides); it is still produced so a frozen copy can be checked against it.
+function computeFrozen({ here, store, mainstreamFile }) {
   const source = fs.readFileSync(mainstreamFile, "utf8");
   const parsed = JSON.parse(source);
+  const mainstreamV1 = { version: "mainstream-v1", frozen_at: "2026-12-08", source_file: mainstreamFile,
+    source_sha256: sha256(source), sources: parsed._sources || null,
+    matcher: "normalised exact, >=5-char containment, or >=0.6 Jaccard on >=3-char non-generic tokens (discovery common.py)",
+    places: {} };
   const mainstream = { version: "mainstream-v2", frozen_at: "2026-12-08", source_file: mainstreamFile,
     source_sha256: sha256(source), sources: parsed._sources || null,
     matcher: "normalised exact, >=5-char containment, or >=0.6 Jaccard on >=3-char non-generic tokens (discovery common.py), " +
@@ -335,6 +401,7 @@ function freeze({ here, store, mainstreamFile, frozenDir }) {
     overrides: MAINSTREAM_OVERRIDES, supersedes: "mainstream-v1 (same list and matcher, no overrides)",
     places: {} };
   for (const place of Object.keys(PLACES)) {
+    mainstreamV1.places[place] = { names: parsed[place], count: parsed[place].length, sha256: sha256(parsed[place]) };
     mainstream.places[place] = { names: parsed[place], count: parsed[place].length, sha256: sha256(parsed[place]) };
   }
   const { OSM_TAG_MAP, mapOsmElement, OSM_GROUP_ELEMENT_CEILING } = require(path.join(here, "server/place-candidates/open-data-loader.js"));
@@ -399,7 +466,6 @@ function freeze({ here, store, mainstreamFile, frozenDir }) {
       disc_population: total, population_by_category: Object.fromEntries(categories.map((c) => [c, byCategory.get(c).length])),
       candidates, sha256: sha256(candidates) };
   }
-  const files = {};
   // Unbranded multi-site places: the same normalised name at two or more ids
   // of a food, coffee, bar or shop kind within 4.5 km of the centre (the union
   // of every start's 3 km disc). Brand tags alone miss them.
@@ -417,16 +483,147 @@ function freeze({ here, store, mainstreamFile, frozenDir }) {
     }
     nameSites[placeKey] = Object.fromEntries([...ids].filter(([, set]) => set.size >= 2).map(([name, set]) => [name, set.size]));
   }
-  for (const [name, value] of [["mainstream-v2.json", mainstream], ["heldout-v1.json", heldout]]) {
-    const text = `${JSON.stringify(value, null, 1)}\n`;
-    fs.writeFileSync(path.join(frozenDir, name), text);
-    files[name] = sha256(text);
+  const texts = {};
+  for (const [name, value] of [["mainstream-v1.json", mainstreamV1], ["mainstream-v2.json", mainstream], ["heldout-v1.json", heldout]]) {
+    texts[name] = `${JSON.stringify(value, null, 1)}\n`;
   }
-  fs.writeFileSync(path.join(frozenDir, "SHA256SUMS"), Object.entries(files).map(([name, hash]) => `${hash}  ${name}`).join("\n") + "\n");
-  return { mainstream, heldout, files, nameSites };
+  return { texts, nameSites };
 }
 
-function compare({ days, a, b, b2, mainstream, nameSites, typeCategory, outDir }) {
+function readSums(frozenDir) {
+  const file = path.join(frozenDir, FROZEN_SUMS);
+  if (!fs.existsSync(file)) return null;
+  return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => {
+    const match = /^([0-9a-f]{64}) [ *](.+)$/.exec(line);
+    if (!match) throw new Error(`${file}: unreadable line ${JSON.stringify(line)}`);
+    return { hash: match[1], name: match[2] };
+  });
+}
+
+// Read-only look at a frozen dir. `texts` (optional) are the rig's own
+// recomputation; a present file then also says whether it still reproduces.
+function frozenState(frozenDir, texts = null) {
+  const sums = readSums(frozenDir);
+  const present = fs.existsSync(frozenDir) ? fs.readdirSync(frozenDir).filter((name) => name.endsWith(".json")).sort() : [];
+  const files = {};
+  const problems = [];
+  for (const { hash, name } of sums || []) {
+    const file = path.join(frozenDir, name);
+    if (!fs.existsSync(file)) {
+      files[name] = { listed: hash, present: false };
+      problems.push(`${name}: listed in ${FROZEN_SUMS} but missing`);
+      continue;
+    }
+    const actual = sha256(fs.readFileSync(file));
+    files[name] = { listed: hash, present: true, sha256: actual };
+    if (actual !== hash) problems.push(`${name}: sha256 ${actual} does not match ${FROZEN_SUMS} ${hash}`);
+  }
+  for (const name of present) {
+    if (!files[name]) files[name] = { listed: null, present: true, sha256: sha256(fs.readFileSync(path.join(frozenDir, name))) };
+  }
+  for (const [name, text] of Object.entries(texts || {})) {
+    if (!files[name]) files[name] = { listed: null, present: false };
+    if (files[name].present) files[name].reproduces = fs.readFileSync(path.join(frozenDir, name), "utf8") === text;
+  }
+  return { dir: frozenDir, sums: Boolean(sums), files, problems };
+}
+
+// Writes only what is absent; never rewrites a present file or an existing
+// SHA256SUMS line. `adopt` (the freeze subcommand) may add a present, unlisted
+// file to SHA256SUMS when this rig reproduces it byte for byte.
+function ensureFrozen({ frozenDir, texts, adopt = false }) {
+  const state = frozenState(frozenDir, texts);
+  const problems = [...state.problems];
+  const adopted = [];
+  for (const [name, file] of Object.entries(state.files)) {
+    if (!file.present || file.listed) continue;
+    if (adopt && file.reproduces === true) adopted.push(name);
+    else problems.push(`${name}: present but not in ${FROZEN_SUMS}` +
+      (adopt ? " and the rig does not reproduce it; move it away" : "; adopt it with `freeze` (only if it reproduces) or move it away"));
+  }
+  if (problems.length) {
+    throw new Error(`frozen dir ${frozenDir} refused, nothing written:\n  ${problems.join("\n  ")}`);
+  }
+  fs.mkdirSync(frozenDir, { recursive: true });
+  const written = [];
+  for (const [name, text] of Object.entries(texts)) {
+    if (state.files[name]?.present) continue;
+    fs.writeFileSync(path.join(frozenDir, name), text, { flag: "wx" });
+    written.push(name);
+  }
+  const append = [...adopted, ...written];
+  if (append.length) {
+    const sumsFile = path.join(frozenDir, FROZEN_SUMS);
+    const existing = fs.existsSync(sumsFile) ? fs.readFileSync(sumsFile, "utf8") : "";
+    fs.appendFileSync(sumsFile, (existing && !existing.endsWith("\n") ? "\n" : "") +
+      append.map((name) => `${sha256(fs.readFileSync(path.join(frozenDir, name)))}  ${name}\n`).join(""));
+  }
+  const after = frozenState(frozenDir, texts);
+  if (after.problems.length) throw new Error(`frozen dir ${frozenDir} inconsistent after write:\n  ${after.problems.join("\n  ")}`);
+  return { ...after, written, adopted };
+}
+
+// Stop names that give a side away at one place: on at least GIVEAWAY_SHARE
+// of that side's days and on none of the other side's.
+function giveaways(placeDays, A, B) {
+  const found = [];
+  for (const [side, mine, other] of [["A", A, B], ["B", B, A]]) {
+    const count = new Map();
+    const label = new Map();
+    const otherNames = new Set();
+    for (const day of placeDays) {
+      for (const stop of mine.get(day.pair).stops) label.set(normalizeName(stop.name), stop.name);
+      for (const name of new Set(mine.get(day.pair).stops.map((stop) => normalizeName(stop.name)))) count.set(name, (count.get(name) || 0) + 1);
+      for (const stop of other.get(day.pair).stops) otherNames.add(normalizeName(stop.name));
+    }
+    for (const [name, n] of count) {
+      if (n / placeDays.length >= GIVEAWAY_SHARE && !otherNames.has(name)) {
+        found.push({ side, stop: label.get(name), days: n, of: placeDays.length });
+      }
+    }
+  }
+  return found;
+}
+
+// Seeded file names that carry no pair id: "pair-" plus four characters, at
+// least one a letter, so no name can equal a pairs/ id (pair-NN).
+function blindTokens(count, rng) {
+  const names = [];
+  while (names.length < count) {
+    let token = "";
+    for (let i = 0; i < 4; i += 1) token += BLIND_TOKEN_ALPHABET[Math.floor(rng() * BLIND_TOKEN_ALPHABET.length)];
+    if (/[a-z]/.test(token) && !names.includes(`pair-${token}`)) names.push(`pair-${token}`);
+  }
+  return names;
+}
+
+function blindReadme({ folders, notBlind }) {
+  return [
+    "# Blindpaket: två dagar per fil", "",
+    "Läs det här först, och bara det här, innan du bedömer.", "",
+    "1. **Bedöm innan du läser något annat om ändringen.** Läs inte PR-texten, briefen, `summary.json`, " +
+      "`summary.sv.md`, `pairs/`, `sides/` eller `blind-key/` förrän du är klar: de säger vilken dag som kommer " +
+      "från vilken version. Har du redan läst något av dem, skriv det överst i dina anteckningar. Då räknas din " +
+      "bedömning som oblind.",
+    "2. **En plats i taget.** Varje mapp är en plats: " +
+      folders.map(({ folder, label, files }) => `\`${folder}/\` (${label}, ${files} filer)`).join(" och ") + ". " +
+      "Bedöm alla filer i en mapp innan du öppnar nästa. Helst bedömer varje person bara en plats: en version " +
+      "som upprepar samma stopp känns igen efter några filer.",
+    "3. **Filerna i slumpad ordning.** Öppna dem i den ordning namnen sorteras. Namnen är slumpade, så ordningen " +
+      "säger ingenting. I varje fil är Dag 1 och Dag 2 två versioner av samma förfrågan, och vilken version som " +
+      "är Dag 1 skiftar från fil till fil.",
+    "4. **Svara fil för fil.** Vilken dag skulle du hellre gå? Vilka stopp hade du inte hittat själv? Skriv ner " +
+      "svaret innan du går vidare, och ändra det inte i efterhand.",
+    "5. **Avblinda sist.** När alla filer är bedömda: `../blind-key/KEY.json` ger för varje filnamn vilket par " +
+      "det är och vilken version som var Dag 1. Nyckeln finns bara där.", "",
+    "Ankomsttimmen är uppskattad: starttid, plus gångtid, plus " + RIG_STAY_MINUTES + " minuter per tidigare stopp.",
+    ...(Object.keys(notBlind).length ? ["", "Inte med: " + Object.keys(notBlind).map((place) => PLACES[place].label).join(", ") +
+      ". Där upprepar den ena versionen samma stopp på nästan varje dag och den andra aldrig, så paret kan inte bedömas blint."] : []),
+    "",
+  ].join("\n");
+}
+
+function compare({ days, a, a2, b, b2, mainstream, nameSites, typeCategory, outDir, frozen }) {
   const pairsDir = path.join(outDir, "pairs");
   const blindDir = path.join(outDir, "blind");
   // The key lives outside the packet: handing over blind/ never hands it over.
@@ -435,15 +632,24 @@ function compare({ days, a, b, b2, mainstream, nameSites, typeCategory, outDir }
   fs.rmSync(blindDir, { recursive: true, force: true });
   fs.mkdirSync(blindDir, { recursive: true });
   const byPair = (side) => new Map(side.results.map((result) => [result.pair, result]));
-  const [A, B, B2] = [a, b, b2].map(byPair);
+  const [A, A2, B, B2] = [a, a2, b, b2].map(byPair);
+  const ids = (result) => result.stops.map((stop) => stop.id).join("|");
+  // Everything a run recorded for a day except its wall time.
+  const fingerprint = (result) => JSON.stringify({ ...result, ms: null });
+  // One time per start (Saturday for even starts, Friday for odd): 10
+  // independent comparisons per place.
+  const oneTimePerStart = days.filter((day) => (day.start_index % 2 === 0) === (day.time === TIMES[0].key));
+  const notBlind = {};
+  for (const placeKey of Object.keys(PLACES)) {
+    const found = giveaways(oneTimePerStart.filter((day) => day.place === placeKey), A, B);
+    if (found.length) notBlind[placeKey] = found;
+  }
+  const blindDays = oneTimePerStart.filter((day) => !notBlind[day.place]);
+  // B is Dag 1 in exactly half of each place's pairs (seeded shuffle).
   const rng = mulberry32(SEED + 1);
-  const key = {};
-  // One time per start (Saturday for even starts, Friday for odd), so the
-  // packet holds 30 independent comparisons, and B is Dag 1 in exactly half
-  // of each place's pairs (seeded shuffle of 5 B-first + 5 A-first).
-  const blindDays = days.filter((day) => (day.start_index % 2 === 0) === (day.time === TIMES[0].key));
   const bFirst = new Set();
   for (const placeKey of Object.keys(PLACES)) {
+    if (notBlind[placeKey]) continue;
     const placeDays = blindDays.filter((day) => day.place === placeKey).map((day) => day.pair).sort();
     for (let i = placeDays.length - 1; i > 0; i -= 1) {
       const j = Math.floor(rng() * (i + 1));
@@ -451,7 +657,10 @@ function compare({ days, a, b, b2, mainstream, nameSites, typeCategory, outDir }
     }
     placeDays.slice(0, Math.floor(placeDays.length / 2)).forEach((pair) => bFirst.add(pair));
   }
-  const ids = (result) => result.stops.map((stop) => stop.id);
+  const tokens = blindTokens(blindDays.length, mulberry32(SEED + 2));
+  const tokenOf = new Map(blindDays.map((day, index) => [day.pair, tokens[index]]));
+  const key = {};
+  const blindFiles = [];
   const typeLabel = (type) => String(type || "plats").replace(/[-_]/g, " ");
   const hoursText = (stop) => ({
     open: `öppet vid ankomst${windowsText(stop.selected_day_hours)}`,
@@ -463,12 +672,15 @@ function compare({ days, a, b, b2, mainstream, nameSites, typeCategory, outDir }
     const left = A.get(day.pair);
     const right = B.get(day.pair);
     fs.writeFileSync(path.join(pairsDir, `${day.pair}.json`), JSON.stringify({ ...day, A: left, B: right,
-      identical_stop_ids: ids(left).join("|") === ids(right).join("|"),
-      b_deterministic: ids(right).join("|") === ids(B2.get(day.pair)).join("|") }, null, 1));
-    if (!blindDays.includes(day)) continue;
+      identical_stop_ids: ids(left) === ids(right),
+      a_deterministic: ids(left) === ids(A2.get(day.pair)),
+      b_deterministic: ids(right) === ids(B2.get(day.pair)) }, null, 1));
+    if (!tokenOf.has(day.pair)) continue;
     const flip = bFirst.has(day.pair);
     const [first, second] = flip ? [right, left] : [left, right];
-    key[day.pair] = { dag1: flip ? "B" : "A", dag2: flip ? "A" : "B", identical: ids(left).join("|") === ids(right).join("|") };
+    const file = `${day.place}/${tokenOf.get(day.pair)}.md`;
+    key[file] = { pair: day.pair, place: day.place, time: day.time, dag1: flip ? "B" : "A", dag2: flip ? "A" : "B",
+      identical: ids(left) === ids(right) };
     // Arrival is shown to the hour only: exact minutes leak which side picked
     // the nearest place first.
     const render = (title, result) => [`## ${title}`, "",
@@ -476,22 +688,54 @@ function compare({ days, a, b, b2, mainstream, nameSites, typeCategory, outDir }
         `${index + 1}. **${stop.name}** — ${typeLabel(stop.type)} — ankomst runt kl ${String(stop.estimated_arrival).slice(0, 2)} — ${hoursText(stop)}`)
         : ["(ingen dag kunde byggas)"]), ""].join("\n");
     const place = PLACES[day.place];
-    fs.writeFileSync(path.join(blindDir, `${day.pair}.md`), [
-      `# ${day.pair}: ${place.label}, ${day.time_label} (${day.date})`, "",
+    blindFiles.push([file, [
+      `# ${tokenOf.get(day.pair)}: ${place.label}, ${day.time_label} (${day.date})`, "",
       `Start: ${day.start_km_from_centre} km från centrum. Ankomsttimmen är uppskattad (gång + ${RIG_STAY_MINUTES} min per stopp).`, "",
       render("Dag 1", first), render("Dag 2", second),
       "Vilken dag skulle du hellre gå? Vilka stopp hade du inte hittat själv?", "",
-    ].join("\n"));
+    ].join("\n")]);
   }
-  fs.writeFileSync(path.join(keyDir, "KEY.json"), JSON.stringify({ seed: SEED + 1, pairs: key,
+  // Written in file-name order with one shared mtime, so neither creation
+  // order (inode numbers) nor modification times say which pair a file is.
+  const writtenAt = new Date();
+  for (const [file, text] of blindFiles.sort(([x], [y]) => x.localeCompare(y))) {
+    fs.mkdirSync(path.dirname(path.join(blindDir, file)), { recursive: true });
+    fs.writeFileSync(path.join(blindDir, file), text);
+  }
+  const folders = Object.keys(PLACES).filter((placeKey) => !notBlind[placeKey]).map((placeKey) => ({
+    folder: placeKey, label: PLACES[placeKey].label, files: blindDays.filter((day) => day.place === placeKey).length }));
+  fs.writeFileSync(path.join(blindDir, "README.md"), blindReadme({ folders, notBlind }));
+  for (const [file] of blindFiles) fs.utimesSync(path.join(blindDir, file), writtenAt, writtenAt);
+  for (const folder of [...folders.map(({ folder }) => folder), "."]) fs.utimesSync(path.join(blindDir, folder), writtenAt, writtenAt);
+  const bFirstByPlace = Object.fromEntries(folders.map(({ folder }) => [folder,
+    { b_first: Object.values(key).filter((entry) => entry.place === folder && entry.dag1 === "B").length,
+      of: Object.values(key).filter((entry) => entry.place === folder).length }]));
+  fs.writeFileSync(path.join(keyDir, "KEY.json"), JSON.stringify({
+    order_seed: SEED + 1, name_seed: SEED + 2, files: key,
     b_first: Object.values(key).filter((entry) => entry.dag1 === "B").length, of: Object.keys(key).length,
-    note: "One time per start: 30 independent comparisons. Within a place, a side that repeats the same stop " +
-      "across days is recognisable after a few files: give each rater one place at most, in random order." }, null, 1));
+    b_first_by_place: bFirstByPlace,
+    not_blind: notBlind,
+    note: "The only place that maps a blind file name to its pair and sides. One time per start: independent " +
+      "comparisons. A place is left out when one side repeats one stop on at least " +
+      `${Math.round(GIVEAWAY_SHARE * 100)} % of its days there and the other side never shows it. Within a place, ` +
+      "a side that repeats stops is still recognisable after a few files: give each rater one place at most." }, null, 1));
 
-  const summary = { seed: SEED, a_sha: a.sha, b_sha: b.sha, walking: a.walking, stay_minutes_assumption: RIG_STAY_MINUTES,
+  const summary = { seed: SEED, a_sha: a.sha, b_sha: b.sha, a_tree: a.tree || null, b_tree: b.tree || null,
+    store_state: b.store_state || null, node: b.node || null,
+    rig: { file: __filename, sha256: sha256(fs.readFileSync(__filename)) },
+    walking: a.walking, stay_minutes_assumption: RIG_STAY_MINUTES,
     provenance: { A: a.provenance || null, B: b.provenance || null },
-    blind: { pairs: Object.keys(key).length, b_first: Object.values(key).filter((entry) => entry.dag1 === "B").length },
-    determinism: { b_runs_identical: days.filter((d) => ids(B.get(d.pair)).join("|") === ids(B2.get(d.pair)).join("|")).length, of: days.length },
+    frozen,
+    blind: { pairs: Object.keys(key).length, b_first: Object.values(key).filter((entry) => entry.dag1 === "B").length,
+      b_first_by_place: bFirstByPlace,
+      not_blind: Object.fromEntries(Object.entries(notBlind).map(([place, found]) => [place,
+        `one side repeats one stop on ${found[0].days}/${found[0].of} of its days there; the other side never shows it`])) },
+    determinism: {
+      a_runs_identical: days.filter((d) => ids(A.get(d.pair)) === ids(A2.get(d.pair))).length,
+      b_runs_identical: days.filter((d) => ids(B.get(d.pair)) === ids(B2.get(d.pair))).length,
+      a_runs_identical_all_fields_but_ms: days.filter((d) => fingerprint(A.get(d.pair)) === fingerprint(A2.get(d.pair))).length,
+      b_runs_identical_all_fields_but_ms: days.filter((d) => fingerprint(B.get(d.pair)) === fingerprint(B2.get(d.pair))).length,
+      of: days.length },
     places: {} };
   const categoryOf = (stop) => typeCategory[stop.type] || "other";
   const eatDrink = (stops) => stops.filter((stop) => ["food", "coffee", "bars"].includes(categoryOf(stop)));
@@ -554,7 +798,7 @@ function compare({ days, a, b, b2, mainstream, nameSites, typeCategory, outDir }
     const aSeen = new Map(placeDays.map((day) => [day.pair, new Set(A.get(day.pair).map_ids_seen)]));
     summary.places[placeKey] = {
       label: PLACES[placeKey].label,
-      identical_stop_lists: placeDays.filter((day) => ids(A.get(day.pair)).join("|") === ids(B.get(day.pair)).join("|")).length,
+      identical_stop_lists: placeDays.filter((day) => ids(A.get(day.pair)) === ids(B.get(day.pair))).length,
       A: stats(A),
       B: stats(B, aSeen),
     };
@@ -578,14 +822,23 @@ function summaryMarkdown(summary, days) {
     `A = main ${summary.a_sha}, B = grenen ${summary.b_sha}. ${days.length} dagar per sida: 3 platser × 10 starter ` +
       `(seed ${summary.seed}, inom ${START_DISC_KM} km från centrum) × lördag 11:00 och fredag 17:00 lokal tid ` +
       "(12 och 11 dec 2026). Standardval: inga intressen, standardrytm (balanced), ingen gångbudget — exakt som /anywhere skickar.", "",
-    "**Omfattning.** Bara OSM-vägen: kartdata från extrakt på disk (Sverige, plus en sparad Overpass-hämtning per plats " +
-      "för Kraków och Oaxaca). Overture, Wikidata, VisitSweden, platsresolvern, event och OSRM är avstängda; staging kan " +
+    "**Omfattning.** Bara OSM-vägen: kartdata från extrakt på disk (Sverige-extraktet för Göteborg, plus en sparad Overpass-hämtning per plats " +
+      "för Kraków och Oaxaca; storen har fler regioner, se raden Mätt). Overture, Wikidata, VisitSweden, platsresolvern, event och OSRM är avstängda; staging kan " +
       "komponera annorlunda eftersom de källorna slås ihop efter OSM-laddarens 25-postersnitt. Overpass pekar på en stängd " +
       "loopback-port. Gång = inbyggd uppskattning (ingen OSRM; ignorerar t.ex. broar över Göta älv, så km underskattas på båda sidor). " +
       "Väder = fast stubbe.", "",
     "**Kraków och Oaxaca mäts som om de vore täckta.** I produktion finns inget extrakt för Polen eller Mexiko: där " +
       "svarar live-Overpass med den begränsade planen, alltså exakt som main. Riggen visar vad helskivan gör där ett extrakt täcker.", "",
-    `Determinism: B kördes två gånger i nya processer med tomma cachar — ${summary.determinism.b_runs_identical}/${summary.determinism.of} identiska dagar.`, "",
+    `Determinism: varje sida kördes två gånger i nya processer med tomma cachar. Identiska stopplistor: ` +
+      `A ${summary.determinism.a_runs_identical}/${summary.determinism.of}, B ${summary.determinism.b_runs_identical}/${summary.determinism.of}. ` +
+      `Identiska i alla fält utom väggtid: A ${summary.determinism.a_runs_identical_all_fields_but_ms}/${summary.determinism.of}, ` +
+      `B ${summary.determinism.b_runs_identical_all_fields_but_ms}/${summary.determinism.of}.`, "",
+    `Mätt: A ${summary.a_tree ? `${summary.a_tree.head}${summary.a_tree.dirty ? ` + osparad diff (sha256 ${summary.a_tree.diff_head_sha256})` : " (ren)"}` : summary.a_sha}, ` +
+      `B ${summary.b_tree ? `${summary.b_tree.head}${summary.b_tree.dirty ? ` + osparad diff (sha256 ${summary.b_tree.diff_head_sha256}, server/ ${summary.b_tree.server_diff_head_sha256})` : " (ren)"}` : summary.b_sha}. ` +
+      `Store: \`${summary.store_state?.path ?? "?"}\` (${(summary.store_state?.regions || []).map((region) => region.region).join(", ")}). Node ${summary.node ?? "?"}.`, "",
+    ...(summary.frozen ? [`Frysta set (\`${summary.frozen.dir}\`, kontrolleras mot SHA256SUMS och skrivs bara om de saknas): ` +
+      Object.entries(summary.frozen.files).map(([name, file]) => `${name} ${file.sha256}${file.reproduces === false ? " (återskapas inte längre)" : ""}`).join(", ") +
+      (summary.frozen.written.length ? `. Skrivna i den här körningen: ${summary.frozen.written.join(", ")}` : ". Inget skrevs om") + ".", ""] : []),
     `Ankomsttid är rigg-uppskattad: starttid + gångminuter + ${summary.stay_minutes_assumption} min per tidigare stopp (motorn ger inga ankomsttider). ` +
       "Okända öppettider räknas som neutrala (även museer vid ~20).", "",
     "Mainstream = mainstream-v2: v1-matcharen plus granskade undantag (Kraków: två alias; Oaxaca: 'Catedral' är katedralen, " +
@@ -623,10 +876,16 @@ function summaryMarkdown(summary, days) {
       `| Dagar där säkerhetstaket bet (source_cut) | ${A.source_cut_days} | ${B.source_cut_days} |`,
       `| Identiska stopplistor A=B | ${place.identical_stop_lists}/${n} | |`, "");
   }
-  lines.push(`Blindpaketet ligger i \`blind/\`: ${summary.blind.pairs} par, en tid per start (oberoende jämförelser), ` +
-    `B som Dag 1 i exakt ${summary.blind.b_first}/${summary.blind.pairs} (hälften per plats), ankomst bara till timmen. ` +
-    "Nyckeln ligger UTANFÖR paketet, i `blind-key/KEY.json`. Ge varje bedömare högst en plats: en sida som upprepar " +
-    "samma stopp över dagar känns igen efter några filer. Varje par i detalj (alla 60): `pairs/pair-XX.json`.", "");
+  const notBlind = Object.keys(summary.blind.not_blind || {});
+  lines.push(`Blindpaketet ligger i \`blind/<plats>/\`: ${summary.blind.pairs} par, en tid per start (oberoende jämförelser), ` +
+    `B som Dag 1 i exakt ${summary.blind.b_first}/${summary.blind.pairs} (` +
+    Object.entries(summary.blind.b_first_by_place || {}).map(([place, count]) => `${summary.places[place].label} ${count.b_first}/${count.of}`).join(", ") +
+    "), ankomst bara till timmen. Filnamnen är seedade slumptecken som inte motsvarar `pairs/`-id:n. " +
+    (notBlind.length ? `${notBlind.map((place) => summary.places[place].label).join(", ")} är inte med: där upprepar den ena sidan ` +
+      "samma stopp på nästan varje dag och den andra aldrig, så paret kan inte bedömas blint. " : "") +
+    "Nyckeln finns bara i `blind-key/KEY.json`, utanför paketet. Läs `blind/README.md` före bedömning. Ge varje bedömare " +
+    "högst en plats: en sida som upprepar samma stopp över dagar känns igen efter några filer. Varje par i detalj " +
+    "(alla 60, med A/B-etiketter, så inte för bedömare): `pairs/pair-XX.json`.", "");
   return lines.join("\n");
 }
 
@@ -660,19 +919,65 @@ async function main() {
       region: options.region, lat: Number(options.lat), lng: Number(options.lng), coverM: Number(options["cover-m"]) })));
     return undefined;
   }
-  if (command !== "run") throw new Error("usage: measure-local-first-ab.js run|side|capture-store ... (see the header)");
-  const outDir = path.resolve(options.out);
-  const store = path.resolve(options.store);
+  const need = (name) => {
+    if (!options[name]) throw new Error(`${command}: --${name} is required (see the header)`);
+    return path.resolve(options[name]);
+  };
+  if (command === "verify") {
+    const frozenDir = need("frozen");
+    const recompute = Boolean(options.store || options.mainstream);
+    const texts = recompute
+      ? computeFrozen({ here, store: need("store"), mainstreamFile: need("mainstream") }).texts
+      : null;
+    const state = frozenState(frozenDir, texts);
+    const problems = [...state.problems];
+    if (!state.sums) problems.push(`no ${FROZEN_SUMS} in ${frozenDir}`);
+    for (const [name, file] of Object.entries(state.files)) {
+      if (file.present && !file.listed) problems.push(`${name}: present but not in ${FROZEN_SUMS}`);
+      if (file.reproduces === false) problems.push(`${name}: the rig no longer reproduces it byte for byte`);
+    }
+    const absent = Object.entries(state.files).filter(([, file]) => !file.present && !file.listed).map(([name]) => name);
+    console.log(JSON.stringify({ ok: problems.length === 0, ...state, problems,
+      not_frozen_here: absent, recomputed: recompute,
+      rig: { file: __filename, sha256: sha256(fs.readFileSync(__filename)), tree: treeState(here) },
+      store_state: recompute ? storeState(need("store")) : null, node: process.version }, null, 1));
+    if (problems.length) process.exitCode = 1;
+    return undefined;
+  }
+  if (command === "freeze") {
+    const { texts } = computeFrozen({ here, store: need("store"), mainstreamFile: need("mainstream") });
+    const result = ensureFrozen({ frozenDir: need("frozen"), texts, adopt: true });
+    console.log(JSON.stringify({ ...result, rig: { file: __filename, sha256: sha256(fs.readFileSync(__filename)), tree: treeState(here) },
+      store_state: storeState(need("store")), node: process.version }, null, 1));
+    return undefined;
+  }
+  if (command !== "run") throw new Error("usage: measure-local-first-ab.js run|verify|freeze|side|capture-store ... (see the header)");
+  const outDir = need("out");
+  const store = need("store");
+  const frozenDir = path.resolve(options.frozen || path.join(outDir, "..", "frozen"));
+  // Frozen sets first: a refused frozen dir stops the run before any side runs.
+  const { texts, nameSites } = computeFrozen({ here, store, mainstreamFile: need("mainstream") });
+  const frozen = ensureFrozen({ frozenDir, texts });
+  const notReproduced = Object.entries(frozen.files).filter(([, file]) => file.reproduces === false).map(([name]) => name);
+  if (notReproduced.length) {
+    process.stderr.write(`warning: frozen ${notReproduced.join(", ")} no longer reproduce from these inputs; ` +
+      "the frozen copies on disk are used as they are\n");
+  }
+  // Days are scored with the frozen copy on disk, never with the recomputation.
+  const mainstream = JSON.parse(fs.readFileSync(path.join(frozenDir, "mainstream-v2.json"), "utf8"));
   fs.mkdirSync(path.join(outDir, "sides"), { recursive: true });
-  const frozen = freeze({ here, store, mainstreamFile: path.resolve(options.mainstream),
-    frozenDir: path.resolve(options.frozen || path.join(outDir, "..", "frozen")) });
-  const a = spawnSide(here, path.resolve(options.a), store, path.join(outDir, "sides", "A.json"));
-  const b = spawnSide(here, path.resolve(options.b), store, path.join(outDir, "sides", "B.json"));
-  const b2 = spawnSide(here, path.resolve(options.b), store, path.join(outDir, "sides", "B-rerun.json"));
+  const a = spawnSide(here, need("a"), store, path.join(outDir, "sides", "A.json"));
+  const a2 = spawnSide(here, need("a"), store, path.join(outDir, "sides", "A-rerun.json"));
+  const b = spawnSide(here, need("b"), store, path.join(outDir, "sides", "B.json"));
+  const b2 = spawnSide(here, need("b"), store, path.join(outDir, "sides", "B-rerun.json"));
   const { TYPE_CATEGORY } = require(path.join(here, "server/place-candidates/day-capacity.js"));
-  const summary = compare({ days: plannedDays(), a, b, b2, mainstream: frozen.mainstream, nameSites: frozen.nameSites,
-    typeCategory: TYPE_CATEGORY, outDir });
-  console.log(JSON.stringify({ determinism: summary.determinism, frozen: frozen.files }, null, 1));
+  const summary = compare({ days: plannedDays(), a, a2, b, b2, mainstream, nameSites,
+    typeCategory: TYPE_CATEGORY, outDir,
+    frozen: { dir: frozen.dir, written: frozen.written, adopted: frozen.adopted,
+      files: Object.fromEntries(Object.entries(frozen.files).map(([name, file]) =>
+        [name, { sha256: file.sha256 || null, listed: Boolean(file.listed), reproduces: file.reproduces ?? null }])) } });
+  console.log(JSON.stringify({ a_tree: summary.a_tree, b_tree: summary.b_tree, store_state: summary.store_state, node: summary.node,
+    rig: summary.rig, determinism: summary.determinism, blind: summary.blind, frozen: summary.frozen }, null, 1));
   return undefined;
 }
 
