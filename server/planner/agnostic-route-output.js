@@ -80,6 +80,7 @@ const { normalizeSourceWebsite } = require('../lib/source-website');
 const {
   buildAgnosticEngineCityConfig,
   mapPlannerReservoirToSourceCandidates,
+  mapSameRoleReserve,
   buildWalkingFitReservoirs,
 } = require("./agnostic-engine-compose");
 
@@ -2007,6 +2008,15 @@ async function composeAgnosticRouteViaEngine({
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.
       orderOnStopChain: normalizeAnchorMode(anchorMode) === "place",
+      // Bounded together with the candidates this run was given.
+      sameRoleReserve: mapSameRoleReserve({
+        sourceCandidates: candidates,
+        plannerRoles,
+        city: agnosticContext.key,
+        dayRhythm,
+        pinnedIds: Array.isArray(pins) ? pins : [],
+        retainedIds: retainedSelectionIds,
+      }),
     });
     const engineResult = await generateAgnosticRecommendations({
       cityConfig: engineCityConfig,

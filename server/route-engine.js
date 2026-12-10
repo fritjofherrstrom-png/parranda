@@ -147,9 +147,21 @@ function buildProvisionalComposeStops() {
   // preference's day — and an all-miss request (empty map) yields an honest
   // curated-only day, never a silent source-pack fallback. With no fit map (no
   // preferences requested) every provisional stays: pre-existing behavior.
+  return toComposeStops(getSourceCandidates());
+}
+
+// Reserve material for the same-role rescue (mapSameRoleReserve). It is never
+// seeded, filled, ranked, pinned or selected: orderBalancedDay alone may swap
+// one in for a later opening the day could not resolve.
+function buildSameRoleReserveStops() {
+  const reserve = getActiveCityConfig().__sameRoleReserve;
+  return toComposeStops(Array.isArray(reserve) ? reserve : []);
+}
+
+function toComposeStops(candidates) {
   const activeConfig = getActiveCityConfig();
   const previewFit = activeConfig.visibility === "preview" ? activeConfig.__previewPreferenceFit : null;
-  return getSourceCandidates()
+  return candidates
     .filter((candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng))
     .filter((candidate) => !previewFit || Boolean(previewFit[candidate.id]))
     .map((candidate) => ({
@@ -167,6 +179,7 @@ function buildProvisionalComposeStops() {
       anchorWeight: 1,
       reservoirSpine: candidate.reservoir_selected === true,
       reservoirSupport: candidate.reservoir_support === true,
+      reservoirReserve: candidate.reservoir_reserve === true,
       chain: candidate.chain === true,
       brand: candidate.brand || null,
       localFeelRank: Number.isFinite(candidate.local_feel_rank) ? candidate.local_feel_rank : null,
@@ -5514,8 +5527,10 @@ function buildRouteFromTemplate(
   // geometry decide between otherwise-safe alternatives. This replaces the
   // legacy independent top-N slice only for agnostic compose; the route engine
   // below still owns ordering and walking truth.
-  // The admitted, visitable pool in rank order: where orderBalancedDay may
-  // find a same-role place open when the day gets there (no new source call).
+  // The admitted, visitable pool in rank order, then the reserve the
+  // reservoir cut (mapSameRoleReserve) under the same focus and reach checks:
+  // where orderBalancedDay may find a same-role place open when the day gets
+  // there (no new source call).
   let sameRoleAlternatives = [];
   if (
     template.id === AGNOSTIC_COMPOSE_TEMPLATE_ID &&
@@ -5536,7 +5551,10 @@ function buildRouteFromTemplate(
     const pinnedForHours = new Set((options.pinnedStopIds || []).map(String));
     const visitablePool = sortedPool.filter(({ item }) => pinnedForHours.has(String(item?.id)) ||
       reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null }));
-    sameRoleAlternatives = visitablePool.map(({ item }) => item);
+    const poolIds = new Set(rawPool.map((item) => String(item?.id)));
+    const reserve = buildSameRoleReserveStops().filter((item) => !poolIds.has(String(item.id)) &&
+      withinFocus(item) && reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null }));
+    sameRoleAlternatives = [...visitablePool.map(({ item }) => item), ...reserve];
     const constrained = selectAgnosticCandidateSet({
       rankedCandidates: visitablePool,
       desiredCount: constrainedCount,
