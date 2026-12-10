@@ -15,10 +15,16 @@
 //   estimatedWalkMinutes). Router legs are longer, never shorter.
 // - Stay. A MINIMUM stay per stop: 15 minutes for a short pause (a coffee,
 //   a drink) and 30 for every other stop. It is not published or promised.
-// - Arrival. The planned arrival at each stop is the EARLIEST plausible one:
-//   the engine legs and minimum stays. A slower day (longer stays, detours)
-//   arrives later, but the model never counts on that: a later arrival that
-//   would find a place open is an unmarked pause, so it is not assumed.
+// - Timeline. One sequential line per order (planTimeline): the planned
+//   arrival at a stop is the planned departure from the one before plus the
+//   leg; the departure is the start of the visit plus the minimum stay. A
+//   visit starts on arrival, except for the two explicit placements below (a
+//   marked wait starts it at the opening, a meal placed later at the start of
+//   its slot), and those move every later arrival. Nothing else delays the
+//   day: a slower pace or a longer stay arrives later, but a later arrival
+//   that would find a place open is an unmarked pause, so it is not assumed.
+//   The order score, the closure check and the published report all read
+//   this same line.
 //
 // What the hours can prove, from the stop's own complete selected-day hours:
 // - 'closed_on_arrival': every window of the day has ended before even the
@@ -46,7 +52,8 @@
 //     minimum visit inside that daypart.
 //   - 'wait': it opens at most MAX_MARKED_WAIT_MINUTES after the planned
 //     arrival. The wait is published with the opening time, never implied.
-//   Anything longer stays 'opens_later' and is published as such.
+//   Anything longer stays 'opens_later' and is published as such. It is not
+//   a placement: the line never waits for it, and it stays a conflict.
 const { normalizeSelectedDayHoursFact } = require('../place-candidates/opening-hours');
 const { preferenceFit } = require('./preference-focus');
 
@@ -94,33 +101,35 @@ function dayStartMinute(context) {
   return Number(now[2]) * 60 + Number(now[3]);
 }
 
-// The planned arrival { earliest } in local minutes for each stop in this
-// order, or null when the model has no start or a stop has no coordinates.
-function estimateArrivalWindows(stops, { start = null, startMinute = null } = {}) {
+// The planning timeline of this order (see the header): for each stop
+// { arrival, status, opens, visit, departure } in local minutes, or null when
+// the model has no start or a stop has no coordinates.
+function planTimeline(stops, { start = null, startMinute = null } = {}) {
   if (!Number.isFinite(startMinute) || !Array.isArray(stops)) return null;
-  const windows = [];
+  const line = [];
   let previous = start;
-  let earliest = startMinute;
-  for (const [index, stop] of stops.entries()) {
+  let leaves = startMinute;
+  for (const stop of stops) {
     const walk = legMinutes(previous, stop);
     if (walk === null) return null;
-    if (index > 0) earliest += minimumStayMinutes(stops[index - 1]);
-    earliest += walk;
-    windows.push({ earliest });
+    const arrival = leaves + walk;
+    const placed = placeAtArrival(stop, arrival);
+    leaves = placed.visit + minimumStayMinutes(stop);
+    line.push({ arrival, ...placed, departure: leaves });
     previous = stop;
   }
-  return windows;
+  return line;
 }
 
-function estimateEarliestArrivals(stops, context) {
-  const windows = estimateArrivalWindows(stops, context);
-  return windows ? windows.map(window => window.earliest) : null;
+function estimatePlannedArrivals(stops, context) {
+  const line = planTimeline(stops, context);
+  return line ? line.map(entry => entry.arrival) : null;
 }
 
 // The facts behind a verdict: { verdict, known, ahead, arrival } where known
 // says the stop has complete known hours (or all-day) and ahead lists the
 // windows a minimum visit can still use after the planned arrival. The
-// arrival is a minute or { earliest } (estimateArrivalWindows).
+// arrival is a minute or { earliest } (a planned arrival, see planTimeline).
 function assessArrival(stop, arrival) {
   const unproven = { verdict: 'unproven', known: false, ahead: [] };
   const planned = Number.isFinite(arrival) ? arrival : arrival?.earliest;
@@ -152,21 +161,29 @@ function closureAtArrival(stop, arrival) {
 
 const hhmm = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
-// What the day reports for one stop at its planned arrival (see the header):
-// { status, opens } where opens is the next opening ('HH:MM') for a stop that
-// opens later, else null.
-function arrivalStatus(stop, arrival) {
+// Where one stop's visit starts when the day arrives (see the header):
+// { status, opens, visit } where opens is the next opening ('HH:MM') for a
+// stop that opens later, else null, and visit is the minute the visit starts.
+// Only a marked wait and a meal placed later start after the arrival.
+function placeAtArrival(stop, arrival) {
   const { verdict, known, ahead, planned } = assessArrival(stop, arrival);
-  if (verdict === 'closed_on_arrival') return { status: 'ended', opens: null };
-  if (verdict === 'unproven') return { status: known ? 'covers' : 'unknown', opens: null };
+  const at = Number.isFinite(arrival) ? arrival : arrival?.earliest;
+  if (verdict === 'closed_on_arrival') return { status: 'ended', opens: null, visit: at };
+  if (verdict === 'unproven') return { status: known ? 'covers' : 'unknown', opens: null, visit: at };
   const next = Math.min(...ahead.map(([opens]) => opens));
   const band = DAYPART_MINUTES[stop?.plannedMealDaypart];
   const stay = minimumStayMinutes(stop);
-  if (band && ahead.some(([opens, closes]) => Math.max(opens, band[0], planned) + stay <= Math.min(closes, band[1]))) {
-    return { status: 'planned_later', opens: hhmm(next) };
-  }
-  if (next - planned <= MAX_MARKED_WAIT_MINUTES) return { status: 'wait', opens: hhmm(next) };
-  return { status: 'opens_later', opens: hhmm(next) };
+  const slots = band ? ahead.map(([opens, closes]) => [Math.max(opens, band[0], planned), Math.min(closes, band[1])])
+    .filter(([from, until]) => from + stay <= until) : [];
+  if (slots.length) return { status: 'planned_later', opens: hhmm(next), visit: Math.min(...slots.map(([from]) => from)) };
+  if (next - planned <= MAX_MARKED_WAIT_MINUTES) return { status: 'wait', opens: hhmm(next), visit: next };
+  return { status: 'opens_later', opens: hhmm(next), visit: planned };
+}
+
+// What the day reports for one stop at its planned arrival: { status, opens }.
+function arrivalStatus(stop, arrival) {
+  const { status, opens } = placeAtArrival(stop, arrival);
+  return { status, opens };
 }
 
 // Whether the day can still reach a place before its known hours end: the
@@ -180,17 +197,25 @@ function reachableInDay(stop, { start = null, mealContext = null } = {}) {
   return closureAtArrival(stop, startMinute + walk) !== 'closed_on_arrival';
 }
 
-function createArrivalHoursPolicy(stops, { start = null, mealContext = null } = {}) {
+// One policy per day: every question about an order reads the same
+// timeline. plan, when given, is the meal plan's annotation of an order (the
+// one the finished day is published with), so a meal placed later is part of
+// the line the order is scored on, not only of the report.
+function createArrivalHoursPolicy(stops, { start = null, mealContext = null, plan = null } = {}) {
   const startMinute = dayStartMinute(mealContext);
   if (startMinute === null || !start || !Array.isArray(stops) || !stops.length) return null;
-  const verdicts = candidate => {
-    const windows = estimateArrivalWindows(candidate, { start, startMinute });
-    return windows ? candidate.map((stop, index) => closureAtArrival(stop, windows[index])) : null;
-  };
-  if (verdicts(stops) === null) return null;
+  const timeline = candidate => planTimeline(typeof plan === 'function' ? plan(candidate) : candidate,
+    { start, startMinute });
+  if (timeline(stops) === null) return null;
+  // The reported status of every stop in this order: { status, opens }.
   const statuses = (candidate) => {
-    const windows = estimateArrivalWindows(candidate, { start, startMinute });
-    return windows ? candidate.map((stop, index) => arrivalStatus(stop, windows[index])) : null;
+    const line = timeline(candidate);
+    return line ? line.map(({ status, opens }) => ({ status, opens })) : null;
+  };
+  // The stops of this order (the objects given) whose status is one of these.
+  const having = (candidate, wanted) => {
+    const values = statuses(candidate) || [];
+    return candidate.filter((stop, index) => wanted.includes(values[index]?.status));
   };
   return {
     startMinute,
@@ -201,18 +226,13 @@ function createArrivalHoursPolicy(stops, { start = null, mealContext = null } = 
       const count = status => values.filter(entry => entry.status === status).length;
       return [-count('ended'), -count('opens_later'), -count('wait')];
     },
-    closedStops(candidate) {
-      const values = verdicts(candidate) || [];
-      return candidate.filter((stop, index) => values[index] === 'closed_on_arrival');
-    },
+    // Stops whose hours have ended when this order gets there.
+    closedStops: candidate => having(candidate, ['ended']),
     // Stops at a known time conflict in this order, or waiting for a
     // marked opening: what a reorder may try to remove.
-    conflictStops(candidate) {
-      const values = statuses(candidate) || [];
-      return candidate.filter((stop, index) => ['ended', 'opens_later', 'wait'].includes(values[index]?.status));
-    },
-    // The reported status of every stop in this order (arrivalStatus).
+    conflictStops: candidate => having(candidate, ['ended', 'opens_later', 'wait']),
     statuses,
+    timeline,
   };
 }
 
@@ -223,8 +243,8 @@ module.exports = {
   closureAtArrival,
   createArrivalHoursPolicy,
   dayStartMinute,
-  estimateArrivalWindows,
-  estimateEarliestArrivals,
+  estimatePlannedArrivals,
   minimumStayMinutes,
+  planTimeline,
   reachableInDay,
 };

@@ -257,12 +257,13 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   const meals = !strictEdit && canonicalPriority(preferencePriority, preferences)[0] === 'food'
     ? createMealOrderPolicy(stops, mealContext) : null;
   const sourceWindows = !strictEdit ? createSourceWindowOrderPolicy(stops) : null;
-  // Known hours are checked against the earliest plausible arrival in each
-  // order (arrival-estimate.js). An order that reaches a place after its
-  // known hours have ended loses to one that does not.
-  // It only starts a reorder when the engine's own order reaches a place
-  // after its known hours; with no proven closure the order is left alone.
-  const arrivals = createArrivalHoursPolicy(stops, { start, mealContext });
+  // Known hours are checked on each order's planning timeline
+  // (arrival-estimate.js), with the meal plan's placements the finished day
+  // will carry. An order that reaches a place after its known hours have
+  // ended loses to one that does not.
+  // It only starts a reorder when the engine's own order has a known time
+  // conflict; with none the order is left alone.
+  const arrivals = createArrivalHoursPolicy(stops, { start, mealContext, plan: meals ? meals.annotate : null });
   const conflictInGivenOrder = arrivals ? arrivals.conflictStops(stops).length > 0 : false;
   if (!strictEdit && !meals && !sourceWindows && !conflictInGivenOrder && (normalizeUserIntents(preferences).intents.length < 2 ||
       !stops.some(isMeal) || stops.every(isMeal))) return unchanged;

@@ -102,7 +102,7 @@ test("role cut: when gate-passing culture is already in the day, the bridge goes
 // --- Known hours at the earliest plausible arrival (arrival-estimate.js) ----
 const { orderBalancedDay } = require("../server/planner/day-composition-policy");
 const {
-  arrivalStatus, closureAtArrival, dayStartMinute, estimateEarliestArrivals, minimumStayMinutes,
+  arrivalStatus, closureAtArrival, dayStartMinute, estimatePlannedArrivals, minimumStayMinutes,
 } = require("../server/planner/arrival-estimate");
 
 const knownHours = (...windows) => ({ status: "known", all_day: false,
@@ -117,7 +117,7 @@ function orderDay(stops, extra = {}) {
     chainKm: () => 1, preferences: [], mealContext: today, start: START, ...extra });
 }
 
-test("time model: earliest arrival = engine walking estimate + declared minimum stays", () => {
+test("time model: planned arrival = engine walking estimate + declared minimum stays", () => {
   assert.equal(dayStartMinute(today), 17 * 60);
   assert.equal(dayStartMinute({ date: "2026-12-12", nowLocalIso: "2026-12-11T17:00:00" }), null,
     "another date has no start, so nothing is estimated");
@@ -127,7 +127,7 @@ test("time model: earliest arrival = engine walking estimate + declared minimum 
   // ~0.5 km straight line -> 0.61 km walked -> 7 min; then 30 min stay + 7 min.
   const a = { lat: 50.0722, lng: 19.9492, coveredPreferences: ["food"] };
   const b = { lat: 50.0767, lng: 19.9492, coveredPreferences: ["museums"] };
-  assert.deepEqual(estimateEarliestArrivals([a, b], { start: START, startMinute: 17 * 60 }), [1027, 1064]);
+  assert.deepEqual(estimatePlannedArrivals([a, b], { start: START, startMinute: 17 * 60 }), [1027, 1064]);
 });
 
 test("time model: only complete known hours that have ended prove a closure", () => {
