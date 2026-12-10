@@ -102,7 +102,7 @@ test("role cut: when gate-passing culture is already in the day, the bridge goes
 // --- Known hours at the earliest plausible arrival (arrival-estimate.js) ----
 const { orderBalancedDay } = require("../server/planner/day-composition-policy");
 const {
-  closureAtArrival, dayStartMinute, estimateEarliestArrivals, minimumStayMinutes,
+  arrivalStatus, closureAtArrival, dayStartMinute, estimateEarliestArrivals, minimumStayMinutes,
 } = require("../server/planner/arrival-estimate");
 
 const knownHours = (...windows) => ({ status: "known", all_day: false,
@@ -186,6 +186,44 @@ test("arrival rescue: a place closing at 18:00 is visited first even past the or
   const untouched = orderBalancedDay({ stops: [food, park, open], geometry: { estimatedKm: 0.9 },
     geometryFor: list => ({ estimatedKm: chainKm([START, ...list]) }), chainKm, preferences: [], mealContext: today, start: START });
   assert.deepEqual(untouched.stops.map(stop => stop.id), ["food", "park", "gallery"]);
+});
+
+test("arrival status: covers, unknown and a known conflict stay three separate answers", () => {
+  const at = (earliest, latest) => ({ earliest, latest });
+  const h = clock => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+  assert.deepEqual(arrivalStatus(dayStop("g", "museums", knownHours(["11:00", "18:00"])), at(h("17:10"), h("18:30"))),
+    { status: "covers", opens: null });
+  assert.deepEqual(arrivalStatus(dayStop("u", "museums", unknownHours), at(h("23:00"), h("23:30"))),
+    { status: "unknown", opens: null }, "unknown hours are never closed and never open");
+  assert.deepEqual(arrivalStatus(dayStop("e", "museums", knownHours(["10:00", "16:00"])), at(h("17:00"), h("18:00"))),
+    { status: "ended", opens: null });
+  assert.deepEqual(arrivalStatus(dayStop("b", "bars", knownHours(["20:00", "24:00"])), at(h("17:00"), h("18:00"))),
+    { status: "opens_later", opens: "20:00" }, "two hours after the latest arrival is a conflict, not tempo");
+  assert.deepEqual(arrivalStatus(dayStop("w", "food", knownHours(["18:20", "23:00"])), at(h("17:00"), h("18:00"))),
+    { status: "wait", opens: "18:20" }, "a wait of at most 30 minutes is published with the opening time");
+  const dinner = { ...dayStop("d", "food", knownHours(["17:00", "22:00"])), plannedMealDaypart: "evening" };
+  assert.deepEqual(arrivalStatus(dinner, at(h("13:00"), h("14:30"))), { status: "planned_later", opens: "17:00" },
+    "the meal plan placed it in the evening, where a visit fits");
+  const lunchPlannedForEvening = { ...dayStop("l", "food", knownHours(["12:00", "15:00"])), plannedMealDaypart: "evening" };
+  assert.equal(arrivalStatus(lunchPlannedForEvening, at(h("09:00"), h("10:00"))).status, "opens_later",
+    "a planned daypart only resolves a window that fits inside it");
+});
+
+test("arrival order: a conflict no order removes is published on the stop, never hidden", () => {
+  const park = dayStop("park", "green", knownHours(["06:00", "22:00"]), 50.0680, 19.9500);
+  const bar = dayStop("bar", "bars", knownHours(["20:00", "24:00"]), 50.0690, 19.9510);
+  // No order reaches a bar opening at 20:00 from a 17:00 start: it stays, reported.
+  const result = orderDay([bar, park]);
+  const reported = result.stops.find(stop => stop.id === "bar");
+  assert.equal(result.stops.length, 2, "opening later never removes a stop");
+  assert.deepEqual(reported.arrivalHours, { status: "opens_later", opens: "20:00" });
+  assert.equal(result.stops.find(stop => stop.id === "park").arrivalHours, undefined,
+    "a stop whose hours cover the visit carries nothing extra");
+  // Opening at 18:40: placed after the park it is at most a short wait; first it would be 1.5 hours.
+  const bistro = dayStop("bistro", "food", knownHours(["18:40", "23:00"]), 50.0690, 19.9510);
+  const placed = orderDay([bistro, park]);
+  assert.deepEqual(placed.stops.map(stop => stop.id), ["park", "bistro"], "a later placement is preferred");
+  assert.deepEqual(placed.stops[1].arrivalHours, { status: "wait", opens: "18:40" });
 });
 
 test("arrival order: unknown hours and another date never move or remove a stop", () => {
@@ -296,4 +334,16 @@ test("composed day at 17:00 without preferences: a gallery closing 17:20 is not 
   const ids = stops.map(stop => stop.id);
   assert.ok(ids.length >= 2, ids.join(","));
   assert.ok(!ids.includes("closing-gallery"), ids.join(","));
+});
+
+test("composed day at 17:00: a kitchen opening at 20:00 is published as opening later, with no arrival time", async () => {
+  const records = [
+    record("green", "park", 2, { opening_hours: "Mo-Su 06:00-22:00" }),
+    record("late-kitchen", "restaurant", 4, { opening_hours: "Mo-Su 20:00-24:00" }),
+  ];
+  const { stops } = await compose(records, ["food", "green"], atFive);
+  const kitchen = stops.find(stop => stop.id === "late-kitchen");
+  assert.ok(kitchen, stops.map(stop => stop.id).join(","));
+  assert.deepEqual(kitchen.arrival_hours, { status: "opens_later", opens: "20:00", basis: "planning_estimate" });
+  assert.equal(stops.find(stop => stop.id === "green").arrival_hours, undefined);
 });

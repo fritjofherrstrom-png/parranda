@@ -5104,6 +5104,12 @@ function formatMainStop(stop) {
     formatted.lens_reasons = Array.isArray(stop.lensReasons) ? [...stop.lensReasons] : [];
     formatted.weather_reasons = Array.isArray(stop.weatherReasons) ? [...stop.weatherReasons] : [];
     formatted.time_reasons = Array.isArray(stop.timeReasons) ? [...stop.timeReasons] : [];
+    // A known time conflict the day could not order away (arrival-estimate.js).
+    // basis says it comes from the planning estimate, not a live arrival.
+    if (stop.arrivalHours && typeof stop.arrivalHours.status === "string") {
+      formatted.arrival_hours = { status: stop.arrivalHours.status, opens: stop.arrivalHours.opens || null,
+        basis: "planning_estimate" };
+    }
     formatted.also_covers = Array.isArray(stop.alsoCovers)
       ? stop.alsoCovers.map((entry) => ({ ...entry }))
       : [];

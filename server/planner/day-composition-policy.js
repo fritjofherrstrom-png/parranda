@@ -263,8 +263,8 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   // It only starts a reorder when the engine's own order reaches a place
   // after its known hours; with no proven closure the order is left alone.
   const arrivals = createArrivalHoursPolicy(stops, { start, mealContext });
-  const closedInGivenOrder = arrivals ? arrivals.closedStops(stops).length > 0 : false;
-  if (!strictEdit && !meals && !sourceWindows && !closedInGivenOrder && (normalizeUserIntents(preferences).intents.length < 2 ||
+  const conflictInGivenOrder = arrivals ? arrivals.conflictStops(stops).length > 0 : false;
+  if (!strictEdit && !meals && !sourceWindows && !conflictInGivenOrder && (normalizeUserIntents(preferences).intents.length < 2 ||
       !stops.some(isMeal) || stops.every(isMeal))) return unchanged;
   const baseKm = chainKm(stops);
   const score = candidate => {
@@ -331,9 +331,25 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
         closedOnArrivalIds: [...closed].map(stop => stop.id) };
     }
   }
-  if (!meals) return best;
-  const planned = meals.annotate(best.stops);
-  return { ...best, stops: planned, changed: best.changed || planned.some((stop, i) => stop !== best.stops[i]) };
+  if (meals) {
+    const planned = meals.annotate(best.stops);
+    best = { ...best, stops: planned, changed: best.changed || planned.some((stop, i) => stop !== best.stops[i]) };
+  }
+  return reportArrivals(best, arrivals);
+}
+
+// A known time conflict the order could not remove is published on the stop,
+// never hidden: a place opening later keeps its explicit placement (a meal
+// planned for a later daypart, or a short marked wait) or stays reported as
+// opening later; a pinned or kept place whose hours have ended says so.
+// Arrival times themselves are a planning estimate and are not published.
+const REPORTED_ARRIVAL = new Set(['ended', 'opens_later', 'planned_later', 'wait']);
+function reportArrivals(day, arrivals) {
+  const statuses = arrivals ? arrivals.statuses(day.stops) : null;
+  if (!statuses || !statuses.some(entry => REPORTED_ARRIVAL.has(entry.status))) return day;
+  const stops = day.stops.map((stop, index) => REPORTED_ARRIVAL.has(statuses[index].status)
+    ? { ...stop, arrivalHours: { status: statuses[index].status, opens: statuses[index].opens } } : stop);
+  return { ...day, stops, changed: true };
 }
 
 function selectEditedDay({ rankedCandidates = [], selected = [], dayEdit, pinnedIds = [],
