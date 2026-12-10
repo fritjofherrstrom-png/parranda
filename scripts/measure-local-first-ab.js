@@ -230,6 +230,8 @@ async function runSide({ repo, store, out, limit = Infinity }) {
         km_from_start: Number.isFinite(stop.lat) ? round(distanceKm(day.start, stop), 2) : null,
         estimated_arrival: hhmm(minute), selected_day_hours: stop.selected_day_hours || null,
         hours_at_arrival: hoursAt(stop.selected_day_hours, minute),
+        // The product's own published arrival status (B since round 3), as given.
+        arrival_hours: stop.arrival_hours || null,
         chain: record ? record.chain : null, prominent: record ? record.prominent : null,
         seen_by_this_side: Boolean(record),
         osm: /^osm-(node|way|relation)-(\d+)$/.exec(stop.id)?.slice(1, 3) || null,
