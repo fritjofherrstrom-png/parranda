@@ -167,3 +167,44 @@ test('only a curated stop gets the localized Parranda catalog credit', () => {
   assert.equal(stopSourceLabel({ source: { label: 'catalog' } }, 'sv'), 'catalog');
   assert.equal(stopSourceLabel({ ...curated, source: { label: 'Barcelona catalog' } }, 'sv'), 'Barcelona catalog');
 });
+
+// --- Arrival against the place's hours (server arrival_hours) ---------------
+
+const arriving = (status, opens = null, extra = {}) => ({ type: "restaurant", arrival_hours: { status, opens, basis: "planning_estimate", ...extra } });
+
+test("a later opening the day could not resolve is a warning with the opening time", () => {
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("opens_later", "13:00"), "sv"),
+    { tone: "warning", text: "Öppnar 13:00, efter att du beräknas komma fram" });
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("opens_later", "13:00"), "en"),
+    { tone: "warning", text: "Opens 13:00, after you're expected to arrive" });
+});
+
+test("a place that closes before the planned arrival is a warning without a time", () => {
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("ended"), "sv"),
+    { tone: "warning", text: "Stänger innan du beräknas komma fram" });
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("ended"), "en"),
+    { tone: "warning", text: "Closes before you're expected to arrive" });
+});
+
+test("a planned wait and a meal placed later are said plainly, not as warnings", () => {
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("wait", "17:25"), "sv"),
+    { tone: "note", text: "Öppnar 17:25. Dagen räknar med en kort väntan" });
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("planned_later", "18:00"), "en"),
+    { tone: "note", text: "Opens 18:00. The visit is planned for later in the day" });
+});
+
+test("no arrival note without a reported conflict or with a malformed fact", () => {
+  for (const stop of [{ type: "restaurant" }, arriving("covers"), arriving("unknown"), arriving("payload-status", "13:00"),
+    { type: "restaurant", arrival_hours: "opens_later" }, null, undefined]) {
+    assert.equal(cardFacts.stopArrivalNote(stop, "sv"), null, JSON.stringify(stop));
+  }
+});
+
+test("an opening time is shown only when it is a clock time", () => {
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("opens_later", "1pm"), "en"),
+    { tone: "warning", text: "Opens after you're expected to arrive" });
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("wait", "<b>17</b>"), "sv"),
+    { tone: "note", text: "Öppnar snart. Dagen räknar med en kort väntan" });
+  assert.deepEqual(cardFacts.stopArrivalNote(arriving("planned_later", null), "sv"),
+    { tone: "note", text: "Besöket ligger senare i dagen" });
+});
