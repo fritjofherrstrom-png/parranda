@@ -407,6 +407,74 @@ function rhythmAwareRadiusKm(band, dayRhythm) {
     ?? budgetAwareRadiusKm(null);
 }
 
+// Whole-disc reads are synchronous CPU: the store reads tiles and filters the
+// whole disc, then the loader maps and balances every element. A burst of cold
+// whole-disc loads at different places would otherwise run as one block and
+// hold the event loop (timers, cache hits, health checks) for the whole burst.
+// Bounded slots: at most `concurrency` whole-disc reads run at once, each one
+// starts on a fresh turn of the event loop, at most `maxQueue` wait, and none
+// waits longer than `maxWaitMs`. A request that gets no slot is answered with
+// the bounded plan (main's question to the same store), served but never
+// stored as the place's whole-disc answer. There is no retry.
+const WHOLE_DISC_SLOTS = Object.freeze({ concurrency: 1, maxQueue: 8, maxWaitMs: 2000 });
+const yieldToEventLoop = () => new Promise(resolve => setImmediate(resolve));
+
+function createWholeDiscSlots({ concurrency, maxQueue, maxWaitMs } = WHOLE_DISC_SLOTS) {
+  const limit = Math.max(1, Math.floor(Number(concurrency) || 1));
+  const queueLimit = Math.max(0, Math.floor(Number(maxQueue) || 0));
+  const waitMs = Math.max(0, Math.floor(Number(maxWaitMs) || 0));
+  let active = 0;
+  let shed = 0;
+  const queue = [];
+  let granting = false;
+  const grant = () => {
+    granting = false;
+    while (active < limit && queue.length) {
+      const entry = queue.shift();
+      clearTimeout(entry.timer);
+      active += 1;
+      let released = false;
+      entry.resolve(() => {
+        if (released) return;
+        released = true;
+        active -= 1;
+        schedule();
+      });
+    }
+  };
+  // Grants happen on a later turn of the event loop, never synchronously.
+  const schedule = () => {
+    if (granting) return;
+    granting = true;
+    setImmediate(grant);
+  };
+  return {
+    acquire() {
+      // A grant waits for a later turn of the event loop, so a request about
+      // to start is still in the queue: count the slots and the queue together.
+      if (active + queue.length >= limit + queueLimit) {
+        shed += 1;
+        return Promise.resolve(null);
+      }
+      return new Promise((resolve) => {
+        const entry = { resolve, timer: null };
+        entry.timer = setTimeout(() => {
+          const index = queue.indexOf(entry);
+          if (index >= 0) {
+            queue.splice(index, 1);
+            shed += 1;
+            resolve(null);
+          }
+        }, waitMs);
+        if (typeof entry.timer?.unref === "function") entry.timer.unref();
+        queue.push(entry);
+        schedule();
+      });
+    },
+    view: Object.freeze({ active: () => active, waiting: () => queue.length, shed: () => shed }),
+  };
+}
+
 function createOpenDataLoader({
   fetcher = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null,
   endpoint = null,
@@ -426,6 +494,8 @@ function createOpenDataLoader({
   // local extract covers it (`PARRANDA_OSM_WHOLE_DISC=disabled` turns it off).
   // Live Overpass and walking-budget requests always keep the bounded plan.
   wholeDisc = true,
+  // Bounds on concurrent whole-disc reads (see WHOLE_DISC_SLOTS).
+  wholeDiscSlots = WHOLE_DISC_SLOTS,
 } = {}) {
   if (typeof fetcher !== "function") {
     return null; // honest fail closed: no fetcher → no loader
@@ -473,6 +543,18 @@ function createOpenDataLoader({
         : [DEFAULT_OVERPASS_ENDPOINT, ...DEFAULT_OVERPASS_FALLBACKS];
 
   const gate = createOverpassGate({ now, maxWaitMs: boundedTimeoutMs });
+  // A slot wait never exceeds the loader's own provider timeout.
+  const slots = createWholeDiscSlots({ ...WHOLE_DISC_SLOTS, ...(wholeDiscSlots || {}),
+    maxWaitMs: Math.min(Number(wholeDiscSlots?.maxWaitMs ?? WHOLE_DISC_SLOTS.maxWaitMs), boundedTimeoutMs) });
+  // A whole-disc question gets a slot, or the bounded plan when none is free in
+  // time. The request then is never stored as its whole-disc answer (`shed`).
+  async function wholeDiscTurn(mapPlan) {
+    if (mapPlan?.wholeDisc !== true) return { plan: mapPlan, release: null };
+    const release = await slots.acquire();
+    if (release) return { plan: mapPlan, release };
+    mapPlan.shed = true;
+    return { plan: { wholeDisc: false, storeFailed: false }, release: null };
+  }
 
   // A covered place is answered from the local extract and no provider is
   // asked. A store that cannot answer (not covered, too old, unreadable)
@@ -650,7 +732,17 @@ function createOpenDataLoader({
   // otherwise (and always on live Overpass) the bounded plan is asked, exactly
   // as before. The unchanged ranker then balances the answer down to
   // `boundedLimit` client-side.
-  async function fetchAtRadius(lat, lng, radiusM, { queryIntents = [], requestedIntents = [], walkingTargetBand = null, availabilityWindow = null, mapPlan = null, ownDisc = false } = {}) {
+  async function fetchAtRadius(lat, lng, radiusM, { queryIntents = [], requestedIntents = [], walkingTargetBand = null, availabilityWindow = null, mapPlan: requestPlan = null, ownDisc = false } = {}) {
+    const turn = await wholeDiscTurn(requestPlan);
+    try {
+      return await fetchAtRadiusInTurn(lat, lng, radiusM, { queryIntents, requestedIntents, walkingTargetBand,
+        availabilityWindow, mapPlan: turn.plan, ownDisc, release: turn.release });
+    } finally {
+      if (turn.release) turn.release();
+    }
+  }
+
+  async function fetchAtRadiusInTurn(lat, lng, radiusM, { queryIntents = [], requestedIntents = [], walkingTargetBand = null, availabilityWindow = null, mapPlan = null, ownDisc = false, release = null } = {}) {
     const question = {
       anchors: [{ lat, lng }],
       radiusM,
@@ -661,6 +753,10 @@ function createOpenDataLoader({
     const wholeDisc = mapPlan?.wholeDisc === true;
     const local = askStore(question, mapPlan, { ownDisc });
     const localPayload = local?.payload || null;
+    // A live provider call never holds a whole-disc slot.
+    if (!localPayload && release) release();
+    // The store's read and the mapping below are two blocks, not one.
+    if (wholeDisc && localPayload) await yieldToEventLoop();
     const query = buildOverpassQueryForAnchors(question);
     // Try each mirror in order; fail over ONLY on a transport/parse error — a
     // genuine 200 (even with zero elements) is a real answer, not a failure.
@@ -688,7 +784,16 @@ function createOpenDataLoader({
     return withLoaderStatus([], last.status, last.error);
   }
 
-  async function fetchAcrossAnchors(anchors, radiusM, { requestedIntents = [], mapPlan = null } = {}) {
+  async function fetchAcrossAnchors(anchors, radiusM, { requestedIntents = [], mapPlan: requestPlan = null } = {}) {
+    const turn = await wholeDiscTurn(requestPlan);
+    try {
+      return await fetchAcrossAnchorsInTurn(anchors, radiusM, { requestedIntents, mapPlan: turn.plan, release: turn.release });
+    } finally {
+      if (turn.release) turn.release();
+    }
+  }
+
+  async function fetchAcrossAnchorsInTurn(anchors, radiusM, { requestedIntents = [], mapPlan = null, release = null } = {}) {
     const boundedAnchors = (Array.isArray(anchors) ? anchors : [])
       .filter((anchor) => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng))
       .slice(0, 2);
@@ -703,6 +808,8 @@ function createOpenDataLoader({
     const wholeDisc = mapPlan?.wholeDisc === true;
     const local = askStore(question, mapPlan);
     const localPayload = local?.payload || null;
+    if (!localPayload && release) release();
+    if (wholeDisc && localPayload) await yieldToEventLoop();
     const query = buildOverpassQueryForAnchors(question);
     let last = { status: "error_failed_closed", error: "no_endpoint" };
     for (const targetEndpoint of localPayload ? [null] : resolvedEndpoints) {
@@ -1126,6 +1233,7 @@ function createOpenDataLoader({
       return loadTracked(request, identity.key, { wholeDisc: identity.wholeDisc, storeFailed: false });
     };
     trackedLoader.readProgress = readProgress;
+    trackedLoader.wholeDiscSlots = slots.view;
     return trackedLoader;
   }
 
@@ -1209,7 +1317,9 @@ function createOpenDataLoader({
       {
         // A bounded live answer given because a covering store failed is
         // served, never stored as this request's whole-disc answer.
-        shouldStore: (value) => !mapPlan.storeFailed &&
+        // A request shed to the bounded plan (no whole-disc slot in time) is
+        // served the same way.
+        shouldStore: (value) => !mapPlan.storeFailed && !mapPlan.shed &&
           value && typeof value.status === "string" && !value.status.startsWith("error"),
         // Fresh, stored on disk or kept as the outage fallback: an answer read
         // from an extract obeys the extract's age limit on every replay.
@@ -1267,7 +1377,7 @@ function createOpenDataLoader({
     }
     // A fresh, stored, non-empty answer becomes findable by the same anchor's
     // other walking budgets. A stale fallback or a failure never does.
-    if (produced && !mapPlan.storeFailed && Array.isArray(entry.records) && entry.records.length > 0 &&
+    if (produced && !mapPlan.storeFailed && !mapPlan.shed && Array.isArray(entry.records) && entry.records.length > 0 &&
         typeof entry.status === "string" && !entry.status.startsWith("error") &&
         entry.error !== "stale_cache_refresh_failed") {
       rememberBudget(identity);
@@ -1280,6 +1390,8 @@ function createOpenDataLoader({
   cachedLoader.readCached = (anchor, request = {}) => cachedLoader({ ...request, ...anchor, cacheOnly: true });
   cachedLoader.readProgress = readProgress;
   cachedLoader.readNeighbouring = readNeighbouring;
+  // Read-only view of the whole-disc slots, for tests and diagnostics.
+  cachedLoader.wholeDiscSlots = slots.view;
   return cachedLoader;
 }
 

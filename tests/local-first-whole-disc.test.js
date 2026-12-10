@@ -448,8 +448,14 @@ test('source_cut is carried by the first pass a composition keeps while the wide
   const fetcher = async () => { await widerAnswered; return { ok: true, json: async () => ({ elements: [] }) }; };
   const loader = createOpenDataLoader({ localSource: store, fetcher, endpoint: ENDPOINT });
   const pending = loader(BALANCED);
-  await new Promise(resolve => setImmediate(resolve));
-  const progress = loader.readProgress(ANCHOR, BALANCED);
+  // The first pass takes a few turns of the event loop (a whole-disc slot, and
+  // a yield between the store's read and the mapping); the wider pass cannot
+  // answer before `release()`.
+  let progress = null;
+  for (let turn = 0; turn < 20 && !progress; turn += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+    progress = loader.readProgress(ANCHOR, BALANCED);
+  }
   assert.ok(progress, 'precondition: the first pass is held while the wider pass is outstanding');
   assert.equal(progress.loader_metadata.selection_reason, 'expansion_outstanding');
   assert.equal(progress.loader_metadata.source_cut?.radius_km, 3);
