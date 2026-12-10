@@ -347,3 +347,29 @@ test("composed day at 17:00: a kitchen opening at 20:00 is published as opening 
   assert.deepEqual(kitchen.arrival_hours, { status: "opens_later", opens: "20:00", basis: "planning_estimate" });
   assert.equal(stops.find(stop => stop.id === "green").arrival_hours, undefined);
 });
+
+// --- Anchoring to now: a source fact outranks a kind's typical daypart ------
+// Three kitchens fit 17:00 by their kind; a café and a garden usually fit the
+// morning and midday. Their own hours say they are open for hours yet.
+const kitchens = rows("kitchen", "restaurant", 3, 2).map(entry => ({ ...entry, opening_hours: "Mo-Su 12:00-23:00" }));
+const lateCafe = record("late-cafe", "cafe", 8, { opening_hours: "Mo-Su 08:00-20:00" });
+const garden = record("garden", "park", 11, { opening_hours: "Mo-Su 07:00-21:00" });
+const quietCafe = record("quiet-cafe", "cafe", 8);
+
+test("composed day at 17:00: places whose own hours are open now are not trimmed for their usual daypart", async () => {
+  const { stops } = await compose([...kitchens, lateCafe, garden], [], atFive);
+  const ids = stops.map(stop => stop.id);
+  assert.ok(ids.includes("late-cafe") && ids.includes("garden"), `kept beside the kitchens: ${ids.join(",")}`);
+});
+
+test("composed day at 17:00: a café with unknown hours keeps the usual-daypart trim, it is not assumed open", async () => {
+  const { stops } = await compose([...kitchens, quietCafe], [], atFive);
+  assert.ok(!stops.some(stop => stop.id === "quiet-cafe"), stops.map(stop => stop.id).join(","));
+});
+
+test("composed day at 17:00: a place kept for its open hours never causes a trim on its own", async () => {
+  // One kitchen alone is too little to anchor the day to now; the open
+  // garden must not make it enough and so trim the café with unknown hours.
+  const { stops } = await compose([kitchens[0], garden, quietCafe], [], atFive);
+  assert.ok(stops.some(stop => stop.id === "quiet-cafe"), stops.map(stop => stop.id).join(","));
+});
