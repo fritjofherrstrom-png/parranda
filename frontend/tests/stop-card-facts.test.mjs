@@ -179,11 +179,13 @@ test("a later opening the day could not resolve is a warning with the opening ti
     { tone: "warning", text: "Opens 13:00, after you're expected to arrive" });
 });
 
-test("a place that closes before the planned arrival is a warning without a time", () => {
+test("hours that end before a visit fits are a warning that claims nothing about the arrival", () => {
+  // "ended" includes arriving before closing with too little time for the
+  // visit, so the note never says the place closes before the arrival.
   assert.deepEqual(cardFacts.stopArrivalNote(arriving("ended"), "sv"),
-    { tone: "warning", text: "Stänger innan du beräknas komma fram" });
+    { tone: "warning", text: "Besöket hinns inte före stängning" });
   assert.deepEqual(cardFacts.stopArrivalNote(arriving("ended"), "en"),
-    { tone: "warning", text: "Closes before you're expected to arrive" });
+    { tone: "warning", text: "Not enough time for the visit before closing" });
 });
 
 test("a planned wait and a meal placed later are said plainly, not as warnings", () => {

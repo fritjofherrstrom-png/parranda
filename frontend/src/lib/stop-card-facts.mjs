@@ -70,10 +70,13 @@ export function stopHoursUnknown(stop) {
 // The day's own arrival estimate against the place's known hours, as the
 // server reports it (arrival_hours: basis "planning_estimate"). Only the
 // conflicts the server reports are said; covering and unknown hours have no
-// note. A later opening the day could not resolve and a place closing before
-// the planned arrival are warnings: a person walking the day would find it
-// closed. A wait the day already allows for and a meal placed later in the
-// day are plain notes. Times are shown only when they are clock times.
+// note. A later opening the day could not resolve and hours that end before a
+// minimum visit fits are warnings: a person walking the day would find it
+// closed, or closing. "ended" does not say the place has closed when the day
+// gets there: the arrival may be before closing with too little time left
+// for the visit. A day the source calls closed has its own hours line. A wait
+// the day already allows for and a meal placed later in the day are plain
+// notes. Times are shown only when they are clock times.
 const ARRIVAL_CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const ARRIVAL_NOTES = {
   opens_later: {
@@ -83,7 +86,7 @@ const ARRIVAL_NOTES = {
   },
   ended: {
     tone: "warning",
-    untimed: { sv: "Stänger innan du beräknas komma fram", en: "Closes before you're expected to arrive" },
+    untimed: { sv: "Besöket hinns inte före stängning", en: "Not enough time for the visit before closing" },
   },
   wait: {
     tone: "note",
