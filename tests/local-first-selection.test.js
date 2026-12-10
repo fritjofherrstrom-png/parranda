@@ -169,3 +169,57 @@ test("arrival order: unknown hours and another date never move or remove a stop"
   const tomorrow = orderDay([food, shut], { mealContext: { date: "2026-12-12", nowLocalIso: "2026-12-11T17:00:00" } });
   assert.deepEqual(tomorrow.stops.map(stop => stop.id), ["food", "shut"]);
 });
+
+// --- thin_supply judged on the pass the day uses, not the raw disc ----------
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createOpenDataLoader } = require("../server/place-candidates/open-data-loader");
+const { createOsmExtractStore } = require("../server/place-candidates/osm-extract-store");
+const { writeExtractStore } = require("../scripts/build-osm-extract");
+
+const DISC_ANCHOR = { lat: 46, lng: 8 };
+const DISC_COVERAGE = [{ outer: [[7.5, 45.6], [8.5, 45.6], [8.5, 46.4], [7.5, 46.4]], holes: [] }];
+const metresNorth = (metres, eastM = 0) => ({
+  lat: DISC_ANCHOR.lat + metres / 111_320,
+  lon: DISC_ANCHOR.lng + eastM / (111_320 * Math.cos(DISC_ANCHOR.lat * Math.PI / 180)),
+});
+let nextId = 1;
+const node = (tags, at) => ({ type: "node", id: nextId++, ...at, tags });
+const noProvider = async () => { throw new Error("no live provider in this test"); };
+function discLoader(elements, t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "local-first-thin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeExtractStore({ outDir: dir, region: "testland", dataTimestamp: "2026-11-23T00:00:00Z", elements, coverage: DISC_COVERAGE });
+  return createOpenDataLoader({ localSource: createOsmExtractStore({ dir }), fetcher: noProvider });
+}
+// Thirty cafés, ten restaurants and six bars within 1 km: a varied pass.
+const eatingAndDrinking = () => [
+  ...Array.from({ length: 30 }, (_, i) => node({ name: `Kafé ${i}`, amenity: "cafe" }, metresNorth(100 + i * 25, 40))),
+  ...Array.from({ length: 10 }, (_, i) => node({ name: `Krog ${i}`, amenity: "restaurant" }, metresNorth(150 + i * 60, -60))),
+  ...Array.from({ length: 6 }, (_, i) => node({ name: `Bar ${i}`, amenity: "bar" }, metresNorth(200 + i * 80, 120))),
+];
+
+test("thin supply: a varied unfocused pass with no culture or nature may look wider", async (t) => {
+  const rows = await discLoader([...eatingAndDrinking(),
+    node({ name: "Fjärran museum", tourism: "museum" }, metresNorth(4200))], t)(
+    { ...DISC_ANCHOR, requestedIntents: [], dayRhythm: "balanced" });
+  assert.ok(new Set(rows.map(row => row.type)).size >= 3, "precondition: the pass is varied");
+  assert.equal(rows.loader_metadata.expansion_trigger, "thin_supply",
+    "a rich raw disc must not hide that nothing here can carry a visit");
+});
+
+test("thin supply: culture anywhere on the disc reaches the unfocused pass, so no wider look", async (t) => {
+  const rows = await discLoader([...eatingAndDrinking(),
+    node({ name: "Kantens galleri", tourism: "gallery" }, metresNorth(2700))], t)(
+    { ...DISC_ANCHOR, requestedIntents: [], dayRhythm: "balanced" });
+  assert.ok(rows.some(row => row.type === "gallery"), "balancing keeps the far gallery: no local cut loss");
+  assert.equal(rows.loader_metadata.expansion_trigger, null);
+});
+
+test("thin supply: a focused pass with a rich relevant pool needs no more variety", async (t) => {
+  const rows = await discLoader(eatingAndDrinking(), t)(
+    { ...DISC_ANCHOR, requestedIntents: ["cafes"], dayRhythm: "balanced" });
+  assert.ok(rows.filter(row => row.type === "cafe").length >= 12);
+  assert.equal(rows.loader_metadata.expansion_trigger, null);
+});

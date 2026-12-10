@@ -308,16 +308,32 @@ function supplyProfile(records, requestedIntents = []) {
 
 // A first pass is "thin" when it holds too few records OR too few distinct types
 // to compose a varied day. An error result is NOT thin (expanding the radius
-// won't fix a down mirror), and a genuinely rich pass is never expanded.
-// Thinness is a property of the disc, not of the balancing: a whole-disc pass
-// whose disc holds enough records and types is not thin because a
-// single-interest day kept one type (25 cafés); a wider disc cannot add to that.
-function isThinSupply(records) {
+// won't fix a down mirror). A bounded pass (live Overpass, or a store answer
+// under the bounded plan) keeps exactly that rule. A whole-disc pass has read
+// everything the disc holds, so it is judged on the pass the day will use,
+// never on the raw disc behind it:
+// - A focused request whose pass holds enough places matching the focus is a
+//   rich, relevant pool. It needs no more category variety (25 cafés for a
+//   café day), and a wider disc cannot add to that.
+// - An unfocused pass that is varied but holds no culture or nature visit at
+//   all has nothing to carry a day beyond eating and drinking. Balancing gives
+//   every category on the disc a share, so such a pass means the disc itself
+//   lacks them; only then may the existing expansion budget look wider.
+// Unknown hours or thin documentation never make a pass thin.
+const VISIT_RESERVE_CATEGORIES = new Set(["culture", "scenic"]);
+function isThinSupply(records, requestedIntents = []) {
   if (!Array.isArray(records)) return true;
   if (typeof records.loader_status === "string" && records.loader_status.startsWith("error")) return false;
-  const disc = records.loader_disc_supply;
-  if (disc && disc.record_count >= THIN_RECORD_COUNT && disc.category_count >= THIN_CATEGORY_COUNT) return false;
-  return records.length < THIN_RECORD_COUNT || distinctCategoryCount(records) < THIN_CATEGORY_COUNT;
+  const thinByVariety = records.length < THIN_RECORD_COUNT || distinctCategoryCount(records) < THIN_CATEGORY_COUNT;
+  if (records.loader_whole_disc !== true) return thinByVariety;
+  const focus = Array.isArray(requestedIntents) ? requestedIntents : [];
+  if (focus.length) {
+    const relevant = records.filter(record =>
+      focus.some(intent => matchCandidateToIntent(record, intent).level !== "none"));
+    return relevant.length >= THIN_RECORD_COUNT ? false : thinByVariety;
+  }
+  if (thinByVariety) return true;
+  return !records.some(record => VISIT_RESERVE_CATEGORIES.has(TYPE_CATEGORY[record?.type]));
 }
 
 // A varied day is worth more than a bigger pile of the same type: category
@@ -355,7 +371,8 @@ function chooseExpansion(first, { baseRadiusKm, requestedIntents, origin = null,
   if (openGap && !String(first?.loader_status || '').startsWith('error') && baseRadiusKm < MAX_RADIUS_KM) {
     return { radius_km: REGIONAL_EXPANSION_RADIUS_KM, trigger: 'requested_opening_gap' };
   }
-  if (!isThinSupply(first) && !requestedGap && !capacityGap) {
+  const thin = isThinSupply(first, requestedIntents);
+  if (!thin && !requestedGap && !capacityGap) {
     return null;
   }
   if (typeof first?.loader_status === "string" && first.loader_status.startsWith("error")) return null;
@@ -370,7 +387,7 @@ function chooseExpansion(first, { baseRadiusKm, requestedIntents, origin = null,
   if (profile.record_count < SEVERELY_THIN_RECORD_COUNT) {
     return { radius_km: REGIONAL_EXPANSION_RADIUS_KM, trigger: "severely_sparse_supply" };
   }
-  if (isThinSupply(first)) {
+  if (thin) {
     return { radius_km: EXPANSION_RADIUS_KM, trigger: "thin_supply" };
   }
   if (capacityGap) {
@@ -658,11 +675,8 @@ function createOpenDataLoader({
           availabilityWindow,
         });
         if (localPayload && wholeDisc) {
-          // What the disc itself holds, before balancing. A single-interest
-          // day balanced down to one type is not thin supply when the disc
-          // has the records and types a varied day needs (see isThinSupply).
-          Object.defineProperty(records, "loader_disc_supply", { configurable: true, enumerable: false,
-            value: { record_count: mapped.length, category_count: distinctCategoryCount(mapped) } });
+          // This pass read the whole disc; isThinSupply judges it as such.
+          Object.defineProperty(records, "loader_whole_disc", { configurable: true, enumerable: false, value: true });
           if (local.sourceCut) {
             Object.defineProperty(records, "loader_source_cut", { value: local.sourceCut, enumerable: false, configurable: true });
           }
