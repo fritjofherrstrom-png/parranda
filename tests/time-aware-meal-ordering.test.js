@@ -149,7 +149,11 @@ test('Food as the sole explicit interest also retains the feasible complementary
   const records = [...Array.from({ length: 6 }, (_, i) => record(`lunch-${i}`, 'restaurant', 3, { opening_hours: 'Mo-Su 11:00-15:00' })),
     record('z-dinner', 'restaurant', 3, { opening_hours: 'Mo-Su 18:00-23:00' })];
   const output = await day(records, { preferences: ['food'], preferencePriority: ['food'] });
-  assert.equal(output.stops.length, 6);
+  // Five lunches in a row from 12:45 at one address: the fifth is reached at
+  // 14:55 at the earliest (2-minute legs + 30-minute minimum meals) and the
+  // lunches close at 15:00, so it cannot pass as a visit (arrival-estimate.js).
+  assert.equal(output.stops.length, 5);
+  assert.equal(output.stops.filter(stop => stop.id.startsWith('lunch-')).length, 4);
   assert.equal(output.stops.at(-1).id, 'z-dinner');
   assert.ok(output.stops.every(s => s.covered_preferences.includes('food')));
 });

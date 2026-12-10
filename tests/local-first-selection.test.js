@@ -98,3 +98,74 @@ test("role cut: when gate-passing culture is already in the day, the bridge goes
     .map(candidate => candidate.id);
   assert.ok(ids.includes("museum") && ids.includes("cafe"), ids.join(","));
 });
+
+// --- Known hours at the earliest plausible arrival (arrival-estimate.js) ----
+const { orderBalancedDay } = require("../server/planner/day-composition-policy");
+const {
+  closureAtArrival, dayStartMinute, estimateEarliestArrivals, minimumStayMinutes,
+} = require("../server/planner/arrival-estimate");
+
+const knownHours = (...windows) => ({ status: "known", all_day: false,
+  windows: windows.map(([opens, closes]) => ({ opens, closes })) });
+const unknownHours = { status: "unknown", all_day: false, windows: [] };
+const dayStop = (id, interest, hours, lat, lng) => ({ id, coveredPreferences: [interest], selectedDayHours: hours, lat, lng });
+// Friday 17:00 local, a day that starts today.
+const today = { date: "2026-12-11", nowLocalIso: "2026-12-11T17:00:00" };
+const START = { lat: 50.0677, lng: 19.9492 };
+function orderDay(stops, extra = {}) {
+  return orderBalancedDay({ stops, geometry: { estimatedKm: 1 }, geometryFor: () => ({ estimatedKm: 1 }),
+    chainKm: () => 1, preferences: [], mealContext: today, start: START, ...extra });
+}
+
+test("time model: earliest arrival = engine walking estimate + declared minimum stays", () => {
+  assert.equal(dayStartMinute(today), 17 * 60);
+  assert.equal(dayStartMinute({ date: "2026-12-12", nowLocalIso: "2026-12-11T17:00:00" }), null,
+    "another date has no start, so nothing is estimated");
+  assert.equal(minimumStayMinutes({ coveredPreferences: ["coffee"] }), 15);
+  assert.equal(minimumStayMinutes({ coveredPreferences: ["museums"] }), 30);
+  assert.equal(minimumStayMinutes({ coveredPreferences: [] }), 30, "an unclassified stop is a visit, not a pause");
+  // ~0.5 km straight line -> 0.61 km walked -> 7 min; then 30 min stay + 7 min.
+  const a = { lat: 50.0722, lng: 19.9492, coveredPreferences: ["food"] };
+  const b = { lat: 50.0767, lng: 19.9492, coveredPreferences: ["museums"] };
+  assert.deepEqual(estimateEarliestArrivals([a, b], { start: START, startMinute: 17 * 60 }), [1027, 1064]);
+});
+
+test("time model: only complete known hours that have ended prove a closure", () => {
+  const gallery = dayStop("g", "museums", knownHours(["11:00", "18:00"]));
+  assert.equal(closureAtArrival(gallery, 17 * 60 + 20), "unproven", "open long enough for the minimum stay");
+  assert.equal(closureAtArrival(gallery, 17 * 60 + 40), "closed_on_arrival", "closes before a 30-minute visit ends");
+  assert.equal(closureAtArrival(dayStop("u", "museums", unknownHours), 23 * 60), "unproven", "unknown is never closed");
+  assert.equal(closureAtArrival(dayStop("late", "bars", knownHours(["20:00", "24:00"])), 17 * 60), "unproven",
+    "arriving before opening proves nothing: the day may run later");
+  const partial = dayStop("p", "museums", { status: "known", all_day: false,
+    windows: [{ opens: "10:00", closes: "12:00" }, { opens: "bad", closes: "23:00" }] });
+  assert.equal(closureAtArrival(partial, 18 * 60), "unproven", "a dropped window could cover the arrival");
+});
+
+test("arrival order: a gallery closing at 18:00 is visited before the meal, not after it", () => {
+  const food = dayStop("food", "food", knownHours(["12:00", "22:00"]), 50.0680, 19.9500);
+  const park = dayStop("park", "green", knownHours(["06:00", "22:00"]), 50.0690, 19.9510);
+  const gallery = dayStop("gallery", "museums", knownHours(["11:00", "18:00"]), 50.0700, 19.9520);
+  const result = orderDay([food, park, gallery]);
+  assert.equal(result.stops[0].id, "gallery", result.stops.map(stop => stop.id).join(","));
+  assert.equal(result.stops.length, 3);
+});
+
+test("arrival order: a place closed in every order leaves the day unless the person chose it", () => {
+  const food = dayStop("food", "food", knownHours(["12:00", "22:00"]), 50.0680, 19.9500);
+  const shut = dayStop("shut", "museums", knownHours(["10:00", "16:00"]), 50.0690, 19.9510);
+  const result = orderDay([food, shut]);
+  assert.deepEqual(result.stops.map(stop => stop.id), ["food"]);
+  assert.deepEqual(result.closedOnArrivalIds, ["shut"]);
+  const pinned = orderDay([food, shut], { pinnedIds: ["shut"] });
+  assert.ok(pinned.stops.some(stop => stop.id === "shut"), "a pin is the person's choice and stays");
+});
+
+test("arrival order: unknown hours and another date never move or remove a stop", () => {
+  const food = dayStop("food", "food", knownHours(["12:00", "22:00"]), 50.0680, 19.9500);
+  const mystery = dayStop("mystery", "museums", unknownHours, 50.0690, 19.9510);
+  assert.deepEqual(orderDay([food, mystery]).stops.map(stop => stop.id), ["food", "mystery"]);
+  const shut = dayStop("shut", "museums", knownHours(["10:00", "16:00"]), 50.0690, 19.9510);
+  const tomorrow = orderDay([food, shut], { mealContext: { date: "2026-12-12", nowLocalIso: "2026-12-11T17:00:00" } });
+  assert.deepEqual(tomorrow.stops.map(stop => stop.id), ["food", "shut"]);
+});

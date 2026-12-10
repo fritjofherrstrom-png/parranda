@@ -5611,7 +5611,8 @@ function buildRouteFromTemplate(
     const balanced = orderBalancedDay({ stops: composeOrderedStops, geometry: composeGeometry,
       geometryFor: geomFor, chainKm: selectedStopChainKm, preferences, dayEdit,
       preferencePriority: getActiveCityConfig().__preferencePriority || [],
-      mealContext: getActiveCityConfig().__mealContext || null });
+      mealContext: getActiveCityConfig().__mealContext || null,
+      start, pinnedIds: Array.isArray(options.pinnedStopIds) ? options.pinnedStopIds : [] });
     if (balanced.changed) {
       composeOrderedStops = balanced.stops;
       composeGeometry = balanced.geometry;

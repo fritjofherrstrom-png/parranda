@@ -8,6 +8,7 @@ const { preferenceFit } = require('./preference-focus');
 const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool } = require('./agnostic-candidate-set');
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
+const { createArrivalHoursPolicy } = require('./arrival-estimate');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
   coffee: 'fika', bars: 'nightlife', green: 'green', second_hand: 'second_hand' });
@@ -248,14 +249,22 @@ function* orders(values, prefix = []) {
   }
 }
 
-function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences = [], preferencePriority = [], dayEdit = null, mealContext = null }) {
+function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences = [], preferencePriority = [], dayEdit = null, mealContext = null,
+  start = null, pinnedIds = [] }) {
   const unchanged = { stops, geometry, changed: false };
   if (stops.length > 6) return unchanged;
   const strictEdit = dayEdit && (dayEdit.action === 'replace' || dayEdit.preserve_retained !== false);
   const meals = !strictEdit && canonicalPriority(preferencePriority, preferences)[0] === 'food'
     ? createMealOrderPolicy(stops, mealContext) : null;
   const sourceWindows = !strictEdit ? createSourceWindowOrderPolicy(stops) : null;
-  if (!strictEdit && !meals && !sourceWindows && (normalizeUserIntents(preferences).intents.length < 2 ||
+  // Known hours are checked against the earliest plausible arrival in each
+  // order (arrival-estimate.js). An order that reaches a place after its
+  // known hours have ended loses to one that does not.
+  // It only starts a reorder when the engine's own order reaches a place
+  // after its known hours; with no proven closure the order is left alone.
+  const arrivals = createArrivalHoursPolicy(stops, { start, mealContext });
+  const closedInGivenOrder = arrivals ? arrivals.closedStops(stops).length > 0 : false;
+  if (!strictEdit && !meals && !sourceWindows && !closedInGivenOrder && (normalizeUserIntents(preferences).intents.length < 2 ||
       !stops.some(isMeal) || stops.every(isMeal))) return unchanged;
   const baseKm = chainKm(stops);
   const score = candidate => {
@@ -266,6 +275,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
       ? candidate.findIndex(stop => !dayEdit.retained_candidate_ids.includes(stop.id)) : -1;
     return [
       ...(strictEdit ? [replacementIndex < 0 ? 0 : -Math.abs(replacementIndex - dayEdit.slot_index), -orderDrift] : []),
+      ...(arrivals ? [arrivals.score(candidate)] : []),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
@@ -283,6 +293,19 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
     if (!withinOrderGuard(nextGeometry.estimatedKm, geometry.estimatedKm)) continue;
     best = { stops: candidate, geometry: nextGeometry,
       changed: candidate.some((stop, index) => stop !== stops[index]), score: nextScore };
+  }
+  // A place the best order still reaches after its known hours have ended
+  // must not pass as a visit. It leaves the day unless the person chose it
+  // (pin or kept stop); unknown or incomplete hours never trigger this.
+  if (arrivals) {
+    const chosen = new Set([...(Array.isArray(pinnedIds) ? pinnedIds : []),
+      ...(Array.isArray(dayEdit?.retained_candidate_ids) ? dayEdit.retained_candidate_ids : [])].map(String));
+    const closed = new Set(arrivals.closedStops(best.stops).filter(stop => !chosen.has(String(stop.id))));
+    const kept = best.stops.filter(stop => !closed.has(stop));
+    if (closed.size && kept.length) {
+      best = { ...best, stops: kept, geometry: geometryFor(kept), changed: true,
+        closedOnArrivalIds: [...closed].map(stop => stop.id) };
+    }
   }
   if (!meals) return best;
   const planned = meals.annotate(best.stops);
