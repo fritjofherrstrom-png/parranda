@@ -136,12 +136,11 @@ test("time model: only complete known hours that have ended prove a closure", ()
   assert.equal(closureAtArrival(gallery, 17 * 60 + 40), "closed_on_arrival", "closes before a 30-minute visit ends");
   assert.equal(closureAtArrival(dayStop("u", "museums", unknownHours), 23 * 60), "unproven", "unknown is never closed");
   const lateBar = dayStop("late", "bars", knownHours(["20:00", "24:00"]));
-  assert.equal(closureAtArrival(lateBar, { earliest: 17 * 60, latest: 20 * 60 + 10 }), "unproven",
-    "the day may plausibly run late enough to find it open");
-  assert.equal(closureAtArrival(lateBar, { earliest: 17 * 60, latest: 19 * 60 }), "opens_later",
-    "opening after the latest plausible arrival is pacing, never a closure");
+  assert.equal(closureAtArrival(lateBar, { earliest: 17 * 60 }), "opens_later",
+    "a slower day might find it open, but a later arrival is never assumed; it is not a closure either");
+  assert.equal(closureAtArrival(lateBar, 20 * 60 + 5), "unproven", "open when the day gets there");
   assert.equal(closureAtArrival(dayStop("lunch", "food", knownHours(["11:00", "15:00"], ["18:00", "22:00"])),
-    { earliest: 15 * 60, latest: 16 * 60 }), "opens_later", "its evening window is still to come");
+    { earliest: 15 * 60 }), "opens_later", "its evening window is still to come");
   const partial = dayStop("p", "museums", { status: "known", all_day: false,
     windows: [{ opens: "10:00", closes: "12:00" }, { opens: "bad", closes: "23:00" }] });
   assert.equal(closureAtArrival(partial, 18 * 60), "unproven", "a dropped window could cover the arrival");
@@ -189,23 +188,25 @@ test("arrival rescue: a place closing at 18:00 is visited first even past the or
 });
 
 test("arrival status: covers, unknown and a known conflict stay three separate answers", () => {
-  const at = (earliest, latest) => ({ earliest, latest });
+  const at = earliest => ({ earliest });
   const h = clock => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
-  assert.deepEqual(arrivalStatus(dayStop("g", "museums", knownHours(["11:00", "18:00"])), at(h("17:10"), h("18:30"))),
+  assert.deepEqual(arrivalStatus(dayStop("g", "museums", knownHours(["11:00", "18:00"])), at(h("17:10"))),
     { status: "covers", opens: null });
-  assert.deepEqual(arrivalStatus(dayStop("u", "museums", unknownHours), at(h("23:00"), h("23:30"))),
+  assert.deepEqual(arrivalStatus(dayStop("u", "museums", unknownHours), at(h("23:00"))),
     { status: "unknown", opens: null }, "unknown hours are never closed and never open");
-  assert.deepEqual(arrivalStatus(dayStop("e", "museums", knownHours(["10:00", "16:00"])), at(h("17:00"), h("18:00"))),
+  assert.deepEqual(arrivalStatus(dayStop("e", "museums", knownHours(["10:00", "16:00"])), at(h("17:00"))),
     { status: "ended", opens: null });
-  assert.deepEqual(arrivalStatus(dayStop("b", "bars", knownHours(["20:00", "24:00"])), at(h("17:00"), h("18:00"))),
-    { status: "opens_later", opens: "20:00" }, "two hours after the latest arrival is a conflict, not tempo");
-  assert.deepEqual(arrivalStatus(dayStop("w", "food", knownHours(["18:20", "23:00"])), at(h("17:00"), h("18:00"))),
+  assert.deepEqual(arrivalStatus(dayStop("b", "bars", knownHours(["20:00", "24:00"])), at(h("17:00"))),
+    { status: "opens_later", opens: "20:00" }, "three hours after the planned arrival is a conflict, not tempo");
+  assert.deepEqual(arrivalStatus(dayStop("l", "food", knownHours(["12:30", "15:00"])), at(h("11:40"))),
+    { status: "opens_later", opens: "12:30" }, "50 minutes is not absorbed as a slower pace: it is reported");
+  assert.deepEqual(arrivalStatus(dayStop("w", "food", knownHours(["18:20", "23:00"])), at(h("17:55"))),
     { status: "wait", opens: "18:20" }, "a wait of at most 30 minutes is published with the opening time");
   const dinner = { ...dayStop("d", "food", knownHours(["17:00", "22:00"])), plannedMealDaypart: "evening" };
-  assert.deepEqual(arrivalStatus(dinner, at(h("13:00"), h("14:30"))), { status: "planned_later", opens: "17:00" },
+  assert.deepEqual(arrivalStatus(dinner, at(h("13:00"))), { status: "planned_later", opens: "17:00" },
     "the meal plan placed it in the evening, where a visit fits");
   const lunchPlannedForEvening = { ...dayStop("l", "food", knownHours(["12:00", "15:00"])), plannedMealDaypart: "evening" };
-  assert.equal(arrivalStatus(lunchPlannedForEvening, at(h("09:00"), h("10:00"))).status, "opens_later",
+  assert.equal(arrivalStatus(lunchPlannedForEvening, at(h("09:00"))).status, "opens_later",
     "a planned daypart only resolves a window that fits inside it");
 });
 
@@ -219,11 +220,12 @@ test("arrival order: a conflict no order removes is published on the stop, never
   assert.deepEqual(reported.arrivalHours, { status: "opens_later", opens: "20:00" });
   assert.equal(result.stops.find(stop => stop.id === "park").arrivalHours, undefined,
     "a stop whose hours cover the visit carries nothing extra");
-  // Opening at 18:40: placed after the park it is at most a short wait; first it would be 1.5 hours.
-  const bistro = dayStop("bistro", "food", knownHours(["18:40", "23:00"]), 50.0690, 19.9510);
+  // Opening at 17:50: after the park (planned 17:34) it is a 16-minute wait;
+  // first (planned 17:03) it would be 47 minutes, more than a marked wait.
+  const bistro = dayStop("bistro", "food", knownHours(["17:50", "23:00"]), 50.0690, 19.9510);
   const placed = orderDay([bistro, park]);
   assert.deepEqual(placed.stops.map(stop => stop.id), ["park", "bistro"], "a later placement is preferred");
-  assert.deepEqual(placed.stops[1].arrivalHours, { status: "wait", opens: "18:40" });
+  assert.deepEqual(placed.stops[1].arrivalHours, { status: "wait", opens: "17:50" });
 });
 
 test("arrival order: unknown hours and another date never move or remove a stop", () => {

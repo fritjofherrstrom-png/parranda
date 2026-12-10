@@ -13,39 +13,38 @@
 // - Walking. The engine's own heuristic leg: straight line x 1.22 at
 //   12 minutes per km, at least 2 minutes a leg (route-engine walkingKm and
 //   estimatedWalkMinutes). Router legs are longer, never shorter.
-// - Stay. Two declared stays per stop: a MINIMUM (15 minutes for a short
-//   pause - a coffee, a drink - and 30 for every other stop) and a LONGEST
-//   ordinary stay (45 and 90). They bound how fast and how slowly the day can
-//   plausibly reach each stop; neither is published or promised.
-// - Arrival. Each stop gets an interval: the EARLIEST plausible arrival uses
-//   the engine legs and minimum stays, the LATEST uses legs x 1.5 (a walking
-//   router's detours) and longest stays.
+// - Stay. A MINIMUM stay per stop: 15 minutes for a short pause (a coffee,
+//   a drink) and 30 for every other stop. It is not published or promised.
+// - Arrival. The planned arrival at each stop is the EARLIEST plausible one:
+//   the engine legs and minimum stays. A slower day (longer stays, detours)
+//   arrives later, but the model never counts on that: a later arrival that
+//   would find a place open is an unmarked pause, so it is not assumed.
 //
 // What the hours can prove, from the stop's own complete selected-day hours:
 // - 'closed_on_arrival': every window of the day has ended before even the
-//   earliest arrival could finish a minimum visit. The day cannot get there
+//   planned arrival could finish a minimum visit. The day cannot get there
 //   in time however it is walked. This is the only hard verdict: such a
 //   place is not offered as a visit and leaves a composed day (unless the
 //   person pinned or kept it).
-// - 'opens_later': a window is still to come, but it opens after the latest
-//   plausible arrival. Days are planned with gaps (lunch first, dinner last),
-//   so this is a pacing question, never a closure: it only makes another
-//   order preferable.
-// - 'unproven': a minimum visit fits a window inside the interval, or the
-//   hours are unknown, all-day, or incomplete (a window the normalizer had to
-//   drop, or the four-window cap). Unknown hours stay unknown.
+// - 'opens_later': a window is still to come, but none is open at the
+//   planned arrival. Not a closure: another order may place it later.
+// - 'unproven': a minimum visit fits a window open at the planned arrival,
+//   or the hours are unknown, all-day, or incomplete (a window the
+//   normalizer had to drop, or the four-window cap). Unknown hours stay
+//   unknown.
 //
 // What a composed day reports per stop (arrivalStatus), from the same facts:
-// - 'covers': complete known hours fit a minimum visit inside the interval.
+// - 'covers': complete known hours are open at the planned arrival and fit a
+//   minimum visit.
 // - 'unknown': no complete known hours. Never closed, never open.
 // - 'ended': a known conflict, the hours have ended (see above).
-// - 'opens_later': a known conflict, the next window opens after the latest
+// - 'opens_later': a known conflict, the next window opens after the planned
 //   arrival. Not a closure, but not available when the day gets there either.
 //   Two explicit placements resolve it, and only these:
 //   - 'planned_later': the meal plan has placed the stop in a later daypart
 //     (plannedMealDaypart, e.g. dinner in the evening) and a window fits a
 //     minimum visit inside that daypart.
-//   - 'wait': it opens at most MAX_MARKED_WAIT_MINUTES after the latest
+//   - 'wait': it opens at most MAX_MARKED_WAIT_MINUTES after the planned
 //     arrival. The wait is published with the opening time, never implied.
 //   Anything longer stays 'opens_later' and is published as such.
 const { normalizeSelectedDayHoursFact } = require('../place-candidates/opening-hours');
@@ -55,8 +54,6 @@ const WALK_DETOUR = 1.22;
 const WALK_MINUTES_PER_KM = 12;
 const MIN_LEG_MINUTES = 2;
 const MIN_STAY_MINUTES = Object.freeze({ pause: 15, visit: 30 });
-const LONGEST_STAY_MINUTES = Object.freeze({ pause: 45, visit: 90 });
-const LATEST_LEG_FACTOR = 1.5;
 const PAUSE_PREFERENCES = new Set(['coffee', 'bars']);
 const MAX_MARKED_WAIT_MINUTES = 30;
 // The daypart bands of candidates/candidate-pool.js resolveTimeBandFromHour.
@@ -89,7 +86,6 @@ const isPause = (stop) => {
   return interests.length > 0 && interests.every(intent => PAUSE_PREFERENCES.has(intent));
 };
 const minimumStayMinutes = (stop) => (isPause(stop) ? MIN_STAY_MINUTES.pause : MIN_STAY_MINUTES.visit);
-const longestStayMinutes = (stop) => (isPause(stop) ? LONGEST_STAY_MINUTES.pause : LONGEST_STAY_MINUTES.visit);
 
 // The trusted start of a day that starts today, in local minutes; else null.
 function dayStartMinute(context) {
@@ -98,25 +94,19 @@ function dayStartMinute(context) {
   return Number(now[2]) * 60 + Number(now[3]);
 }
 
-// The plausible arrival interval { earliest, latest } in local minutes for each
-// stop in this order, or null when the model has no start or a stop has no
-// coordinates.
+// The planned arrival { earliest } in local minutes for each stop in this
+// order, or null when the model has no start or a stop has no coordinates.
 function estimateArrivalWindows(stops, { start = null, startMinute = null } = {}) {
   if (!Number.isFinite(startMinute) || !Array.isArray(stops)) return null;
   const windows = [];
   let previous = start;
   let earliest = startMinute;
-  let latest = startMinute;
   for (const [index, stop] of stops.entries()) {
     const walk = legMinutes(previous, stop);
     if (walk === null) return null;
-    if (index > 0) {
-      earliest += minimumStayMinutes(stops[index - 1]);
-      latest += longestStayMinutes(stops[index - 1]);
-    }
+    if (index > 0) earliest += minimumStayMinutes(stops[index - 1]);
     earliest += walk;
-    latest += Math.ceil(walk * LATEST_LEG_FACTOR);
-    windows.push({ earliest, latest });
+    windows.push({ earliest });
     previous = stop;
   }
   return windows;
@@ -127,13 +117,14 @@ function estimateEarliestArrivals(stops, context) {
   return windows ? windows.map(window => window.earliest) : null;
 }
 
-// The facts behind a verdict: { verdict, known, ahead } where known says the
-// stop has complete known hours (or all-day) and ahead lists the windows a
-// minimum visit can still use after the earliest arrival.
+// The facts behind a verdict: { verdict, known, ahead, arrival } where known
+// says the stop has complete known hours (or all-day) and ahead lists the
+// windows a minimum visit can still use after the planned arrival. The
+// arrival is a minute or { earliest } (estimateArrivalWindows).
 function assessArrival(stop, arrival) {
   const unproven = { verdict: 'unproven', known: false, ahead: [] };
-  const interval = Number.isFinite(arrival) ? { earliest: arrival, latest: arrival } : arrival;
-  if (!Number.isFinite(interval?.earliest) || !(interval?.latest >= interval.earliest)) return unproven;
+  const planned = Number.isFinite(arrival) ? arrival : arrival?.earliest;
+  if (!Number.isFinite(planned)) return unproven;
   const raw = stop?.selectedDayHours ?? stop?.selected_day_hours;
   const fact = normalizeSelectedDayHoursFact(raw);
   if (!fact) return unproven;
@@ -145,36 +136,36 @@ function assessArrival(stop, arrival) {
   const stay = minimumStayMinutes(stop);
   const spans = fact.windows.map(window => [clock(window.opens), clock(window.closes)]);
   if (spans.some(([opens, closes]) => !Number.isFinite(opens) || !Number.isFinite(closes))) return unproven;
-  // A window still usable after the earliest arrival: a minimum visit can end
+  // A window still usable after the planned arrival: a minimum visit can end
   // before it closes.
-  const ahead = spans.filter(([opens, closes]) => Math.max(interval.earliest, opens) + stay <= closes);
+  const ahead = spans.filter(([opens, closes]) => Math.max(planned, opens) + stay <= closes);
   if (!ahead.length) return { verdict: 'closed_on_arrival', known: true, ahead };
-  const fits = ahead.some(([opens]) => Math.max(interval.earliest, opens) <= interval.latest);
-  return { verdict: fits ? 'unproven' : 'opens_later', known: true, ahead, interval };
+  // Open when the day gets there. A later arrival is never assumed.
+  const fits = ahead.some(([opens]) => opens <= planned);
+  return { verdict: fits ? 'unproven' : 'opens_later', known: true, ahead, planned };
 }
 
-// The verdict for one stop and its arrival interval (see the header). A bare
-// minute is an interval of one minute.
+// The verdict for one stop at its planned arrival (see the header).
 function closureAtArrival(stop, arrival) {
   return assessArrival(stop, arrival).verdict;
 }
 
 const hhmm = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
-// What the day reports for one stop at its arrival interval (see the header):
+// What the day reports for one stop at its planned arrival (see the header):
 // { status, opens } where opens is the next opening ('HH:MM') for a stop that
 // opens later, else null.
 function arrivalStatus(stop, arrival) {
-  const { verdict, known, ahead, interval } = assessArrival(stop, arrival);
+  const { verdict, known, ahead, planned } = assessArrival(stop, arrival);
   if (verdict === 'closed_on_arrival') return { status: 'ended', opens: null };
   if (verdict === 'unproven') return { status: known ? 'covers' : 'unknown', opens: null };
   const next = Math.min(...ahead.map(([opens]) => opens));
   const band = DAYPART_MINUTES[stop?.plannedMealDaypart];
   const stay = minimumStayMinutes(stop);
-  if (band && ahead.some(([opens, closes]) => Math.max(opens, band[0], interval.earliest) + stay <= Math.min(closes, band[1]))) {
+  if (band && ahead.some(([opens, closes]) => Math.max(opens, band[0], planned) + stay <= Math.min(closes, band[1]))) {
     return { status: 'planned_later', opens: hhmm(next) };
   }
-  if (next - interval.latest <= MAX_MARKED_WAIT_MINUTES) return { status: 'wait', opens: hhmm(next) };
+  if (next - planned <= MAX_MARKED_WAIT_MINUTES) return { status: 'wait', opens: hhmm(next) };
   return { status: 'opens_later', opens: hhmm(next) };
 }
 
@@ -186,7 +177,7 @@ function reachableInDay(stop, { start = null, mealContext = null } = {}) {
   if (startMinute === null || !start) return true;
   const walk = legMinutes(start, stop);
   if (walk === null) return true;
-  return closureAtArrival(stop, { earliest: startMinute + walk, latest: Number.MAX_SAFE_INTEGER }) !== 'closed_on_arrival';
+  return closureAtArrival(stop, startMinute + walk) !== 'closed_on_arrival';
 }
 
 function createArrivalHoursPolicy(stops, { start = null, mealContext = null } = {}) {
@@ -201,13 +192,14 @@ function createArrivalHoursPolicy(stops, { start = null, mealContext = null } = 
     const windows = estimateArrivalWindows(candidate, { start, startMinute });
     return windows ? candidate.map((stop, index) => arrivalStatus(stop, windows[index])) : null;
   };
-  const count = (candidate, status) => (statuses(candidate) || []).filter(entry => entry.status === status).length;
   return {
     startMinute,
     // Ended first, then opening later with no marked placement, then a
     // marked wait: an order that needs no wait is better than one that does.
     score(candidate) {
-      return [-count(candidate, 'ended'), -count(candidate, 'opens_later'), -count(candidate, 'wait')];
+      const values = statuses(candidate) || [];
+      const count = status => values.filter(entry => entry.status === status).length;
+      return [-count('ended'), -count('opens_later'), -count('wait')];
     },
     closedStops(candidate) {
       const values = verdicts(candidate) || [];
@@ -225,7 +217,6 @@ function createArrivalHoursPolicy(stops, { start = null, mealContext = null } = 
 }
 
 module.exports = {
-  LONGEST_STAY_MINUTES,
   MAX_MARKED_WAIT_MINUTES,
   MIN_STAY_MINUTES,
   arrivalStatus,
@@ -234,7 +225,6 @@ module.exports = {
   dayStartMinute,
   estimateArrivalWindows,
   estimateEarliestArrivals,
-  longestStayMinutes,
   minimumStayMinutes,
   reachableInDay,
 };
