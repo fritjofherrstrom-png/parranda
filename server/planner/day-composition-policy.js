@@ -294,6 +294,30 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
     best = { stops: candidate, geometry: nextGeometry,
       changed: candidate.some((stop, index) => stop !== stops[index]), score: nextScore };
   }
+  // Rescue. When the best order inside the guard still reaches a selected
+  // place at a known time conflict (its hours have ended, or it opens only
+  // later), an order that removes the conflict may walk further than the
+  // guard, but only by the place's own access: there and back from the start
+  // (2 x the leg start -> place) for each place in conflict. That is the most
+  // visiting a place first can add; it is never filler, and an order that
+  // only walks further without fewer conflicts is never taken.
+  if (arrivals && start && arrivals.score(best.stops).some(value => value < 0)) {
+    const inConflict = arrivals.conflictStops(best.stops);
+    const allowanceKm = inConflict.reduce((sum, stop) => sum + 2 * chainKm([start, stop]), 0);
+    const before = arrivals.score(best.stops);
+    for (const candidate of orders(stops)) {
+      const km = chainKm(candidate);
+      if (withinOrderGuard(km, baseKm) || !withinOrderGuard(km - allowanceKm, baseKm)) continue;
+      if (compare(arrivals.score(candidate), before) <= 0) continue;
+      const nextScore = score(candidate);
+      if (compare(nextScore, best.score) <= 0) continue;
+      const nextGeometry = geometryFor(candidate);
+      if (!withinOrderGuard(nextGeometry.estimatedKm - allowanceKm, geometry.estimatedKm)) continue;
+      best = { stops: candidate, geometry: nextGeometry,
+        changed: candidate.some((stop, index) => stop !== stops[index]), score: nextScore,
+        arrivalRescueKm: Math.round((km - baseKm) * 100) / 100 };
+    }
+  }
   // A place the best order still reaches after its known hours have ended
   // must not pass as a visit. It leaves the day unless the person chose it
   // (pin or kept stop); unknown or incomplete hours never trigger this.

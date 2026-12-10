@@ -166,6 +166,28 @@ test("arrival order: a place closed in every order leaves the day unless the per
   assert.ok(pinned.stops.some(stop => stop.id === "shut"), "a pin is the person's choice and stays");
 });
 
+test("arrival rescue: a place closing at 18:00 is visited first even past the order guard, within its own access", () => {
+  // In a line north of the start: food 0.1 km, park 0.5 km, gallery 0.9 km.
+  // Walking them in line reaches the gallery after 18:00. Gallery first walks
+  // 1.7 km instead of 0.9, past the 8 % / 0.25 km guard, but within 2 x 0.9 km.
+  const north = km => START.lat + km / 111.32;
+  const food = dayStop("food", "food", knownHours(["12:00", "22:00"]), north(0.1), START.lng);
+  const park = dayStop("park", "green", knownHours(["06:00", "22:00"]), north(0.5), START.lng);
+  const gallery = dayStop("gallery", "museums", knownHours(["11:00", "18:00"]), north(0.9), START.lng);
+  const lineKm = list => list.reduce((sum, stop, index) => index ? sum + Math.abs(stop.lat - list[index - 1].lat) * 111.32 : sum, 0);
+  const chainKm = list => lineKm(list.filter(stop => Number.isFinite(stop.lat)));
+  const result = orderBalancedDay({ stops: [food, park, gallery], geometry: { estimatedKm: chainKm([START, food, park, gallery]) },
+    geometryFor: list => ({ estimatedKm: chainKm([START, ...list]) }), chainKm, preferences: [], mealContext: today, start: START });
+  assert.equal(result.stops[0].id, "gallery", result.stops.map(stop => stop.id).join(","));
+  assert.equal(result.stops.length, 3, "nothing is dropped");
+  assert.ok(result.arrivalRescueKm > 0.25, "the rescue order walks further than the guard alone allows");
+  // Without a known closure the same geometry is left alone.
+  const open = dayStop("gallery", "museums", knownHours(["11:00", "21:00"]), north(0.9), START.lng);
+  const untouched = orderBalancedDay({ stops: [food, park, open], geometry: { estimatedKm: 0.9 },
+    geometryFor: list => ({ estimatedKm: chainKm([START, ...list]) }), chainKm, preferences: [], mealContext: today, start: START });
+  assert.deepEqual(untouched.stops.map(stop => stop.id), ["food", "park", "gallery"]);
+});
+
 test("arrival order: unknown hours and another date never move or remove a stop", () => {
   const food = dayStop("food", "food", knownHours(["12:00", "22:00"]), 50.0680, 19.9500);
   const mystery = dayStop("mystery", "museums", unknownHours, 50.0690, 19.9510);
@@ -244,3 +266,34 @@ test("reachable: a place whose hours end before a direct walk fits a minimum vis
     "another date has no start");
 });
 
+
+// --- Composition level: the arrival filter wired through the whole engine ---
+const { compose, record, rows } = require("./helpers/day-composition-fixtures");
+// Tuesday 27 Oct 2026, 16:00Z = 17:00 in Stockholm, a day that starts today.
+const atFive = { dayRhythm: "balanced", date: "2026-10-27", todayIsoDate: "2026-10-27",
+  clock: () => new Date("2026-10-27T16:00:00Z") };
+
+test("composed day at 17:00: a museum closing 17:20 is not a stop, the one open until 21:00 is", async () => {
+  const records = [
+    record("closing-museum", "museum", 1, { opening_hours: "Mo-Su 10:00-17:20" }),
+    record("late-museum", "museum", 14, { opening_hours: "Mo-Su 10:00-21:00" }),
+    ...rows("kitchen", "restaurant", 3, 4),
+  ];
+  const { stops } = await compose(records, ["culture", "food"], atFive);
+  const ids = stops.map(stop => stop.id);
+  assert.ok(!ids.includes("closing-museum"), `closes before a 30-minute visit can end: ${ids.join(",")}`);
+  assert.ok(ids.includes("late-museum"), ids.join(","));
+});
+
+test("composed day at 17:00 without preferences: a gallery closing 17:20 is not a stop", async () => {
+  const records = [
+    record("closing-gallery", "gallery", 1, { opening_hours: "Mo-Su 11:00-17:20" }),
+    record("kitchen", "restaurant", 3, { opening_hours: "Mo-Su 12:00-23:00" }),
+    record("green", "park", 6, { opening_hours: "Mo-Su 06:00-22:00" }),
+    record("market", "marketplace", 9),
+  ];
+  const { stops } = await compose(records, [], atFive);
+  const ids = stops.map(stop => stop.id);
+  assert.ok(ids.length >= 2, ids.join(","));
+  assert.ok(!ids.includes("closing-gallery"), ids.join(","));
+});

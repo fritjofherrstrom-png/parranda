@@ -160,6 +160,12 @@ function createArrivalHoursPolicy(stops, { start = null, mealContext = null } = 
       const values = verdicts(candidate) || [];
       return candidate.filter((stop, index) => values[index] === 'closed_on_arrival');
     },
+    // Stops at a known time conflict in this order: hours ended, or opening
+    // only after the latest plausible arrival.
+    conflictStops(candidate) {
+      const values = verdicts(candidate) || [];
+      return candidate.filter((stop, index) => values[index] === 'closed_on_arrival' || values[index] === 'opens_later');
+    },
   };
 }
 
