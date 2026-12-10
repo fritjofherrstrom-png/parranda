@@ -358,7 +358,9 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
 // - leaves the day's arrival score strictly better, so no other stop ends up
 //   past its hours;
 // - keeps the walk comparable (isComparableWalk, the bound every set change
-//   in selection uses).
+//   in selection uses) both to the day before the whole rescue and to the
+//   day before this swap. The first is fixed: several swaps together never
+//   walk further than one large detour from the day the rescue started with.
 // It takes the slot of the stop; nothing is reordered, no source is asked
 // again. Pins, kept stops and edited days are never touched. A marked wait, a
 // meal placed later, covered and unknown stops never give way.
@@ -375,6 +377,7 @@ const keepsFit = (fit, other) => {
 function swapUnresolvedOpenings(day, { arrivals, alternatives, chosen, geometryFor }) {
   const used = new Set(day.stops.map(stop => String(stop.id)));
   const swaps = [];
+  const reference = walkOf(day.geometry);
   let current = day;
   for (let index = 0; index < current.stops.length; index += 1) {
     const stop = current.stops[index];
@@ -393,7 +396,8 @@ function swapUnresolvedOpenings(day, { arrivals, alternatives, chosen, geometryF
       if (arrivals.statuses(trial)?.[index]?.status !== 'covers' ||
           compare(arrivals.score(trial), before) <= 0) continue;
       const trialGeometry = geometryFor(trial);
-      if (!isComparableWalk(walkOf(trialGeometry), walkOf(current.geometry))) continue;
+      const trialWalk = walkOf(trialGeometry);
+      if (!isComparableWalk(trialWalk, reference) || !isComparableWalk(trialWalk, walkOf(current.geometry))) continue;
       used.add(String(alternative.id));
       swaps.push({ replaced: stop.id, by: alternative.id });
       current = { ...current, stops: trial, geometry: trialGeometry, changed: true };

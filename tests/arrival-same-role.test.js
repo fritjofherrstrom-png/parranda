@@ -6,7 +6,8 @@
 // known to be open when the day gets there. Nothing else changes rank.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { orderBalancedDay } = require("../server/planner/day-composition-policy");
+const { orderBalancedDay, isComparableWalk } = require("../server/planner/day-composition-policy");
+const walk = geometry => ({ estimated_km: geometry.estimatedKm, longest_leg_km: geometry.longestLegKm });
 
 const START = { lat: 50, lng: 20 };
 // Saturday 12 Dec 2026, 11:00 local, a day that starts today.
@@ -84,6 +85,33 @@ test("same role: covered, unknown, a marked wait and a meal placed later are nev
   const waited = order([park, soonKitchen], [openKitchen]);
   assert.deepEqual(ids(waited), ["park", "soon-kitchen"]);
   assert.deepEqual(waited.stops[1].arrivalHours, { status: "wait", opens: "11:50" });
+});
+
+test("same role: several swaps are measured against the day before the rescue, not the last swap", () => {
+  // Two kitchens opening at 20:00 near the start (the day walks 0.30 km).
+  // Each open kitchen alone keeps the walk comparable to the swap before it,
+  // but both together walk 1.18 km: no longer comparable to the 0.30 km day.
+  const lateA = place("late-a", "food", known("20:00", "23:00"), 0.1);
+  const lateB = place("late-b", "food", known("20:00", "23:00"), 0.15);
+  const openA = place("open-a", "food", known("10:00", "23:00"), 0.35);
+  const openB = place("open-b", "food", known("10:00", "23:00"), 0.59);
+  const before = geometryFor([lateA, lateB]);
+  const day = order([lateA, lateB], [openA, openB]);
+  assert.deepEqual(day.sameRoleSwaps, [{ replaced: "late-a", by: "open-a" }]);
+  assert.deepEqual(ids(day), ["open-a", "late-b"]);
+  assert.deepEqual(day.stops[1].arrivalHours, { status: "opens_later", opens: "20:00" }, "the second stays reported");
+  assert.ok(isComparableWalk(walk(day.geometry), walk(before)), JSON.stringify({ before, after: day.geometry }));
+});
+
+test("same role: several swaps that fit the walk of the day before the rescue are all taken", () => {
+  const lateA = place("late-a", "food", known("20:00", "23:00"), 0.1);
+  const lateB = place("late-b", "food", known("20:00", "23:00"), 0.15);
+  const openA = place("open-a", "food", known("10:00", "23:00"), 0.12);
+  const openB = place("open-b", "food", known("10:00", "23:00"), 0.2);
+  const before = geometryFor([lateA, lateB]);
+  const day = order([lateA, lateB], [openA, openB]);
+  assert.deepEqual(day.sameRoleSwaps, [{ replaced: "late-a", by: "open-a" }, { replaced: "late-b", by: "open-b" }]);
+  assert.ok(isComparableWalk(walk(day.geometry), walk(before)));
 });
 
 // --- Composition level -------------------------------------------------------
