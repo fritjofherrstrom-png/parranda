@@ -5514,6 +5514,9 @@ function buildRouteFromTemplate(
   // geometry decide between otherwise-safe alternatives. This replaces the
   // legacy independent top-N slice only for agnostic compose; the route engine
   // below still owns ordering and walking truth.
+  // The admitted, visitable pool in rank order: where orderBalancedDay may
+  // find a same-role place open when the day gets there (no new source call).
+  let sameRoleAlternatives = [];
   if (
     template.id === AGNOSTIC_COMPOSE_TEMPLATE_ID &&
     getAllItems().length === 0 &&
@@ -5533,6 +5536,7 @@ function buildRouteFromTemplate(
     const pinnedForHours = new Set((options.pinnedStopIds || []).map(String));
     const visitablePool = sortedPool.filter(({ item }) => pinnedForHours.has(String(item?.id)) ||
       reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null }));
+    sameRoleAlternatives = visitablePool.map(({ item }) => item);
     const constrained = selectAgnosticCandidateSet({
       rankedCandidates: visitablePool,
       desiredCount: constrainedCount,
@@ -5625,7 +5629,8 @@ function buildRouteFromTemplate(
       geometryFor: geomFor, chainKm: selectedStopChainKm, preferences, dayEdit,
       preferencePriority: getActiveCityConfig().__preferencePriority || [],
       mealContext: getActiveCityConfig().__mealContext || null,
-      start, pinnedIds: Array.isArray(options.pinnedStopIds) ? options.pinnedStopIds : [] });
+      start, pinnedIds: Array.isArray(options.pinnedStopIds) ? options.pinnedStopIds : [],
+      alternatives: sameRoleAlternatives });
     if (balanced.changed) {
       composeOrderedStops = balanced.stops;
       composeGeometry = balanced.geometry;
