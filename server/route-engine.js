@@ -21,6 +21,7 @@ const { buildDayWeatherSummary } = require("./planner/day-weather-summary");
 const { daypartSlotForRole, SLOT_DAYPART } = require("./planner/agnostic-route-ordering");
 const { selectAgnosticCandidateSet } = require("./planner/agnostic-candidate-set");
 const { selectBalancedDay, orderBalancedDay, selectEditedDay, dayEditOutcome } = require("./planner/day-composition-policy");
+const { reachableInDay } = require("./planner/arrival-estimate");
 
 const { matchesPreferenceFocus, preferenceFit } = require("./planner/preference-focus");
 
@@ -5520,8 +5521,14 @@ function buildRouteFromTemplate(
     // useful elsewhere, but must not stretch a compact day toward 6km here.
     // A genuine legacy walking target keeps its existing set-fit policy.
     const selectionTargetKm = distanceMode === 'no_limit' ? null : targetKm;
+    // A place whose own known hours end before a direct walk from the start
+    // could fit a minimum visit (arrival-estimate.js) is not offered as a
+    // visit. Pins are the person's choice and stay; unknown hours always stay.
+    const pinnedForHours = new Set((options.pinnedStopIds || []).map(String));
+    const visitablePool = sortedPool.filter(({ item }) => pinnedForHours.has(String(item?.id)) ||
+      reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null }));
     const constrained = selectAgnosticCandidateSet({
-      rankedCandidates: sortedPool,
+      rankedCandidates: visitablePool,
       desiredCount: constrainedCount,
       requestedPreferences: preferences,
       start,
@@ -5531,7 +5538,7 @@ function buildRouteFromTemplate(
       allowExpansion: (!dayEdit || dayEdit.release_extent) && !reservedLiveStopCount,
     });
     selectedStops = selectBalancedDay({
-      rankedCandidates: sortedPool, selected: constrained.selected, preferences,
+      rankedCandidates: visitablePool, selected: constrained.selected, preferences,
       preferencePriority: options.preferencePriority || getActiveCityConfig().__preferencePriority || [],
       preferFirstChoice: getActiveCityConfig().__preferFirstChoice === true,
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,

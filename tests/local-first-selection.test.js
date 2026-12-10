@@ -135,8 +135,13 @@ test("time model: only complete known hours that have ended prove a closure", ()
   assert.equal(closureAtArrival(gallery, 17 * 60 + 20), "unproven", "open long enough for the minimum stay");
   assert.equal(closureAtArrival(gallery, 17 * 60 + 40), "closed_on_arrival", "closes before a 30-minute visit ends");
   assert.equal(closureAtArrival(dayStop("u", "museums", unknownHours), 23 * 60), "unproven", "unknown is never closed");
-  assert.equal(closureAtArrival(dayStop("late", "bars", knownHours(["20:00", "24:00"])), 17 * 60), "unproven",
-    "arriving before opening proves nothing: the day may run later");
+  const lateBar = dayStop("late", "bars", knownHours(["20:00", "24:00"]));
+  assert.equal(closureAtArrival(lateBar, { earliest: 17 * 60, latest: 20 * 60 + 10 }), "unproven",
+    "the day may plausibly run late enough to find it open");
+  assert.equal(closureAtArrival(lateBar, { earliest: 17 * 60, latest: 19 * 60 }), "opens_later",
+    "opening after the latest plausible arrival is pacing, never a closure");
+  assert.equal(closureAtArrival(dayStop("lunch", "food", knownHours(["11:00", "15:00"], ["18:00", "22:00"])),
+    { earliest: 15 * 60, latest: 16 * 60 }), "opens_later", "its evening window is still to come");
   const partial = dayStop("p", "museums", { status: "known", all_day: false,
     windows: [{ opens: "10:00", closes: "12:00" }, { opens: "bad", closes: "23:00" }] });
   assert.equal(closureAtArrival(partial, 18 * 60), "unproven", "a dropped window could cover the arrival");
@@ -223,3 +228,19 @@ test("thin supply: a focused pass with a rich relevant pool needs no more variet
   assert.ok(rows.filter(row => row.type === "cafe").length >= 12);
   assert.equal(rows.loader_metadata.expansion_trigger, null);
 });
+
+const { reachableInDay } = require("../server/planner/arrival-estimate");
+
+test("reachable: a place whose hours end before a direct walk fits a minimum visit is not offered", () => {
+  const near = { lat: 50.0680, lng: 19.9500 };
+  const fact = hours => ({ id: "x", coveredPreferences: ["museums"], selectedDayHours: hours, ...near });
+  assert.equal(reachableInDay(fact(knownHours(["10:00", "17:20"])), { start: START, mealContext: today }), false);
+  assert.equal(reachableInDay(fact(knownHours(["10:00", "17:45"])), { start: START, mealContext: today }), true);
+  assert.equal(reachableInDay(fact(knownHours(["20:00", "23:00"])), { start: START, mealContext: today }), true,
+    "opening later today never excludes");
+  assert.equal(reachableInDay(fact(unknownHours), { start: START, mealContext: today }), true);
+  assert.equal(reachableInDay(fact(knownHours(["10:00", "17:20"])),
+    { start: START, mealContext: { date: "2026-12-12", nowLocalIso: "2026-12-11T17:00:00" } }), true,
+    "another date has no start");
+});
+

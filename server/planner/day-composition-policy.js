@@ -275,7 +275,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
       ? candidate.findIndex(stop => !dayEdit.retained_candidate_ids.includes(stop.id)) : -1;
     return [
       ...(strictEdit ? [replacementIndex < 0 ? 0 : -Math.abs(replacementIndex - dayEdit.slot_index), -orderDrift] : []),
-      ...(arrivals ? [arrivals.score(candidate)] : []),
+      ...(arrivals ? arrivals.score(candidate) : []),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
