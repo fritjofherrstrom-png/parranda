@@ -80,6 +80,7 @@ const { normalizeSourceWebsite } = require('../lib/source-website');
 const {
   buildAgnosticEngineCityConfig,
   mapPlannerReservoirToSourceCandidates,
+  mapSameRoleReserve,
   buildWalkingFitReservoirs,
 } = require("./agnostic-engine-compose");
 
@@ -260,6 +261,9 @@ function sanitizeLoaderCollectionMetadata(value) {
       ? value.primary_collection_reason
       : null,
     primary_collection_target_km: finiteOrNull(value.primary_collection_target_km),
+    // Present only when a map group reached the loader's safety ceiling, so
+    // part of that group in the disc was not read (oldest ids were kept).
+    ...(sanitizeSourceCut(value.source_cut) ? { source_cut: sanitizeSourceCut(value.source_cut) } : {}),
     spatial_scope: sanitizeSpatialScopeSummary(value.spatial_scope),
     source_completion: value.source_completion && ['partial', 'complete'].includes(value.source_completion.status) ? {
       status: value.source_completion.status,
@@ -309,6 +313,14 @@ function sanitizeMapSnapshot(value) {
     : null;
   if (!read || read.includes(null) || typeof value.includes_live_answer !== "boolean") return { unreadable: true };
   return { extracts: read, includes_live_answer: value.includes_live_answer };
+}
+
+function sanitizeSourceCut(value) {
+  if (!value || typeof value !== "object") return null;
+  const groups = sanitizeTokens(value.groups);
+  const bound = finiteOrNull(value.bound);
+  if (!groups.length || !(bound > 0)) return null;
+  return { bound, groups, order: safeToken(value.order), radius_km: finiteOrNull(value.radius_km) };
 }
 
 function sanitizeSpatialScopeSummary(value) {
@@ -790,6 +802,7 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
   const unconfirmed = [];
   let retimed = false;
   let retainedUnknownRequestedTime = false;
+  let keptOpenNow = 0;
   const unchanged = { anchored: false, candidates, trimmedDayparts: [], unconfirmedIntents: [] };
   for (const candidate of candidates) {
     const role = candidate?.role || (Array.isArray(candidate?.route_roles) ? candidate.route_roles[0] : null);
@@ -818,6 +831,16 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
       // with unknown hours, but do not claim this full arc is anchored to now.
       kept.push(candidate);
       retainedUnknownRequestedTime = true;
+    } else if (preserveRequestedUnknownTime && passed && sourceAvailable) {
+      // A place whose own hours are open in what is left of the day is not
+      // trimmed for its typical daypart: the source fact outranks typical
+      // timing. It is placed in the current band; whether a visit still fits
+      // before it closes is the arrival check's question (arrival-estimate.js).
+      // It does not count toward the two places that let anchoring trim at
+      // all, so it never causes a trim that would not happen without it.
+      kept.push({ ...candidate, anchored_daypart: currentBand });
+      keptOpenNow += 1;
+      retimed = true;
     } else if (passed && !pins.has(String(candidate?.id ?? ""))) {
       if (!trimmedDayparts.includes(daypart)) trimmedDayparts.push(daypart);
     } else {
@@ -825,7 +848,7 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
     }
   }
   const eveningKept = eveningPlan && (retimed || unconfirmed.length > 0);
-  if (kept.length < 2 || retainedUnknownRequestedTime || (kept.length === candidates.length && !retimed && !eveningKept)) {
+  if (kept.length - keptOpenNow < 2 || retainedUnknownRequestedTime || (kept.length === candidates.length && !retimed && !eveningKept)) {
     return unchanged;
   }
   // A pick is unconfirmed tonight only when nothing else kept for it fits now.
@@ -1985,6 +2008,15 @@ async function composeAgnosticRouteViaEngine({
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.
       orderOnStopChain: normalizeAnchorMode(anchorMode) === "place",
+      // Bounded together with the candidates this run was given.
+      sameRoleReserve: mapSameRoleReserve({
+        sourceCandidates: candidates,
+        plannerRoles,
+        city: agnosticContext.key,
+        dayRhythm,
+        pinnedIds: Array.isArray(pins) ? pins : [],
+        retainedIds: retainedSelectionIds,
+      }),
     });
     const engineResult = await generateAgnosticRecommendations({
       cityConfig: engineCityConfig,

@@ -67,6 +67,48 @@ export function stopHoursUnknown(stop) {
     (stop?.selected_day_hours?.status === "unknown" || !selectedDayHoursLabel(stop?.selected_day_hours, "en"));
 }
 
+// The day's own arrival estimate against the place's known hours, as the
+// server reports it (arrival_hours: basis "planning_estimate"). Only the
+// conflicts the server reports are said; covering and unknown hours have no
+// note. A later opening the day could not resolve and hours that end before a
+// minimum visit fits are warnings: a person walking the day would find it
+// closed, or closing. "ended" does not say the place has closed when the day
+// gets there: the arrival may be before closing with too little time left
+// for the visit. A day the source calls closed has its own hours line. A wait
+// the day already allows for and a meal placed later in the day are plain
+// notes. Times are shown only when they are clock times.
+const ARRIVAL_CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const ARRIVAL_NOTES = {
+  opens_later: {
+    tone: "warning",
+    timed: { sv: (at) => `Öppnar ${at}, efter att du beräknas komma fram`, en: (at) => `Opens ${at}, after you're expected to arrive` },
+    untimed: { sv: "Öppnar efter att du beräknas komma fram", en: "Opens after you're expected to arrive" },
+  },
+  ended: {
+    tone: "warning",
+    untimed: { sv: "Besöket hinns inte före stängning", en: "Not enough time for the visit before closing" },
+  },
+  wait: {
+    tone: "note",
+    timed: { sv: (at) => `Öppnar ${at}. Dagen räknar med en kort väntan`, en: (at) => `Opens ${at}. The day allows a short wait` },
+    untimed: { sv: "Öppnar snart. Dagen räknar med en kort väntan", en: "Opens soon. The day allows a short wait" },
+  },
+  planned_later: {
+    tone: "note",
+    timed: { sv: (at) => `Öppnar ${at}. Besöket ligger senare i dagen`, en: (at) => `Opens ${at}. The visit is planned for later in the day` },
+    untimed: { sv: "Besöket ligger senare i dagen", en: "The visit is planned for later in the day" },
+  },
+};
+
+export function stopArrivalNote(stop, lang = "en") {
+  const fact = stop?.arrival_hours;
+  if (!fact || typeof fact !== "object" || !Object.hasOwn(ARRIVAL_NOTES, fact.status)) return null;
+  const note = ARRIVAL_NOTES[fact.status];
+  const language = lang === "sv" ? "sv" : "en";
+  const at = typeof fact.opens === "string" && ARRIVAL_CLOCK.test(fact.opens) ? fact.opens : null;
+  return { tone: note.tone, text: at && note.timed ? note.timed[language](at) : note.untimed[language] };
+}
+
 // Source attribution is not a venue website. Accept only the distinct website
 // atom, including on saved days, and leave unusable destinations without a link.
 export function stopWebsiteUrl(stop) {

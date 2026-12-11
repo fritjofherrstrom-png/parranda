@@ -25,7 +25,7 @@ import VenueMentions from "./VenueMentions";
 import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
 import { mapsPlaceUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
-import { stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
+import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
 import { walkingDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import {
   CheckIcon,
@@ -655,6 +655,8 @@ export default function StopLine({
           const matchedLabels = stopMatchedPreferences(stop, selected).map((key) => pickLabel(key, lang));
           const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
           const hoursUnknown = stopHoursUnknown(stop);
+          // The source's "closed that day" already says more than any arrival.
+          const arrivalNote = hoursClosed && hoursLabel ? null : stopArrivalNote(stop, lang);
           const sourceLabel = stopSourceLabel(stop, lang);
           // The row badge already names the kind; the open stop repeats it only
           // when the row kept something else (a specific second-hand category).
@@ -809,6 +811,21 @@ export default function StopLine({
                     <span className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink-soft">
                       <ClockIcon className="mt-px h-3.5 w-3.5" />
                       {hoursLabel}
+                    </span>
+                  )}
+                  {/* The day's arrival against the place's own hours, from the
+                      planning estimate. A conflict the day could not resolve
+                      stands in ink beside a clay clock, where it is seen
+                      before walking there; a planned wait or later meal is a
+                      plain meta line. */}
+                  {arrivalNote && (
+                    <span
+                      data-arrival-note={arrivalNote.tone}
+                      className={"type-data flex items-start gap-1.5 text-13 leading-snug " +
+                        (arrivalNote.tone === "warning" ? "text-parranda-ink" : "text-parranda-ink-soft")}
+                    >
+                      <ClockIcon className={"mt-px h-3.5 w-3.5 shrink-0" + (arrivalNote.tone === "warning" ? " text-parranda-clay" : "")} />
+                      {arrivalNote.text}
                     </span>
                   )}
                 </span>
