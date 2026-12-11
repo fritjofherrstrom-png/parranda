@@ -93,7 +93,8 @@ test('the map groups at every zoom and creates every pin on its own stop', () =>
   assert.doesNotMatch(source, /grouping/, 'no zoom-dependent switch back to unbounded spreading');
   assert.doesNotMatch(source, /routeMarkerPresentation/, 'pins are not fanned out on creation');
   assert.match(source, /const shiftX = 0;\s*const shiftY = 0;/);
-  assert.match(source, /marks\.push\(\{ lat: stop\.lat, lng: stop\.lng, radius: MARKER_RADIUS \}\)/, 'the view is fitted to the stops themselves');
+  // A stop with a photo has a larger disc; the fit still uses the stop's own place.
+  assert.match(source, /marks\.push\(\{ lat: stop\.lat, lng: stop\.lng, radius: photo \? PHOTO_MARKER_RADIUS : MARKER_RADIUS \}\)/, 'the view is fitted to the stops themselves');
 });
 
 test('a stop panned out of view is not pinned to the edge, at any zoom', () => {
