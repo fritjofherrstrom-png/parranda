@@ -35,6 +35,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { pinGroupLabel, routeDisplayPath, screenPinPresentation } from "../../lib/route-map-presentation.mjs";
 import { controlAwareView, type FitMark, type MapBox } from "../../lib/route-map-fit.mjs";
 import { BASEMAP_PROVIDER, basemapPaint, basemapStyle, type BasemapTheme } from "../../lib/route-map-style.mjs";
+import { pinPhotoSrc } from "../../lib/place-media.mjs";
 import type { RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import type { DistrictArea } from "./types";
 import type { Translate } from "./copy";
@@ -46,6 +47,10 @@ import { busyButton, pressable } from "../shared/ui";
 // visible disc is 30px (tailwind.css: the 44px `.route-map-marker`, its
 // `::before` inset 7px); a dot is a circle of radius 5 plus its stroke.
 const MARKER_RADIUS = 15;
+// A stop with a photo opens into a 52px pin while it is the open stop
+// (tailwind.css: `.route-map-marker--photo`, its `::before` inset -4px), so the
+// fit leaves it that room wherever it sits.
+const PHOTO_MARKER_RADIUS = 26;
 const DOT_RADIUS = 7;
 // Every footprint stays this far inside the map edge (so a marker's whole 44px
 // icon and target stay on the map) and this far from any control.
@@ -342,7 +347,7 @@ export default function RouteMap({
   };
   const selectStopRef = useRef(selectStop);
   selectStopRef.current = selectStop;
-  const badgesRef = useRef<Array<{ lat: number; lng: number; name: string; routeIndex: number; element: HTMLElement; grouped?: boolean; move: (x: number, y: number, direction: "left" | "right") => void; showOrigin: (visible: boolean) => void; setGrouped: (grouped: boolean) => void; focus: () => void }>>([]);
+  const badgesRef = useRef<Array<{ lat: number; lng: number; name: string; routeIndex: number; element: HTMLElement; photo?: boolean; grouped?: boolean; move: (x: number, y: number, direction: "left" | "right") => void; showOrigin: (visible: boolean) => void; setGrouped: (grouped: boolean) => void; focus: () => void }>>([]);
   // Group pins by member key ("0,1,4"), the last shift of every pin (so a pin
   // stays put while the map moves), and the stop to focus once a group pin
   // opened from the keyboard has separated.
@@ -697,7 +702,8 @@ export default function RouteMap({
           // than its radius or share it with neighbours, never move it away.
           const shiftX = 0;
           const shiftY = 0;
-          marks.push({ lat: stop.lat, lng: stop.lng, radius: MARKER_RADIUS });
+          const photo = pinPhotoSrc(stop);
+          marks.push({ lat: stop.lat, lng: stop.lng, radius: photo ? PHOTO_MARKER_RADIUS : MARKER_RADIUS });
           const markerName = String(stop.label || stop.name || "").trim();
           const badgeIndex = badgesRef.current.length;
           const open = (interaction: "hover" | "focus" | "click", event?: MouseEvent) => {
@@ -739,6 +745,34 @@ export default function RouteMap({
           const disc = document.createElement("span");
           disc.className = `route-map-marker${eventClass}`;
           disc.textContent = String(index + 1);
+          // A stop with a photo is a numbered station like the others until
+          // it is the open stop. Then its station opens into a larger pin
+          // holding the same image as its row in the list, with the number on
+          // a tab, so the line stays easy to follow and the one photo shown is
+          // large enough to read (tailwind.css: `.route-map-marker--photo`).
+          if (photo) {
+            const image = document.createElement("img");
+            image.className = "route-map-marker-photo";
+            image.alt = "";
+            image.decoding = "async";
+            image.draggable = false;
+            const number = document.createElement("span");
+            number.className = "route-map-marker-number";
+            number.textContent = String(index + 1);
+            image.addEventListener("load", () => disc.setAttribute("data-photo", "shown"), { once: true });
+            // A photo that cannot load leaves the plain station, never an empty ring.
+            image.addEventListener("error", () => {
+              disc.classList.remove("route-map-marker--photo");
+              disc.removeAttribute("data-photo");
+              disc.replaceChildren(String(index + 1));
+            }, { once: true });
+            disc.classList.add("route-map-marker--photo");
+            disc.replaceChildren(image, number);
+            image.src = photo;
+            // Already in the cache (the row tile, or the pins drawn before):
+            // shown at once, so redrawing the pins never fades them in again.
+            if (image.complete && image.naturalWidth > 0) disc.setAttribute("data-photo", "shown");
+          }
           const origin = document.createElement("span");
           origin.className = "route-map-marker-origin";
           origin.hidden = true;
@@ -766,6 +800,7 @@ export default function RouteMap({
             name: markerName,
             routeIndex: index,
             element: shell,
+            photo: Boolean(photo),
             x: shiftX,
             y: shiftY,
             direction: "right",
@@ -1042,6 +1077,10 @@ export default function RouteMap({
     return heightClass === "h-full" ? <div className="p-4">{failed}</div> : failed;
   }
 
+  // A name shown for the open stop beside its photo pin (see PHOTO_MARKER_RADIUS).
+  const tipBadge = tip && tipAnchorRef.current ? badgesRef.current[tipAnchorRef.current.index] : null;
+  const tipBesidePhoto = Boolean(tipBadge?.photo && tipBadge.routeIndex === selectedStopIndex);
+
   return (
     <div className={heightClass === "h-full" ? "flex h-full min-h-0 flex-col [&>.route-map-frame~*]:px-4 [&>.route-map-frame~*:last-child]:pb-2" : undefined}>
     <div ref={frameRef} data-route-map="" data-still={still || undefined} className={`route-map-frame relative w-full overflow-hidden rounded-parranda border-line border-parranda-line-faint motion-safe:transition-[height] motion-safe:duration-300 motion-safe:ease-in-out ${heightClass === "h-full" ? "min-h-0 flex-1" : heightClass}`}>
@@ -1083,7 +1122,8 @@ export default function RouteMap({
       {tip && (
         <div
           role="tooltip"
-          className={`route-map-tooltip route-map-tooltip--${tip.direction}`}
+          // The open stop's photo pin is wider than a station: its name sits clear of it.
+          className={`route-map-tooltip route-map-tooltip--${tip.direction}${tipBesidePhoto ? " route-map-tooltip--wide" : ""}`}
           style={{ left: `${tip.x}px`, top: `${tip.y}px` }}
         >
           {tip.name}

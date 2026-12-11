@@ -73,6 +73,7 @@ export function normalizeStopSubtitle<T extends object>(stop: T | null | undefin
 export function normalizeStopAbout<T extends object>(stop: T | null | undefined): StopAboutExcerpt | null;
 export function mediaSrc(media: { media_id?: unknown } | null | undefined, w: number): string | null;
 export function mediaSrcSet(media: { media_id?: unknown } | null | undefined): string | null;
+export function pinPhotoSrc<T extends object>(stop: T | null | undefined): string | null;
 export function dayHasPhotos<T extends object>(stops: readonly T[] | null | undefined): boolean;
 export function dayHasPlaceMedia<T extends object>(stops: readonly T[] | null | undefined): boolean;
 export function photoAlt(name: string, lang: MediaLang): string;

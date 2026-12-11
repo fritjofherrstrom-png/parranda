@@ -408,10 +408,14 @@
   text-overflow: ellipsis;
   box-shadow: var(--p-shadow-pop);
   pointer-events: none;
-  transform: translate(22px, -50%);
+  transform: translate(var(--route-tip-gap, 22px), -50%);
 }
 .route-map-tooltip--left {
-  transform: translate(calc(-100% - 22px), -50%);
+  transform: translate(calc(-100% - var(--route-tip-gap, 22px)), -50%);
+}
+/* Beside the open stop's 52px photo pin (RouteMap.tsx). */
+.route-map-tooltip--wide {
+  --route-tip-gap: 34px;
 }
 /* The route line and dots are map layers, coloured from these same role
    tokens by RouteMap.tsx (applyTheme) and recoloured on a theme switch. */
@@ -608,6 +612,70 @@
 .route-map-marker-shell[data-route-selected="true"] .route-map-marker::before {
   background: rgb(var(--p-color-terracotta));
   border-color: rgb(var(--p-color-ink));
+}
+
+/* A stop with a photo (RouteMap.tsx) is a numbered station like every other
+   until it is the open stop. Then its station opens into a 52px pin holding
+   the row's own image, ringed in terracotta, with the number on a terracotta
+   tab on the ring. Only the open stop shows its photo, so the line of
+   numbered stations stays easy to follow and the one photo is large enough
+   to read. While the image loads, and if it fails, the open stop is the
+   plain warm station. Its neighbours' discs stay clear of it: pins keep 48px
+   apart (44px squares and a 4px gap), more than 26px + 15px. */
+.route-map-marker-photo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  object-fit: cover;
+  opacity: 0;
+  scale: 0.6;
+  translate: -50% -50%;
+  z-index: -1;
+  pointer-events: none;
+}
+.route-map-marker-shell[data-route-selected="true"] {
+  z-index: 1;
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"] {
+  color: rgb(var(--p-color-on-terracotta));
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"]::before {
+  inset: -4px;
+  border-color: rgb(var(--p-color-terracotta));
+  background: rgb(var(--p-color-paper));
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"] .route-map-marker-photo {
+  opacity: 1;
+  scale: 1;
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"] .route-map-marker-number {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgb(var(--p-color-terracotta));
+  box-shadow: 0 0 0 1.5px rgb(var(--p-color-paper));
+  font-size: 0.66rem;
+  line-height: 1;
+  pointer-events: none;
+}
+/* Opening answers the tap: the station widens and the photo settles in. */
+@media (prefers-reduced-motion: no-preference) {
+  .route-map-marker--photo::before {
+    transition: inset 180ms ease-out, border-color 180ms ease-out;
+  }
+  .route-map-marker-photo {
+    transition: opacity 180ms ease-out, scale 180ms ease-out;
+  }
 }
 
 /* MapLibre defaults to 29px controls. Keep map zoom usable with a thumb without
