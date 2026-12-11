@@ -80,13 +80,14 @@ function resolveCandidateIdentity(candidates, { now = null } = {}) {
   const input = Array.isArray(candidates) ? candidates : [];
   // Curated first so externals merge INTO curated, deterministically.
   const ordered = [...input].sort((a, b) => curatedRank(b) - curatedRank(a));
+  const wikidataCache = createWikidataCache();
 
   // Check the complete input, not just the already-seen prefix: a name/geo
   // match must not choose between two incompatible explicit place identities.
   const ambiguityOf = (candidate) => {
     const absorbedIds = new Set([candidate.id,
       ...(Array.isArray(candidate.merged_from) ? candidate.merged_from : []).map((record) => record.id)]);
-    const matches = ordered.filter((other) => !absorbedIds.has(other.id))
+    const matches = ordered.filter((other) => !absorbedIds.has(other.id) && mayMatch(candidate, other, wikidataCache))
       .map((other) => ({ other, verdict: matchIdentity(candidate, other) }))
       .filter(({ verdict }) => verdict.same);
     const entities = new Set(matches.map(({ other }) => wikidataIdOf(other)).filter(Boolean));
@@ -139,6 +140,9 @@ function resolveCandidateIdentity(candidates, { now = null } = {}) {
     }
     const matchIndexes = [];
     for (let i = 0; i < survivors.length; i += 1) {
+      // Only a pair that could be the same place reaches the full check; a
+      // pair that cannot is "not same" in every branch below.
+      if (!mayMatch(survivors[i].candidate, candidate, wikidataCache)) continue;
       const verdict = matchIdentity(survivors[i].candidate, candidate);
       // A shared institution/entity row without its own visit address cannot
       // lend evidence to one of several distinct sites, or bridge them through
@@ -328,6 +332,43 @@ function matchIdentity(a, b) {
   }
 
   return no("below_thresholds", { distance_m: round(dist), name_similarity: round2(sim), distinctive_overlap: distinctiveOverlap });
+}
+
+/**
+ * A cheap NECESSARY condition for matchIdentity(a, b).same, so hot loops can
+ * skip pairs that cannot be one place without running the name analysis.
+ * matchIdentity says "same" only as: hard_wikidata (same Q-id, distance
+ * unknown or <= GEO_HARD_ID_M), source_alias_store_identity / tight_exact
+ * (<= GEO_TIGHT_M) or geo_name (<= GEO_MERGE_M). So within GEO_MERGE_M every
+ * outcome stays possible; beyond it only a shared Wikidata id within
+ * GEO_HARD_ID_M (or with a side missing coordinates) can match. It never
+ * decides "same" itself: a true result still goes through matchIdentity.
+ * Keep it in step with every `return yes(` in matchIdentity.
+ */
+function mayMatch(a, b, wikidataCache = null) {
+  // matchIdentity's first answer, before it reads anything else: two curated
+  // truths never collapse. Checking it here first also keeps the prefilter
+  // from reading fields (evidence, ids) matchIdentity never reads for them.
+  if (a?.city_pack_owned === true && b?.city_pack_owned === true) return false;
+  const dist = distanceM(a, b);
+  if (dist !== null && dist <= GEO_MERGE_M) return true;
+  if (dist !== null && dist > GEO_HARD_ID_M) return false;
+  const wa = wikidataIdCached(a, wikidataCache);
+  return Boolean(wa) && wa === wikidataIdCached(b, wikidataCache);
+}
+
+/**
+ * wikidataIdOf parses evidence URLs, and a hot loop asks it about the same
+ * objects many times. The cache belongs to ONE pass over a candidate set
+ * (callers create it per call): an object enriched later is read afresh.
+ */
+function createWikidataCache() { return new WeakMap(); }
+function wikidataIdCached(candidate, cache) {
+  if (!cache || !candidate || typeof candidate !== "object") return wikidataIdOf(candidate);
+  if (cache.has(candidate)) return cache.get(candidate);
+  const id = wikidataIdOf(candidate);
+  cache.set(candidate, id);
+  return id;
 }
 
 function chooseCanonical(a, b) {
@@ -754,4 +795,6 @@ module.exports = {
   distinctiveTokens,
   nameSimilarity,
   wikidataIdOf,
+  mayMatch,
+  createWikidataCache,
 };
