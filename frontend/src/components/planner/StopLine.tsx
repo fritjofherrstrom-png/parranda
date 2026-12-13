@@ -956,7 +956,13 @@ export default function StopLine({
                     </div>
                   </div>
                   {(visitContent || sourceLabel || stop?.candidate_status === "partial") && (
-                    <details className="group/about">
+                    // The edit words and this summary are both 44px targets
+                    // with their text centred, so the panel's gap-4 between
+                    // them read as ~46px of blank, twice the panel's rhythm.
+                    // -mt-4 lets the two targets meet edge to edge (no
+                    // overlap): ~30px text to text, the same as below the
+                    // summary to the panel's end.
+                    <details className="group/about -mt-4">
                       <summary className="flex min-h-11 w-full cursor-pointer list-none items-center justify-between gap-3 text-13 font-semibold text-parranda-ink-meta transition-colors hover:text-parranda-ink [&::-webkit-details-marker]:hidden">
                         {visitContent ? t("Mer om platsen", "More about this place") : t("Om platsinformationen", "About this place information")}
                         <ChevronDownIcon className="h-4 w-4 shrink-0 transition-transform duration-200 ease-out group-open/about:rotate-180" />
