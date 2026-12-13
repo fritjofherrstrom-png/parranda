@@ -153,7 +153,9 @@ test("source names only rename raw provider tokens and never hide a source", () 
   assert.equal(stopSourceLabel({ source: { label: 'wikidata' } }), 'Wikidata');
   assert.equal(stopSourceLabel({ source: { label: 'OSM' } }), 'OpenStreetMap', 'whole tokens match without case');
   assert.equal(stopSourceLabel({ source: { label: 'Overture' } }), 'Overture Maps');
-  for (const label of ['Roma catalog', 'open data', 'Map source', 'OpenStreetMap', 'OSM contributors', 'visit-sweden-napi'])
+  assert.equal(stopSourceLabel({ source: { label: 'visit-sweden-napi' } }), 'Visit Sweden National API',
+    'a day saved before the server sent the name still credits the source by name');
+  for (const label of ['Roma catalog', 'open data', 'Map source', 'OpenStreetMap', 'OSM contributors', 'Visit Sweden National API', 'Visit Ystad Österlen', 'visit-sweden'])
     assert.equal(stopSourceLabel({ source: { label } }), label, `${label} is shown as the source gave it`);
   for (const stop of [{ source: { label: '' } }, { source: { label: 7 } }, { source: null }, null, { source: { label: 'constructor' } }])
     assert.equal(stopSourceLabel(stop), typeof stop?.source?.label === 'string' ? stop.source.label : '');
