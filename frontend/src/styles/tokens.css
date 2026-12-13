@@ -63,7 +63,10 @@
   /* Live device position is distinct from route and event colours. */
   --p-color-location: 37 99 235;
   --p-color-on-location: 255 255 255;
-  /* Elevation, low to high. Theme-independent: a shadow is darkness. */
+  /* Elevation, low to high: a shadow is darkness. At night darkness on the
+     near-black ground cannot be seen, so the night blocks below also give a
+     raised surface light: its top edge catches it and a faint ink hairline
+     holds its outline. */
   --p-shadow-control: 0 1px 4px rgb(0 0 0 / 0.18);
   --p-shadow-card: 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 28px -14px rgb(0 0 0 / 0.22);
   --p-shadow-marker: 0 2px 8px rgb(0 0 0 / 0.28);
@@ -87,9 +90,11 @@
      icon changing), quick to start and long to settle, and the drawer curve
      a sheet rises on (the iOS sheet curve). Durations stay short: 150ms for
      a press, 180ms for a panel, 200ms for a chevron or an icon swap, 300ms
-     for the map, 400ms for the Live sheet. */
+     for the map, 400ms for the Live sheet. A pin lands on the map on its own
+     curve: it settles a hair past its place and back, once. */
   --p-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --p-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --p-ease-land: cubic-bezier(0.34, 1.56, 0.64, 1);
   --p-font-display: "Archivo";
   --p-font-body: "Archivo";
 }
@@ -106,6 +111,12 @@
   --p-color-on-live: 17 16 18;
   --p-color-surface: 28 27 31; /* #1C1B1F */
   --p-map-tiles: grayscale(1) invert(1) brightness(0.82) contrast(0.92);
+  /* Depth at night: the surface is a step lighter than the ground, its top
+     edge catches the light, a faint ink hairline holds its outline, and the
+     shadow under it is deeper, so it still reads as lifted. */
+  --p-shadow-card: inset 0 1px 0 rgb(var(--p-color-ink) / 0.07), inset 0 0 0 1px rgb(var(--p-color-ink) / 0.05), 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -12px rgb(0 0 0 / 0.75);
+  --p-shadow-pop: inset 0 1px 0 rgb(var(--p-color-ink) / 0.08), inset 0 0 0 1px rgb(var(--p-color-ink) / 0.07), 0 8px 24px rgb(0 0 0 / 0.6);
+  --p-shadow-sheet: inset 0 1px 0 rgb(var(--p-color-ink) / 0.09), 0 25px 50px -12px rgb(0 0 0 / 0.7);
 }
 
 /* Before the shell script runs (or without it), follow the system. */
@@ -121,6 +132,9 @@
     --p-color-on-live: 17 16 18;
     --p-color-surface: 28 27 31;
     --p-map-tiles: grayscale(1) invert(1) brightness(0.82) contrast(0.92);
+    --p-shadow-card: inset 0 1px 0 rgb(var(--p-color-ink) / 0.07), inset 0 0 0 1px rgb(var(--p-color-ink) / 0.05), 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -12px rgb(0 0 0 / 0.75);
+    --p-shadow-pop: inset 0 1px 0 rgb(var(--p-color-ink) / 0.08), inset 0 0 0 1px rgb(var(--p-color-ink) / 0.07), 0 8px 24px rgb(0 0 0 / 0.6);
+    --p-shadow-sheet: inset 0 1px 0 rgb(var(--p-color-ink) / 0.09), 0 25px 50px -12px rgb(0 0 0 / 0.7);
   }
 }
 
