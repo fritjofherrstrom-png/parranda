@@ -158,7 +158,10 @@ test('built free-text day publishes a compact Relaxed route, useful source facts
       range.selectNodeContents([...node.childNodes].find(child => child.nodeType === 3 && child.textContent.trim()));
       return range.getBoundingClientRect();
     };
-    const action = element.querySelector('[role="group"][aria-label="Edit stop"] button');
+    // The edit row may wrap (narrower fonts keep it on one line): the
+    // summary follows its last line, so measure from the lowest edit word.
+    const action = [...element.querySelectorAll('[role="group"][aria-label="Edit stop"] button')]
+      .reduce((low, button) => (button.getBoundingClientRect().bottom > low.getBoundingClientRect().bottom ? button : low));
     const summary = element.querySelector('details > summary');
     return { targetGap: summary.getBoundingClientRect().top - action.getBoundingClientRect().bottom,
       textGap: textBox(summary).top - textBox(action).bottom };
