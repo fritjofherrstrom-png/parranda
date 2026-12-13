@@ -803,3 +803,28 @@ test("a partially covered request stays composed_limited and names the missing i
   assert.ok(!note.toLowerCase().includes("scenic"));
   assert.ok(!note.toLowerCase().includes("views"));
 });
+
+test("icons draw as heavy as their labels, and every transition answers on Linje's curve", () => {
+  // Nov 2026 polish audit, still open on main 922e0dbf: icons drew a 24-unit
+  // stroke of 2, so 1–1.3px at the 12–16px sizes next to 700-weight labels,
+  // and `transition`/`ease-out` utilities ran on Tailwind's slow-starting
+  // curves instead of --p-ease-out.
+  const day = tokenBlock(":root");
+  assert.equal(tokenValue(day, "--p-icon-stroke"), "1.75px");
+  assert.match(anywhereStyles, /\.parranda-icon \{\s*stroke-width: var\(--p-icon-stroke\);/);
+  assert.match(anywhereStyles, /\.parranda-icon :where\([^)]*path[^)]*\) \{\s*vector-effect: non-scaling-stroke;/);
+  const icons = readFileSync(new URL("../src/components/shared/icons.tsx", import.meta.url), "utf8");
+  assert.match(icons, /className=\{`parranda-icon /, "the shared Icon carries the stroke class");
+  // An icon drawn outside shared/icons.tsx carries the same class.
+  for (const name of ["planner/AnchorCard.tsx"]) {
+    const source = readFileSync(new URL(`../src/components/${name}`, import.meta.url), "utf8");
+    for (const svg of source.match(/<svg[\s\S]*?>/g) ?? []) {
+      if (/stroke="currentColor"/.test(svg)) assert.match(svg, /parranda-icon/, `${name}: ${svg.slice(0, 60)}`);
+    }
+  }
+  assert.equal(tokenValue(day, "--p-ease-out"), "cubic-bezier(0.23, 1, 0.32, 1)");
+  assert.match(anywhereStyles, /--default-transition-timing-function: var\(--p-ease-out\);/);
+  assert.match(anywhereStyles, /--ease-out: var\(--p-ease-out\);/);
+  // The page fills the visible height on a phone.
+  assert.match(tokensCss, /body \{[^}]*min-height: 100dvh;/);
+});
