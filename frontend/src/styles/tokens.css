@@ -60,6 +60,11 @@
   --p-radius-tag: 7px;
   /* The weight of every hairline frame: cards, pills, segments, notices. */
   --p-line: 1.5px;
+  /* The weight of an icon's stroke, drawn the same at every icon size, so a
+     check, a chevron or a walking figure beside a bold 13–15px label reads as
+     heavy as the letters next to it. A stroke of 2 on the 24-unit grid shrank
+     to 1–1.3px at the 12–16px sizes most controls use. */
+  --p-icon-stroke: 1.75px;
   /* Live device position is distinct from route and event colours. */
   --p-color-location: 37 99 235;
   --p-color-on-location: 255 255 255;
@@ -134,6 +139,8 @@ html {
 
 body {
   min-height: 100vh;
+  /* The visible height on a phone, whether or not the browser's bars show. */
+  min-height: 100dvh;
   margin: 0;
   font-family: var(--p-font-body), "Helvetica Neue", Arial, sans-serif;
   color: rgb(var(--p-color-ink));
