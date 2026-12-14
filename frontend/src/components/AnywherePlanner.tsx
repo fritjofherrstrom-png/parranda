@@ -11,7 +11,7 @@ import type { Commitments } from "./planner/commitments";
  *   structure_only → candidate areas only, honest "not a finished route" note
  *   unavailable    → honest empty state (never a crash)
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { normalizeDayEdit, normalizePreferencePriority, PLANNER_PREFERENCE_KEYS, togglePreferenceSelection, type DayEdit } from "../../../shared/planner-intent.mjs";
 import { fetchPlannerLifecycle } from '../lib/planner-lifecycle.mjs';
 import {
@@ -90,7 +90,7 @@ import {
 } from "../lib/commitment-snapshot.mjs";
 import { anywhereDecision, type AnywhereClassification } from "../lib/anywhere-decision";
 import AppBar from "./shared/AppBar";
-import { KeepIcon, LocationIcon, MinusIcon, UndoIcon } from "./shared/icons";
+import { LocationIcon, UndoIcon } from "./shared/icons";
 import { busyButton, buttonClass, noticeCard } from "./shared/ui";
 import { useMediaQuery } from "./shared/useMediaQuery";
 import AnchorCard, { ChangePlaceLink, type AdjustRebuild } from "./planner/AnchorCard";
@@ -101,7 +101,7 @@ import DayHeader, { DayActions, dayAssemblyNotes, PickSummary } from "./planner/
 import LiveCard from "./planner/LiveCard";
 import RouteMap from "./planner/RouteMap";
 import { useFollowPosition } from "./planner/useFollowPosition";
-import DayPlaceholder, { DayMapPlaceholder } from "./planner/DayPlaceholder";
+import DayPlaceholder, { DayMapPlaceholder, MAP_PANE } from "./planner/DayPlaceholder";
 import { RingMark } from "./shared/RingMark";
 import LiveSheet from "./planner/LiveSheet";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
@@ -388,6 +388,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const takeOverFocus = useRef(false);
   const [interestChooserOpen, setInterestChooserOpen] = useState(false);
   const recomposeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Mirrors recomposeTimerRef for rendering: an adjustment is queued behind the
+  // debounce. The tapped control answers at once with it, before the compose
+  // that makes the day stale is even sent. Never feeds dayIsStale.
+  const [pendingRecompose, setPendingRecompose] = useState(false);
   const requestSequenceRef = useRef(0);
   const retryGenerationRef = useRef(0);
   const interestRetryIntentRef = useRef<number | null>(null);
@@ -606,6 +610,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (!silent && recomposeTimerRef.current) {
       clearTimeout(recomposeTimerRef.current);
       recomposeTimerRef.current = null;
+      setPendingRecompose(false);
     }
     if (!silent && pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
@@ -1305,6 +1310,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     // adjustment nor a scheduled Live composition may wake on return.
     if (recomposeTimerRef.current) clearTimeout(recomposeTimerRef.current);
     recomposeTimerRef.current = null;
+    setPendingRecompose(false);
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     pollTimerRef.current = null;
     abortLiveCompletion();
@@ -1412,6 +1418,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (recomposeTimerRef.current) {
       clearTimeout(recomposeTimerRef.current);
       recomposeTimerRef.current = null;
+      setPendingRecompose(false);
     }
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
@@ -1495,6 +1502,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (recomposeTimerRef.current) {
       clearTimeout(recomposeTimerRef.current);
       recomposeTimerRef.current = null;
+      setPendingRecompose(false);
     }
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
@@ -2080,7 +2088,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // AUTO-RECOMPOSE: adjustments never need a submit. A settled change (400 ms)
   // starts a latest-request-wins compose. Skipped before the first
   // compose and while showing a restored snapshot, so nothing fires unasked.
-  useEffect(() => {
+  // Arm the render-only queued sign before paint, with the changed selection;
+  // a passive effect lets the first native frame paint without its ring.
+  // Actual composition still runs only when the 400 ms timer settles.
+  useLayoutEffect(() => {
     // Undo put these exact inputs back together with the day that answered
     // them; composing them again is not an adjustment. Read once, whatever
     // happens next, so a stale echo can never swallow a later change.
@@ -2097,8 +2108,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (undoEcho !== null && undoEcho === adjustmentSignature(selected, dayOffset, walkKey, commitments, preferencePriority, dayEdit, intentMode)) return;
     if (navigationSuspendedRef.current || !hasAnchor || phase === "idle" || restoredAt) return;
     if (recomposeTimerRef.current) clearTimeout(recomposeTimerRef.current);
+    setPendingRecompose(true);
     recomposeTimerRef.current = setTimeout(() => {
       recomposeTimerRef.current = null;
+      // First, so the queued sign clears even when the compose exits early.
+      setPendingRecompose(false);
       // The day this adjustment replaces is the one on screen as it leaves.
       // A request still in flight has not replaced it yet, so a quick second
       // change keeps the same day to return to.
@@ -2110,9 +2124,24 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     }, 400);
     return () => {
       if (recomposeTimerRef.current) clearTimeout(recomposeTimerRef.current);
+      // A cleared timer is no longer queued: say so, or an early return in the
+      // next run (an Undo echo, a suspended navigation) would leave both the
+      // ref and the tapped control's ring claiming a compose that never comes.
+      recomposeTimerRef.current = null;
+      setPendingRecompose(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, preferencePriority, dayEdit, dayOffset, dateChoiceVersion, walkKey, commitments, intentMode]);
+  // The queued sign never outlives its timer. Declared after the debounce
+  // effect, so it runs after it in every commit: a cleanup-and-re-arm in the
+  // same commit has already set the timer again and is never mistaken for a
+  // cancelled queue; anything that cleared the timer without changing an
+  // adjustment input (invalidateCommitmentIntent) is answered here. No deps on
+  // purpose: a ref and a boolean per commit, and it can only set false, so a
+  // second pass finds nothing to do and it cannot loop.
+  useEffect(() => {
+    if (pendingRecompose && !recomposeTimerRef.current) setPendingRecompose(false);
+  });
 
   // The Live sheet behaves like a modal: focus enters it, stays inside while it
   // is open, returns to the trigger on close, and the page behind does not scroll.
@@ -2521,6 +2550,12 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setLiveQueryEvents(null);
     retryGenerationRef.current += 1;
     retryInFlightRef.current = false;
+    // The queued sign is left to the debounce effect: every adjustment that
+    // lands here also changes one of its inputs, and its cleanup and re-arm
+    // commit together. Clearing it in the click committed one "nothing
+    // queued" render that cost a quick second tap its ring (review, Nov 2026).
+    // A caller that changes no input is caught by the reconcile effect that
+    // follows the debounce effect.
     if (recomposeTimerRef.current) {
       clearTimeout(recomposeTimerRef.current);
       recomposeTimerRef.current = null;
@@ -2545,6 +2580,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (recomposeTimerRef.current) {
       clearTimeout(recomposeTimerRef.current);
       recomposeTimerRef.current = null;
+      setPendingRecompose(false);
     }
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
@@ -2915,15 +2951,18 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     ? t("Uppdatera den sparade dagen eller välj en ny startpunkt innan du ändrar stopp.", "Rebuild this saved day or choose a new starting point before editing stops.")
     : stopEditError ? t("Ändringen kunde inte bekräftas.", "The change could not be confirmed.") : "";
   const canUndoFailedEdit = Boolean(stopEditError) || interestRetryIntentRef.current === intentSequenceRef.current;
-  let stopEditFeedbackMessage = "";
+  // A stop edit is said like the other changes: a bold lead, then what moved
+  // ("Replaced: Skajs → Stadsmissionen"), one line beside the line it changed.
+  let stopEditFeedbackMessage: ReactNode = null;
   if (stopEditFeedback) {
     const { action, originalLabel, replacementLabel } = stopEditFeedback;
+    const lead = (sv: string, en: string) => <span className="font-bold text-parranda-ink">{t(sv, en)}: </span>;
     if (action === "remove") {
-      stopEditFeedbackMessage = t(`Tog bort ${originalLabel}`, `Removed ${originalLabel}`);
+      stopEditFeedbackMessage = <>{lead("Borttaget", "Removed")}{originalLabel}</>;
     } else if (replacementLabel) {
-      stopEditFeedbackMessage = t(`Bytte ut ${originalLabel} mot ${replacementLabel}`, `Replaced ${originalLabel} with ${replacementLabel}`);
+      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel} → {replacementLabel}</>;
     } else {
-      stopEditFeedbackMessage = t(`Bytte ut ${originalLabel}`, `Replaced ${originalLabel}`);
+      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel}</>;
     }
   }
   const [dayChangeLine, dayRouteChange] = useMemo(() => {
@@ -3044,7 +3083,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     relaxDayEditForAdjustment();
     setPreferencePriority([]);
   };
-  const chooseDay = (offset: 0 | 1) => {
+  // Both say whether the tap changed anything, so the panel rings only a
+  // control whose tap will be answered by a rebuild.
+  const chooseDay = (offset: 0 | 1): boolean => {
     const nextDate = freezeComposeDateIso({ dayOffset: offset });
     if (dayOffset !== offset || (navigationDateIsoRef.current && navigationDateIsoRef.current !== nextDate)) {
       navigationDateIsoRef.current = nextDate;
@@ -3053,10 +3094,12 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       setDayEdit(null);
       setDayOffset(offset);
       setDateChoiceVersion(current => current + 1);
+      return true;
     }
+    return false;
   };
-  const chooseRhythm = (key: string) => {
-    if (walkKey === key) return;
+  const chooseRhythm = (key: string): boolean => {
+    if (walkKey === key) return false;
     invalidateCommitmentIntent();
     // A rhythm change releases only the extent, keeping the old rejection in
     // its existing absolute place/date scope. Ordinary Keep choices are separate.
@@ -3070,6 +3113,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     pendingStopEditRef.current = null;
     setStopEditPending(false);
     setWalkKey(key);
+    return true;
   };
   const liveSheetEntryTime = liveSheetOpenedRef.current ? liveSheetTime
     : preferFollowingWeek ? "week"
@@ -3142,7 +3186,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       onToggleExpanded={splitLayout ? undefined : () => setMapExpanded((cur) => !cur)}
       // On a phone the map is a short overview above the facts, still until
       // expanded, so it never catches the thumb that scrolls the day.
-      heightClass={splitLayout ? "h-full" : mapExpanded ? "h-[min(70vh,36rem)]" : "h-52"}
+      heightClass={splitLayout ? "h-full" : mapExpanded ? "h-[min(70vh,36rem)]" : "h-60"}
       still={!splitLayout && !mapExpanded}
       regionLabel={splitLayout ? t("Interaktiv karta", "Interactive map") : undefined}
       positionSession={positionSession}
@@ -3161,6 +3205,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       {routeMap}
     </div>
   ) : null;
+  // Said once, quietly, under the Share it qualifies (DayActions), or in the
+  // empty day's notice, which has no actions of its own.
+  const sharingUnavailableNote = t("Exakt delning är inte tillgänglig för den här dagen. Dagen och dina andra val finns kvar.", "Exact sharing is unavailable for this day. Your day and other actions remain available.");
+  const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
   // picks and Adjust. "Today" belongs to the shown date only when it is
@@ -3237,6 +3285,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         onSetRhythm={chooseRhythm}
         onChangePlace={cancelActivePlannerForNavigation}
         rebuild={adjustRebuild}
+        pendingRecompose={pendingRecompose}
         compact={dayWithRoute}
         // Which day is said once, in the header's facts (Linje 2).
         summary={dayWithRoute && shownPickCoverage.length > 0 ? (
@@ -3248,15 +3297,109 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     </>
   ) : null;
 
+  // WHAT THE READER CHANGED, said where it happened: beside the line, between
+  // the map and the first station, as one quiet group of rows (the line runs
+  // on past them). Each row keeps its own status region; none is a card. The
+  // last change and its Undo come first, then the standing choices and the
+  // way to drop them, then what a choice could not do. With no route on
+  // screen the same rows stand in the page.
+  const receiptShown = Boolean(dayChange && (phase === "done" || (phase === "error" && canUndoFailedEdit)) &&
+    (!dayIsStale || canUndoFailedEdit) && (dayChangeLine.length > 0 || keptNames.length > 0 || stopEditFeedback || stopEditError));
+  // A live choice belongs to its occurrence's date: one held for another
+  // day is kept (Start over still drops it) but is not this day's choice.
+  const liveCommitments = Object.entries(commitments).filter(([id]) => isLiveOccurrenceId(id) &&
+    (typeof shownDate !== "string" || id.slice(5, 15) === shownDate));
+  const keptTotal = pinnedCount + liveCommitments.filter(([, entry]) => entry.kind === "pin").length;
+  const removedTotal = excludedCount + liveCommitments.filter(([, entry]) => entry.kind !== "pin").length;
+  const ledgerParts = [
+    keptTotal > 0 && t(`${keptTotal} ${keptTotal === 1 ? "behållen" : "behållna"}`, `${keptTotal} kept`),
+    removedTotal > 0 && t(`${removedTotal} ${removedTotal === 1 ? "bortvald" : "bortvalda"}`, `${removedTotal} removed`),
+  ].filter(Boolean) as string[];
+  const hasLedgerChoices = ledgerParts.length > 0 || liveChoiceCount > 0;
+  const dayNotes = (receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
+    <>
+      {receiptShown && dayChange && (
+        <div role="status" className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 break-words py-3 text-13 leading-snug text-parranda-ink-soft">
+            {stopEditError ? stopEditErrorMessage : stopEditFeedback ? stopEditFeedbackMessage : <>
+              {/* A kept stop is named first and on its own: a Keep is never
+                  read as, or hidden behind, whatever else changed. */}
+              {keptNames.length > 0 && <>
+                <span className="font-bold text-parranda-ink">{t("Behålls", "Kept")}:{" "}</span>
+                {keptNames.join(", ")}
+                {dayChangeLine.length > 0 && " · "}
+              </>}
+              {dayChangeLine.length > 0 && <>
+                <span className="font-bold text-parranda-ink">
+                  {dayChange.summary.trigger === "recheck" ? t("Letade efter fler platser", "Looked for more places") : t("Ändrat", "Changed")}:{" "}
+                </span>
+                {dayChangeLine.join(" · ")}
+              </>}
+            </>}
+          </p>
+          <button
+            type="button"
+            onClick={undoDayChange}
+            aria-label={t("Ångra ändringen", "Undo this change")}
+            className={buttonClass("quiet", "min-h-11 shrink-0 gap-1.5 px-2 text-13")}
+          >
+            <UndoIcon className="h-3.5 w-3.5" />
+            {t("Ångra", "Undo")}
+          </button>
+        </div>
+      )}
+      {stopEditError && !dayChange && <p className="py-2 text-13 leading-snug text-parranda-ink-soft" role="status">{stopEditErrorMessage}</p>}
+      {stopEditError === "live_not_preserved" && <button type="button" onClick={() => retryPlan({ sameDate: true })}
+        className={buttonClass("quiet", "-ml-2 min-h-11 self-start px-2 text-13 underline underline-offset-2")}>
+        {t("Försök planera med evenemanget igen", "Try planning with this event again")}
+      </button>}
+      {/* The standing choices, stated where they can always be seen —
+          including when dismissing left no day at all, which is exactly when
+          a way back matters most. */}
+      {hasLedgerChoices && (
+        <p className="type-data flex flex-wrap items-center gap-x-3 text-13 text-parranda-ink-meta" role="status">
+          <span>{ledgerParts.length > 0
+            ? <>{t("Dina val", "Your choices")}: {ledgerParts.join(" · ")}</>
+            : t("Live-val för andra datum", "Live choices for other dates")}</span>
+          <button
+            type="button"
+            onClick={clearCommitments}
+            aria-label={t("Börja om utan mina val", "Start over without my choices")}
+            className={buttonClass("quiet", "-ml-2 min-h-11 px-2 text-13")}
+          >
+            {t("Börja om", "Start over")}
+          </button>
+        </p>
+      )}
+      {/* A pin is a request, not a promise. When the day that came back does
+          not contain a kept place, say so plainly and name it. */}
+      {unkept.count > 0 && (
+        <div className="my-1 flex flex-col gap-2 rounded-parranda-btn bg-parranda-glow/8 px-3 py-2 text-13 leading-relaxed text-parranda-ink-soft" role="status">
+          {unkept.reasons.map((entry: { id: string; label: string; reason: string | null }) => (
+            <p key={entry.id}>{isLiveOccurrenceId(entry.id) ? t(`${entry.label || "Det valda tillfället"} kunde inte bekräftas som stopp i den här dagen. Ditt val finns kvar.`, `${entry.label || "The chosen occurrence"} could not be confirmed as a stop in this day. Your choice is retained.`) : unkeptReasonSentence(entry, t)}</p>
+          ))}
+        </div>
+      )}
+      {choicesNotCarried && (
+        <p className="py-2 text-13 leading-snug text-parranda-ink-soft" role="status">
+          {t(
+            "Dina tidigare fästa och bortvalda stopp kunde inte föras över till den här dagen.",
+            "Your previous kept and dismissed stops could not be carried over to this day.",
+          )}
+        </p>
+      )}
+    </>
+  ) : null;
+
   return (
     <div
       className={
         splitLayout
-          ? "grid w-full grid-cols-[minmax(0,34rem)_minmax(0,1fr)] items-start gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] xl:gap-x-14"
-          : "mx-auto flex w-full max-w-2xl flex-col gap-5"
+          ? "grid w-full grid-cols-[minmax(0,38rem)_minmax(0,1fr)] grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,40rem)_minmax(0,1fr)]"
+          : "mx-auto flex w-full max-w-2xl flex-col gap-6 lg:pb-16 lg:pt-3"
       }
     >
-      <div className={splitLayout ? "col-span-full" : ""}>
+      <div className={splitLayout ? "col-start-1 row-start-1 px-8 pt-3 xl:px-10" : ""}>
         <AppBar
           lang={lang}
           homeLabel={t("Parranda — till startsidan", "Parranda — home")}
@@ -3264,13 +3407,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           onNavigate={leavePlanner}
           languageHref={languageHref}
         />
-        {exactLanguageUnavailable && navigationWriteFailure === lastEntryRef.current && <p role="status" className="mt-2 text-xs leading-relaxed text-parranda-ink-muted">
+        {exactLanguageUnavailable && navigationWriteFailure === lastEntryRef.current && <p role="status" className="mt-2 text-13 leading-relaxed text-parranda-ink-meta">
           {t("Språkbyte är inte tillgängligt eftersom webbläsaren inte kunde behålla exakt den här dagen. Dagen finns kvar på skärmen.",
             "Language switching is unavailable because this browser could not keep this exact day. Your day remains on screen.")}
         </p>}
       </div>
 
-      <main className="flex min-w-0 flex-col gap-10 sm:gap-12">
+      <main className={"flex min-w-0 flex-col gap-8 sm:gap-10" + (splitLayout ? " col-start-1 row-start-2 px-8 pb-16 pt-6 xl:px-10" : "")}>
       {/* The day leads, compact: "A day in Lyon" with Change, which day and
           the picks with Adjust, on a phone the map's short overview, the
           facts — then the route's stops. While a day composes, its heading's
@@ -3294,6 +3437,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           overview={mapOverview}
           picksInControls={shownPickCoverage.length > 0}
           relativeDay={shownDay ? shownDay.activeOffset : null}
+          rhythmKey={shownPickCoverage.length > 0 ? (shownInterestInputs?.walkKey ?? walkKey) : null}
           coreCount={split.core.length}
           wovenCount={split.woven.length}
           pickCoverage={shownPickCoverage}
@@ -3313,7 +3457,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           status={
             // Where "Your day" will stand, with the drawing ring: the day
             // lands under the line the reader is already looking at.
-            <p className="flex items-start gap-2.5 text-sm text-parranda-ink-muted" aria-live="polite">
+            <p className="flex items-start gap-2 text-15 text-parranda-ink-muted" aria-live="polite">
               <RingMark className="mt-[3px] h-3.5 w-3.5" />
               <span>
                 {supplyPending && t("Letar platser och bygger din dag …", "Finding places and building your day …")}
@@ -3373,7 +3517,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
                 : conflictingPlaceLink
                 ? t("Länken har motstridiga platsankare. Välj en plats på startsidan — ingen annan plats väljs automatiskt.", "This link has conflicting place anchors. Choose a place on the home page — no other place is selected automatically.")
                 : t("Ingen sparad dag finns här. Välj en plats på startsidan.", "No saved day is available here. Choose a place on the home page.")}</p>
-              <a href={`/?lang=${lang}`} onClick={() => leavePlanner("home")} className={buttonClass("secondary", "min-h-11 px-4 text-sm")}>
+              <a href={`/?lang=${lang}`} onClick={() => leavePlanner("home")} className={buttonClass("secondary", "min-h-11 px-4 text-13")}>
                 {t("Till startsidan", "Go to home")}
               </a>
             </>
@@ -3395,7 +3539,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           <button
             type="button"
             {...busyButton(relocating, useLocationAgain)}
-            className={buttonClass("primary", "min-h-11 px-4 text-sm")}
+            className={buttonClass("primary", "min-h-11 px-4 text-13")}
           >
             <LocationIcon className="h-4 w-4" />
             {relocating ? t("Hämtar position …", "Getting location …") : t("Använd min position", "Use my location")}
@@ -3408,59 +3552,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         </div>
       )}
 
-      {choicesNotCarried && (
-        <p className={noticeCard} role="status">
-          {t(
-            "Dina tidigare fästa och bortvalda stopp kunde inte föras över till den här dagen. De används inte i den här planeringen.",
-            "Your previous kept and dismissed stops could not be carried over to this day. They are not used in this plan.",
-          )}
-        </p>
-      )}
-
-      {/* The ledger is stated where the user can always see it — including when
-          dismissing left no day at all, which is exactly when a way back
-          matters most. Hiding it behind a collapsed panel made the dismissal
-          effectively irreversible. */}
-      {(excludedCount > 0 || pinnedCount > 0 || liveChoiceCount > 0) && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-13 text-parranda-ink-muted" role="status">
-          {liveChoiceCount > 0 && <span>{t("Live-valet behålls för sitt tillfälle", "Live choice saved for its occurrence")}</span>}
-          {pinnedCount > 0 && (
-            <span className="inline-flex items-center gap-1.5">
-              <KeepIcon className="h-3.5 w-3.5 text-parranda-ember" />
-              {pinnedCount === 1
-                ? t("1 plats behålls", "1 place kept")
-                : t(`${pinnedCount} platser behålls`, `${pinnedCount} places kept`)}
-            </span>
-          )}
-          {excludedCount > 0 && (
-            <span className="inline-flex items-center gap-1.5">
-              <MinusIcon className="h-3.5 w-3.5" />
-              {excludedCount === 1
-                ? t("1 plats bortvald", "1 place dismissed")
-                : t(`${excludedCount} platser bortvalda`, `${excludedCount} places dismissed`)}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={clearCommitments}
-            className="inline-flex min-h-11 items-center font-semibold text-parranda-ink underline underline-offset-2 hover:text-parranda-clay"
-          >
-            {t("Börja om utan mina val", "Start over without my choices")}
-          </button>
-        </p>
-      )}
-
-      {/* A pin is a request, not a promise. When the day that came back does
-          not contain a kept place, say so plainly and name it — the day on
-          screen is the evidence. Silently dropping it would let the ledger
-          claim something the day does not show. */}
-      {unkept.count > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-parranda border-line border-parranda-glow/40 bg-parranda-glow/8 px-4 py-3 text-13 text-parranda-ink-soft" role="status">
-          {unkept.reasons.map((entry: { id: string; label: string; reason: string | null }) => (
-            <p key={entry.id}>{isLiveOccurrenceId(entry.id) ? t(`${entry.label || "Det valda tillfället"} kunde inte bekräftas som stopp i den här dagen. Ditt val finns kvar.`, `${entry.label || "The chosen occurrence"} could not be confirmed as a stop in this day. Your choice is retained.`) : unkeptReasonSentence(entry, t)}</p>
-          ))}
-        </div>
-      )}
+      {!dayWithRoute && dayNotes}
 
       {phase === "loading" && !staleNotice && <DayPlaceholder part="body" inlineMap={!splitLayout} />}
 
@@ -3469,7 +3561,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           <p>{navigationInterrupted
             ? t("Planeringen pausades när du lämnade sidan. Dina val finns kvar.", "Planning paused when you left. Your choices are still here.")
             : t("Parranda kunde inte bygga din dag just nu.", "Parranda couldn't build your day right now.")}</p>
-          <button type="button" onClick={() => retryPlan()} className={buttonClass("primary", "min-h-11 px-4 text-sm")}>
+          <button type="button" onClick={() => retryPlan()} className={buttonClass("primary", "min-h-11 px-4 text-13")}>
             {navigationInterrupted ? t("Fortsätt planera", "Continue planning") : t("Försök bygga dagen igen", "Try building the day again")}
           </button>
         </div>
@@ -3531,7 +3623,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
                   cancelActivePlannerForNavigation();
                 }
               }}
-              className={buttonClass("secondary", "min-h-11 px-4 text-sm")}
+              className={buttonClass("secondary", "min-h-11 px-4 text-13")}
             >
               {t("Välj en annan plats", "Choose another place")}
             </a>
@@ -3539,64 +3631,21 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         </div>
       )}
 
-      {/* WHAT THE LAST ADJUSTMENT CHANGED. An adjustment recomposes on its
-          own, so the replacement says what moved — or that nothing did — and
-          offers the day before it back. It sits beside the controls it
-          answers, and it is gone as soon as it stops being true. */}
-      {stopEditError && !dayChange && <p className={noticeCard} role="status">{stopEditErrorMessage}</p>}
-      {stopEditError === "live_not_preserved" && <button type="button" onClick={() => retryPlan({ sameDate: true })}
-        className={buttonClass("secondary", "min-h-11 px-4 text-sm")}>
-        {t("Försök planera med evenemanget igen", "Try planning with this event again")}
-      </button>}
-      {dayChange && (phase === "done" || (phase === "error" && canUndoFailedEdit)) &&
-        (!dayIsStale || canUndoFailedEdit) && (dayChangeLine.length > 0 || keptNames.length > 0 || stopEditFeedback || stopEditError) && (
-        <div
-          role="status"
-          className="flex items-center gap-x-2 rounded-parranda border-line border-parranda-line-faint bg-parranda-fill-faint py-0.5 pl-4 pr-1"
-        >
-          <p className="min-w-0 flex-1 break-words text-13 leading-snug text-parranda-ink-muted">
-            {stopEditError ? stopEditErrorMessage : stopEditFeedback ? stopEditFeedbackMessage : <>
-              {/* A kept stop is named first and on its own: a Keep is never
-                  read as, or hidden behind, whatever else changed. */}
-              {keptNames.length > 0 && <>
-                <span className="font-bold text-parranda-ink">{t("Behålls", "Kept")}:{" "}</span>
-                {keptNames.join(", ")}
-                {dayChangeLine.length > 0 && " · "}
-              </>}
-              {dayChangeLine.length > 0 && <>
-                <span className="font-bold text-parranda-ink">
-                  {dayChange.summary.trigger === "recheck" ? t("Letade efter fler platser", "Looked for more places") : t("Ändrat", "Changed")}:{" "}
-                </span>
-                {dayChangeLine.join(" · ")}
-              </>}
-            </>}
-          </p>
-          <button
-            type="button"
-            onClick={undoDayChange}
-            aria-label={t("Ångra ändringen", "Undo this change")}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-parranda-btn px-3 text-xs font-bold text-parranda-ink transition hover:bg-parranda-fill"
-          >
-            <UndoIcon className="h-3.5 w-3.5" />
-            {t("Ångra", "Undo")}
-          </button>
-        </div>
-      )}
-
       {classification?.status === "edited_empty" && phase === "done" && (
         <section className={noticeCard} role="status">
           <h2 className="font-bold text-parranda-ink">{t("Dagen är tom", "Your day is empty")}</h2>
-          <p className="mt-1 text-sm text-parranda-ink-muted">{t("Du har tagit bort alla stopp.", "You removed every stop.")}</p>
-          {restoredAt && <p className="text-xs text-parranda-ink-meta">
+          <p className="mt-1 text-15 text-parranda-ink-muted">{t("Du har tagit bort alla stopp.", "You removed every stop.")}</p>
+          {restoredAt && <p className="text-13 text-parranda-ink-meta">
             {t("Sparad dag", "Saved day")} · {navigationDay?.label}
-            {canUpdateSaved && <button type="button" onClick={() => resolveAndRun()} className={buttonClass("secondary", "min-h-11 px-3 text-sm")}>
+            {canUpdateSaved && <button type="button" onClick={() => resolveAndRun()} className={buttonClass("secondary", "min-h-11 px-3 text-13")}>
               {t("bygg om för färska events", "rebuild for fresh events")}
             </button>}
           </p>}
-          {canShare && <button type="button" onClick={shareDay} className={buttonClass("secondary", "min-h-11 px-3 text-sm")}>
+          {canShare && <button type="button" onClick={shareDay} className={buttonClass("secondary", "min-h-11 px-3 text-13")}>
             {shareCopied ? t("Kopierad", "Copied") : t("Dela dagen", "Share this day")}
           </button>}
-          <button type="button" onClick={clearCommitments} className={buttonClass("secondary", "mt-3 min-h-11 px-4 text-sm")}>
+          {!canShare && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharingUnavailableNote}</p>}
+          <button type="button" onClick={clearCommitments} className={buttonClass("secondary", "mt-3 min-h-11 px-4 text-13")}>
             {t("Börja om", "Start over")}
           </button>
         </section>
@@ -3609,10 +3658,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           next step: no second headline, no second rebuild action. */}
       {showStructure && structure && !(showDay && routeStops.length > 0) && !noDay &&
         (structure.provenance === "agnostic_anchor" || restoredAt) && (
-        <section className="rounded-parranda border-line border-parranda-glow/40 bg-parranda-glow/8 p-4">
+        <section className="rounded-parranda bg-parranda-glow/8 p-4">
           <div className="min-w-0 flex-1">
             {structure.provenance === "agnostic_anchor" && (
-              <p className="text-sm font-bold text-parranda-clay">
+              <p className="text-15 font-bold text-parranda-clay">
                 {t(
                   "Hittade platser — ingen rutt ännu",
                   "Places found — no route yet",
@@ -3620,7 +3669,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               </p>
             )}
             {restoredAt && (
-              <p className="mt-1 text-xs text-parranda-ink-meta">
+              <p className="mt-1 text-13 text-parranda-ink-meta">
                 {t("Sparad dag", "Saved day")} · {new Date(restoredAt).toLocaleDateString(lang === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", year: "numeric" })} —{" "}
                 {canUpdateSaved ? (
                   <button type="button" onClick={() => retryPlan({ sameDate: true })} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 hover:text-parranda-clay">
@@ -3690,6 +3739,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           detoursOpen={detoursOpen}
           setDetoursOpen={setDetoursOpen}
           continuesFromMap={Boolean(mapOverview)}
+          notes={dayNotes}
           detoursHost={detoursHost}
           aboutHost={aboutHost}
           actions={
@@ -3709,22 +3759,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               publishedStart={publishedStart}
               publishedEnd={publishedEnd}
               stale={staleNotice === "updating"}
+              sharingNote={canShare ? undefined : sharingUnavailableNote}
+              saveError={saveFailed ? t("Dagen kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring och försök igen.", "Couldn't save this day on this device. Free up space or allow storage, then try again.") : undefined}
             />
           }
         />
       )}
 
-      {/* Said once, quietly, after the actions it qualifies. */}
-      {(dayWithRoute || (classification?.status === "edited_empty" && phase === "done")) && !canShare && (
-        <p className="text-xs leading-relaxed text-parranda-ink-meta" role="status">
-          {t("Exakt delning är inte tillgänglig för den här dagen. Dagen och dina andra val finns kvar.", "Exact sharing is unavailable for this day. Your day and other actions remain available.")}
-        </p>
-      )}
-      {savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current && (
-        <p role="status" className="text-sm leading-relaxed text-parranda-ink-muted">
-          {t("Dagen kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring och försök igen.", "Couldn't save this day on this device. Free up space or allow storage, then try again.")}
-        </p>
-      )}
 
       {/* Without a primary route, the broader place structure remains useful —
           but it is explicitly candidates, never a second itinerary. */}
@@ -3768,68 +3809,77 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         />
       )}
 
-      {phase === "done" &&
-        ((liveEvents && ["covered", "uncovered", "unavailable"].includes(liveEvents.coverage ?? "")) ||
-          (showDay && dayflow?.weather?.headline) ||
-          aroundPlaceScopeAvailable) && (
-        <LiveCard
-          t={t}
-          lang={lang}
-          mode={mode}
-          anchorLabel={anchorLabel}
-          liveEvents={cardLiveEvents}
-          liveDayLabel={liveDayLabel}
-          showDay={showDay}
-          dayflow={dayflow}
-          clothing={clothing}
-          wovenNames={split.woven.map((s: any) => String(s?.label || s?.name || "").trim()).filter(Boolean)}
-          includedInRoute={includedInRoute}
-          pulseState={pulseState}
-          liveFailure={liveFailure}
-          liveFailureSentence={liveFailureSentence}
-          pulseBuckets={pulseBuckets}
-          showExplore={pulseBuckets.tonight.length > 0 || pulseBuckets.thisWeek.length > 0 || aroundPlaceScopeAvailable}
-          startsWithWeek={!liveSheetOpenedRef.current && liveSheetEntryTime === "week"}
-          pulseSources={pulseSources}
-          liveSheetTriggerRef={liveSheetTriggerRef}
-          openLiveSheet={openLiveSheet}
-          suggestion={liveSuggestionAvailable ? {
-            live: cardLiveEvents,
-            date: lastComposeDateIsoRef.current,
-            stops: routeStops,
-            selected: shownInterests,
-            commitments,
-            onPlan: planWithLiveOccurrence,
-          } : undefined}
-        />
+      {/* Now: what is on around the day, and a day of its own in a hurry.
+          One group, so the two read as a pair after the route. */}
+      <div className="flex flex-col gap-4 empty:hidden">
+        {phase === "done" &&
+          ((liveEvents && ["covered", "uncovered", "unavailable"].includes(liveEvents.coverage ?? "")) ||
+            (showDay && dayflow?.weather?.headline) ||
+            aroundPlaceScopeAvailable) && (
+          <LiveCard
+            t={t}
+            lang={lang}
+            mode={mode}
+            anchorLabel={anchorLabel}
+            liveEvents={cardLiveEvents}
+            liveDayLabel={liveDayLabel}
+            showDay={showDay}
+            dayflow={dayflow}
+            clothing={clothing}
+            wovenNames={split.woven.map((s: any) => String(s?.label || s?.name || "").trim()).filter(Boolean)}
+            includedInRoute={includedInRoute}
+            pulseState={pulseState}
+            liveFailure={liveFailure}
+            liveFailureSentence={liveFailureSentence}
+            pulseBuckets={pulseBuckets}
+            showExplore={pulseBuckets.tonight.length > 0 || pulseBuckets.thisWeek.length > 0 || aroundPlaceScopeAvailable}
+            startsWithWeek={!liveSheetOpenedRef.current && liveSheetEntryTime === "week"}
+            pulseSources={pulseSources}
+            liveSheetTriggerRef={liveSheetTriggerRef}
+            openLiveSheet={openLiveSheet}
+            suggestion={liveSuggestionAvailable ? {
+              live: cardLiveEvents,
+              date: lastComposeDateIsoRef.current,
+              stops: routeStops,
+              selected: shownInterests,
+              commitments,
+              onPlan: planWithLiveOccurrence,
+            } : undefined}
+          />
+        )}
+
+        {/* Blitz uses the trusted day anchor for every place. */}
+        {phase === "done" && hasAnchor && !serviceRefusal && !anchorUnresolved && (
+          <BlitzCard
+            t={t}
+            lang={lang}
+            mode={mode}
+            anchorLabel={anchorLabel}
+            dayOnScreen={dayOnScreen}
+            blitz={() => blitz()}
+            sharePositionForBlitz={sharePositionForBlitz}
+            blitzPositionFailed={blitzPositionFailed}
+            blitzPhase={blitzPhase}
+            blitzResult={blitzResult}
+            typedPlaceLabel={typedPlaceLabel}
+          />
+        )}
+      </div>
+
+      {/* Beyond the route: the optional detours, then how the day and its
+          map were made. Both are filled from StopLine through a portal. */}
+      {dayWithRoute && (
+        <div className="flex flex-col gap-4">
+          <div ref={setDetoursHost} data-route-detours="" className="empty:hidden [&>div]:mt-0" />
+          <div ref={setAboutHost} data-route-about="" className="empty:hidden" />
+        </div>
       )}
-
-      {dayWithRoute && <div ref={setDetoursHost} data-route-detours="" className="empty:hidden [&>div]:mt-0" />}
-
-      {/* Blitz uses the trusted day anchor for every place. */}
-      {phase === "done" && hasAnchor && !serviceRefusal && !anchorUnresolved && (
-        <BlitzCard
-          t={t}
-          lang={lang}
-          mode={mode}
-          anchorLabel={anchorLabel}
-          dayOnScreen={dayOnScreen}
-          blitz={() => blitz()}
-          sharePositionForBlitz={sharePositionForBlitz}
-          blitzPositionFailed={blitzPositionFailed}
-          blitzPhase={blitzPhase}
-          blitzResult={blitzResult}
-          typedPlaceLabel={typedPlaceLabel}
-        />
-      )}
-
-      {dayWithRoute && <div ref={setAboutHost} data-route-about="" className="-mt-6 empty:hidden" />}
 
       {savedDays.length > 0 && (
         <SavedDays t={t} lang={lang} savedDays={savedDays} restoreEntry={restoreEntry} removeSavedDay={removeSavedDay} />
       )}
       {savedWriteError?.action === "remove" && savedDays.some(entry => entry.id === savedWriteError.id) && (
-        <p role="status" className="text-sm leading-relaxed text-parranda-ink-muted">
+        <p role="status" className="text-13 leading-relaxed text-parranda-ink-muted">
           {t("Den sparade dagen kunde inte tas bort. Försök igen när lagring är tillgänglig.", "Couldn't remove this saved day. Try again when storage is available.")}
         </p>
       )}
@@ -3837,9 +3887,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
 
       {/* The wide-screen map column is the "Map of the day" landmark; the
           map's own canvas region inside it is named "Interactive map", so
-          the two are not one name twice. */}
+          the two are not one name twice. It is a pane, not a card: it runs
+          the window's full height from its top edge, so its controls and
+          credit are in view at once, and stays put while the day scrolls
+          beside it. Its one hairline is its left edge (`data-map-pane`
+          flattens the frame inside it, tailwind.css). */}
       {splitLayout && (dayWithRoute ? (
-        <aside aria-label={t("Karta över dagen", "Map of the day")} className="sticky top-4 h-[calc(100dvh-2rem)] min-h-[30rem]">
+        <aside aria-label={t("Karta över dagen", "Map of the day")} data-map-pane="" className={MAP_PANE}>
           {routeMap}
         </aside>
       ) : (

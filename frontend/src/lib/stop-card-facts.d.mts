@@ -10,10 +10,17 @@ export interface StopCardFactsInput {
   address?: string | null;
   place_details?: { kind?: string | null; address?: string | null } | null;
   selected_day_hours?: SelectedDayHoursFact | null;
+  arrival_hours?: { status?: string | null; opens?: string | null; basis?: string | null } | null;
+}
+
+export interface StopArrivalNote {
+  tone: "warning" | "note";
+  text: string;
 }
 
 export function stopTypeLabel(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): string;
 export function stopHoursUnknown(stop: StopCardFactsInput | null | undefined): boolean;
+export function stopArrivalNote(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): StopArrivalNote | null;
 export function stopWebsiteUrl(stop: StopCardFactsInput | null | undefined): string | null;
 
 export function stopMatchedPreferences(stop: StopCardFactsInput | null | undefined, selected: string[] | null | undefined): string[];

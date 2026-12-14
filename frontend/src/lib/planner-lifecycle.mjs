@@ -71,12 +71,21 @@ export async function fetchPlannerLifecycle(url, {
       await wait(delay, controller.signal);
       controller.signal.throwIfAborted();
       if (now() >= deadline) throw new Error('supply_wait_expired');
-      response = await fetcher('/api/planner-status', {
+      polls++;
+      const nextResponse = await fetcher('/api/planner-status', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }), signal: controller.signal,
       });
+      // A gateway's HTML/text 502 is not a terminal answer from the job.
+      // Keep its last valid pending frame and the SAME deadline/token/caps;
+      // never replay the plan or hide an authoritative JSON failure.
+      if (nextResponse.status === 502 &&
+          /^text\/(?:html|plain)(?:\s*;|$)/i.test(nextResponse.headers?.get?.('content-type')?.trim() || '')) {
+        try { Promise.resolve(nextResponse.body?.cancel?.()).catch(() => {}); } catch {}
+        continue;
+      }
+      response = nextResponse;
       body = await response.json();
-      polls++;
     }
     controller.signal.throwIfAborted();
     complete = true;
