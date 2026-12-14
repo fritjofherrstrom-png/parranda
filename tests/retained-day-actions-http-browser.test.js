@@ -71,5 +71,18 @@ test('built HTTP catalog day supports Remove/Replace/Undo, exact reload and expl
   for(const key of ['live_completion','live_route_upgrade','planner_lifecycle'])delete expected[key];
   assert.deepEqual(restored.safeResponse,expected);
   assert.deepEqual(restored.inputs.dayEdit,removed.inputs.dayEdit);assert.equal(requests.length,before,'explicit restore must not compose');
+  // "Saved day · … — rebuild" is one line of meta. Its action keeps a 44px
+  // target through an invisible ::before, so the line is its text's height
+  // and not a 44px box with blank above and below it.
+  const savedLine=await page.evaluate(()=>{
+    scrollTo(0,0);
+    const line=[...document.querySelectorAll('header p')].find(p=>/^Saved day ·/.test(p.textContent.trim()));
+    if(!line)return null;
+    const action=line.querySelector('button,a'),box=action.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
+    return{lineHeight:line.getBoundingClientRect().height,reaches:[y-20,y+20].every(py=>action.contains(document.elementFromPoint(x,py)))};
+  });
+  assert.ok(savedLine,'the restored day says it is a saved day');
+  assert.ok(savedLine.lineHeight<24,`the saved-day line is one text line high (${JSON.stringify(savedLine)})`);
+  assert.ok(savedLine.reaches,`its action is still a 44px target (${JSON.stringify(savedLine)})`);
   assert.deepEqual(errors,[]);
 });

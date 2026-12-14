@@ -149,6 +149,25 @@ test('built free-text day publishes a compact Relaxed route, useful source facts
   }));
   assert.ok(observations.mobile.documentWidth <= 391, 'the compact card does not introduce horizontal page overflow');
   assert.ok(observations.mobile.controls.every(control => control.height >= 44 && control.width >= 44), 'compact controls retain real touch targets');
+  // The edit words and the source summary are both 44px targets with their
+  // text centred. They meet edge to edge (no dead band, no overlap), so the
+  // words sit ~30px apart instead of the ~46px a full gap-4 left between them.
+  const actionsToAbout = await panel.evaluate(element => {
+    const textBox = node => {
+      const range = document.createRange();
+      range.selectNodeContents([...node.childNodes].find(child => child.nodeType === 3 && child.textContent.trim()));
+      return range.getBoundingClientRect();
+    };
+    // The edit row may wrap (narrower fonts keep it on one line): the
+    // summary follows its last line, so measure from the lowest edit word.
+    const action = [...element.querySelectorAll('[role="group"][aria-label="Edit stop"] button')]
+      .reduce((low, button) => (button.getBoundingClientRect().bottom > low.getBoundingClientRect().bottom ? button : low));
+    const summary = element.querySelector('details > summary');
+    return { targetGap: summary.getBoundingClientRect().top - action.getBoundingClientRect().bottom,
+      textGap: textBox(summary).top - textBox(action).bottom };
+  });
+  assert.ok(Math.abs(actionsToAbout.targetGap) <= 1, `the edit row and the source summary meet edge to edge (${JSON.stringify(actionsToAbout)})`);
+  assert.ok(actionsToAbout.textGap <= 34, `the source summary follows the edit words at the panel's rhythm (${JSON.stringify(actionsToAbout)})`);
   if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, 'mobile-expanded-card.png') });
   const keptId = calm.main_stops[0].id;
   // Keep pins the stop on the day on screen, which already contains it: it
