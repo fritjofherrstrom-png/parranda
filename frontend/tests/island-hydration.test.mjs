@@ -219,6 +219,19 @@ test("the planner hydrates cleanly on a shared link", async (t) => {
   assert.deepEqual(hydrationComplaints(h), [], "share parameters are adopted after hydration, not during it");
 });
 
+test("the owner's desk hydrates cleanly in Swedish", async (t) => {
+  // The language is adopted from ?lang after hydration, as the landing's is;
+  // the session and both lists arrive later still, from the server.
+  const h = await renderAndHydrate({
+    entry: "components/OwnerDesk.tsx",
+    props: {},
+    url: "http://localhost/owner?lang=sv",
+  });
+  t.after(() => h.cleanup());
+
+  assert.deepEqual(hydrationComplaints(h), [], "the desk's first client render must match the tree the build shipped");
+});
+
 // --------------------------------------------------------------------------
 // The rule itself, so a future island cannot reintroduce this quietly.
 // --------------------------------------------------------------------------
@@ -243,7 +256,7 @@ test("every island a page hydrates matches the tree the build shipped", async ()
 
   assert.deepEqual(
     islands.map((island) => island.entry).sort(),
-    ["components/AnywherePlanner.tsx", "components/LandingHero.tsx"],
+    ["components/AnywherePlanner.tsx", "components/LandingHero.tsx", "components/OwnerDesk.tsx"],
     "discovery drifted from the pages — a new island is uncovered, or a known one was renamed",
   );
 

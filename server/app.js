@@ -1586,7 +1586,8 @@ function buildApp({
   // from the open data the whole app depends on. On by default, generous
   // enough that a person planning days never notices it.
   app.use(createPublicAccessGuard({ env: process.env }));
-  app.use(createOwnerRoutes({ auth: ownerAuth, corrections: ownerCorrections, reports: placeReports, env: process.env }));
+  app.use(createOwnerRoutes({ auth: ownerAuth, corrections: ownerCorrections, reports: placeReports,
+    pageFile: path.join(anywhereV2Dir, "owner", "index.html"), env: process.env }));
   app.use('/api/shared-days', createPublishedDayReadHandler(publishedDayStore));
   app.post('/api/place-suggestions', async (request, response) => {
     const query = typeof request.body?.query === 'string' ? request.body.query.trim().replace(/\s+/g, ' ') : '';

@@ -32,7 +32,7 @@ test("the target is the place's id, name, source family and position, nothing mo
 test("hiding sends the action, the place and the reason, and reads the correction's id", async () => {
   const { fetcher, calls } = fakeFetch(201, { correction: { id: "c_abc123" } });
   const result = await saveOwnerCorrection({ action: "hide", target: ownerCorrectionTarget(stop), reason: "  Inte ett   ställe  " }, fetcher);
-  assert.deepEqual(result, { status: "saved", id: "c_abc123" });
+  assert.deepEqual(result, { status: "saved", id: "c_abc123", resolvedReports: 0 });
   assert.equal(calls[0].url, "/api/owner/corrections");
   assert.equal(calls[0].init.method, "POST");
   assert.equal(calls[0].init.credentials, "same-origin");
@@ -43,7 +43,7 @@ test("a type correction sends only an offered kind's tag", async () => {
   const bar = OWNER_TYPE_CHOICES.find((choice) => choice.type === "bar");
   const { fetcher, calls } = fakeFetch(201, { correction: { id: "c_def456" } });
   const result = await saveOwnerCorrection({ action: "set_type", target: { id: "osm-node-1" }, value: { osm: bar.osm }, reason: "Rätt typ: Bar" }, fetcher);
-  assert.deepEqual(result, { status: "saved", id: "c_def456" });
+  assert.deepEqual(result, { status: "saved", id: "c_def456", resolvedReports: 0 });
   assert.deepEqual(calls[0].body.value, { osm: "amenity=bar" });
 
   const refused = fakeFetch(201, { correction: { id: "c_x" } });
@@ -76,4 +76,14 @@ test("each answer is read for what it means", async () => {
   await revokeOwnerCorrection("c_abc123", fetcher);
   assert.equal(calls[0].url, "/api/owner/corrections/c_abc123/revoke");
   assert.equal(calls[0].init.method, "POST");
+});
+
+test("a correction made from a report names the report's kind and reads how many reports it closed", async () => {
+  const { fetcher, calls } = fakeFetch(201, { correction: { id: "c_rep123" }, resolved_reports: 3 });
+  const result = await saveOwnerCorrection({ action: "hide", target: { id: "osm-node-7", label: "X" }, reason: "Har stängt", fromReport: "closed" }, fetcher);
+  assert.deepEqual(result, { status: "saved", id: "c_rep123", resolvedReports: 3 });
+  assert.deepEqual(calls[0].body.from_report, { kind: "closed" });
+  const plain = fakeFetch(201, { correction: { id: "c_plain1" } });
+  await saveOwnerCorrection({ action: "hide", target: { id: "osm-node-7" }, reason: "x" }, plain.fetcher);
+  assert.equal("from_report" in plain.calls[0].body, false, "a correction from the day view closes no reports");
 });

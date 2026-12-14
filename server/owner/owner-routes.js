@@ -3,7 +3,7 @@
 /**
  * HTTP surface for the owner's corrections and the public "report a problem".
  *
- *   GET  /owner                               sign-in page
+ *   GET  /owner                               the owner's desk (frontend/dist/owner)
  *   GET  /api/owner/session                   { owner, reports } (both booleans)
  *   POST /api/owner/session                   { key } → session cookie
  *   POST /api/owner/session/end               sign out
@@ -20,6 +20,8 @@
  * secret's defence, not a politeness budget.
  */
 
+const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 const express = require("express");
 const { createFixedWindowLimiter, clientKey, guardSettings } = require("../lib/public-access-guard");
 const { isSameOrigin } = require("./owner-auth");
@@ -33,70 +35,44 @@ const REPORT_MAX = 10;
 // a full day: a spammer learns nothing from it.
 const RECEIVED = Object.freeze({ status: "received" });
 
-const OWNER_PAGE = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>Parranda · owner</title>
-<style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 28rem; margin: 4rem auto; padding: 0 1.25rem; color: #1d1b18; background: #faf8f4; }
-  h1 { font-size: 1.25rem; margin: 0 0 1rem; }
-  label { display: block; font-weight: 600; margin-bottom: .25rem; }
-  input { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem .7rem; border: 1px solid #c9c3b8; border-radius: .5rem; }
-  button { margin-top: .75rem; font: inherit; padding: .55rem 1rem; border: 0; border-radius: .5rem; background: #1d1b18; color: #faf8f4; cursor: pointer; }
-  p { margin: .5rem 0; } .muted { color: #6b645a; } [hidden] { display: none; }
-</style>
-</head>
-<body>
-<h1>Parranda · owner</h1>
-<form id="sign-in" hidden>
-  <label for="key">Owner key</label>
-  <input id="key" name="key" type="password" autocomplete="current-password" required>
-  <button type="submit">Sign in</button>
-  <p id="sign-in-error" class="muted" role="alert"></p>
-</form>
-<section id="signed-in" hidden>
-  <p>Signed in as the owner on this device for 30 days.</p>
-  <p class="muted" id="counts"></p>
-  <p><a href="/anywhere">Open Parranda</a></p>
-  <button id="sign-out" type="button">Sign out</button>
-</section>
-<script src="/owner/owner.js"></script>
-</body>
-</html>
-`;
+// The owner's desk is the frontend's /owner page (frontend/src/pages/owner.astro),
+// built into frontend/dist. Its few inline scripts (the theme before first
+// paint, Astro's island loader) are allowed by their hashes, read from the
+// built file itself, so the policy needs no 'unsafe-inline' for scripts and a
+// rebuild never needs this file to change.
+const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
 
-const OWNER_SCRIPT = `"use strict";
-const $ = id => document.getElementById(id);
-const post = (path, body) => fetch(path, { method: "POST", credentials: "same-origin",
-  headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-async function show() {
-  const session = await fetch("/api/owner/session", { credentials: "same-origin" }).then(r => r.json());
-  $("sign-in").hidden = session.owner;
-  $("signed-in").hidden = !session.owner;
-  if (!session.owner) { $("key").focus(); return; }
-  const [corrections, reports] = await Promise.all([
-    fetch("/api/owner/corrections", { credentials: "same-origin" }).then(r => r.json()),
-    fetch("/api/owner/reports", { credentials: "same-origin" }).then(r => r.json()),
-  ]);
-  const open = (reports.queue || []).reduce((sum, group) => sum + group.count, 0);
-  $("counts").textContent = (corrections.corrections || []).length + " active correction(s) · " + open + " open report(s)";
+function inlineScriptHashes(html) {
+  const hashes = new Set();
+  for (const match of html.matchAll(INLINE_SCRIPT)) {
+    hashes.add(`'sha256-${createHash("sha256").update(match[1], "utf8").digest("base64")}'`);
+  }
+  return [...hashes];
 }
-$("sign-in").addEventListener("submit", async event => {
-  event.preventDefault();
-  $("sign-in-error").textContent = "";
-  const reply = await post("/api/owner/session", { key: $("key").value });
-  $("key").value = "";
-  if (reply.ok) return show();
-  $("sign-in-error").textContent = reply.status === 429 ? "Too many tries. Wait a while and try again." : "That key is not right.";
-});
-$("sign-out").addEventListener("click", async () => { await post("/api/owner/session/end"); show(); });
-show();
-`;
 
-function createOwnerRoutes({ auth, corrections, reports, env = process.env, now = () => Date.now(), logger = console } = {}) {
+function ownerPagePolicy(html) {
+  return [
+    "default-src 'none'",
+    ["script-src 'self'", ...inlineScriptHashes(html)].join(" "),
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+}
+
+// The request's language on <html lang>, as the other pages get it.
+function withLanguage(html, lang) {
+  const value = lang === "sv" ? "sv" : "en";
+  return html.replace(/<html\b([^>]*)>/i, (_match, attrs = "") => (/\blang\s*=/.test(attrs)
+    ? `<html${attrs.replace(/\blang\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/i, `lang="${value}"`)}>`
+    : `<html${attrs} lang="${value}">`));
+}
+
+function createOwnerRoutes({ auth, corrections, reports, pageFile = null, env = process.env, now = () => Date.now(), logger = console } = {}) {
   const router = express.Router();
   if (!auth || !corrections) return router; // no owner: every path falls through to 404
 
@@ -123,18 +99,20 @@ function createOwnerRoutes({ auth, corrections, reports, env = process.env, now 
     return response.status(500).json({ error: "write_failed" });
   };
 
-  router.get("/owner", noStore, (_request, response) => {
+  // A missing build fails loudly, as / and /anywhere do: never a wrong page.
+  router.get("/owner", noStore, (request, response) => {
+    let html = null;
+    try { html = pageFile ? fs.readFileSync(pageFile, "utf8") : null; } catch (_) { html = null; }
+    if (!html) {
+      return response.status(503).type("text/plain")
+        .send("Frontend build missing (frontend/dist). Run: npm --prefix frontend run build");
+    }
     response
-      .set("Content-Security-Policy",
-        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; " +
-        "form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+      .set("Content-Security-Policy", ownerPagePolicy(html))
       .set("X-Frame-Options", "DENY")
       .set("Referrer-Policy", "no-referrer")
       .type("html")
-      .send(OWNER_PAGE);
-  });
-  router.get("/owner/owner.js", noStore, (_request, response) => {
-    response.type("application/javascript").send(OWNER_SCRIPT);
+      .send(withLanguage(html, request.query?.lang));
   });
 
   // Also tells the day view whether "Something wrong with this place?" can
@@ -234,4 +212,4 @@ function createOwnerRoutes({ auth, corrections, reports, env = process.env, now 
   return router;
 }
 
-module.exports = { createOwnerRoutes, SIGN_IN_MAX, REPORT_MAX };
+module.exports = { createOwnerRoutes, ownerPagePolicy, SIGN_IN_MAX, REPORT_MAX };

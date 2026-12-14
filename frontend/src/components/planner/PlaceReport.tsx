@@ -12,7 +12,8 @@ import { CheckIcon } from "../shared/icons";
 import { ExternalLinkText, busyButton, buttonClass, inlineLinkTarget, pillClass } from "../shared/ui";
 import type { Translate } from "./copy";
 
-const KIND_LABELS: Record<PlaceReportKind, [string, string]> = {
+// Also the owner's queue's words for what a report says (OwnerDesk).
+export const KIND_LABELS: Record<PlaceReportKind, [string, string]> = {
   closed: ["Har stängt för gott", "Closed for good"],
   wrong_type: ["Fel sorts ställe", "Wrong kind of place"],
   wrong_hours: ["Fel öppettider", "Wrong opening hours"],

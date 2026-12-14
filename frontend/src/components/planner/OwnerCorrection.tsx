@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   OWNER_HIDE_REASONS,
   OWNER_REASON_MAX,
@@ -7,6 +7,7 @@ import {
   type OwnerCorrectionResult,
   type OwnerHideReason,
 } from "../../lib/owner-corrections.mjs";
+import type { SuggestedCorrection } from "../../lib/owner-desk.mjs";
 import { CheckIcon, HideIcon, TagIcon } from "../shared/icons";
 import { busyButton, buttonClass, pillClass } from "../shared/ui";
 import { typeLabel, type Lang, type Translate } from "./copy";
@@ -33,8 +34,12 @@ type Problem = "reason" | "other_text" | "type" | Exclude<OwnerCorrectionResult,
  * correctStop), and the receipt above the stops can take it back. Shown only
  * to the signed-in owner (useOwnerSession), who sees this instead of the
  * public "Something wrong with this place?".
+ *
+ * The owner's desk (/owner) uses the same forms for a reported place: there
+ * `note` says what saving does instead, `suggest` starts the form the report
+ * points at, and `children` (Dismiss) joins the row of actions.
  */
-export default function OwnerCorrection({ name, currentType, busy, actionClass, t, lang, onCorrect }: {
+export default function OwnerCorrection({ name, currentType, busy, actionClass, t, lang, onCorrect, note: saveNote, suggest, children }: {
   name: string;
   currentType: string | null;
   /** Another change of the day is under way: the forms wait for it. */
@@ -44,6 +49,12 @@ export default function OwnerCorrection({ name, currentType, busy, actionClass, 
   t: Translate;
   lang: Lang;
   onCorrect: (request: OwnerCorrectionRequest) => Promise<OwnerCorrectionResult>;
+  /** What saving does, where that is not the day view's rebuild. */
+  note?: string;
+  /** The reason a report points at, chosen when its form opens. */
+  suggest?: SuggestedCorrection | null;
+  /** More actions at the end of the row. */
+  children?: ReactNode;
 }) {
   const [open, setOpen] = useState<Form | null>(null);
   const [reason, setReason] = useState<OwnerHideReason | null>(null);
@@ -78,6 +89,7 @@ export default function OwnerCorrection({ name, currentType, busy, actionClass, 
   const toggle = (form: Form) => {
     if (saving) return;
     reset();
+    if (open !== form && form === "hide" && suggest?.form === "hide" && suggest.reason) setReason(suggest.reason);
     setOpen(open === form ? null : form);
   };
   const close = () => {
@@ -165,6 +177,7 @@ export default function OwnerCorrection({ name, currentType, busy, actionClass, 
           <TagIcon className="h-4 w-4" />
           {t("Rätta typen", "Fix the type")}
         </button>
+        {children}
       </div>
       {open && (
         <form
@@ -234,11 +247,11 @@ export default function OwnerCorrection({ name, currentType, busy, actionClass, 
             </label>
           )}
           <p className="text-13 leading-relaxed text-parranda-ink-meta">
-            {open === "hide"
+            {saveNote ?? (open === "hide"
               ? t("Gäller alla dagar, för alla. Den här dagen byggs om utan stället, och du kan ångra.",
                 "Applies to every day, for everyone. This day is rebuilt without the place, and you can undo.")
               : t("Gäller alla dagar, för alla. Här byts stoppet mot ett annat, och du kan ångra.",
-                "Applies to every day, for everyone. This stop is replaced by another, and you can undo.")}
+                "Applies to every day, for everyone. This stop is replaced by another, and you can undo."))}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="submit" {...busyButton(saving || busy, () => {})} className={buttonClass("primary", "min-h-11 px-4 text-13")}>

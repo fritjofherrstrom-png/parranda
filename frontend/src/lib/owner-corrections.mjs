@@ -48,11 +48,13 @@ export function ownerCorrectionTarget(stop) {
 }
 
 /**
- * Save one correction. Answers { status: "saved", id } when the server wrote
- * it, { status: "signed_out" } when it no longer takes this browser as the
- * owner, and { status: "failed" } for anything else (refused, unreachable).
+ * Save one correction. Answers { status: "saved", id, resolvedReports } when
+ * the server wrote it, { status: "signed_out" } when it no longer takes this
+ * browser as the owner, and { status: "failed" } for anything else (refused,
+ * unreachable). `fromReport` (a report kind) also closes the open reports of
+ * that kind about the place, as "corrected".
  */
-export async function saveOwnerCorrection({ action, target, value = null, reason }, fetcher = globalThis.fetch) {
+export async function saveOwnerCorrection({ action, target, value = null, reason, fromReport = null }, fetcher = globalThis.fetch) {
   const text = String(reason ?? "").replace(/\s+/g, " ").trim().slice(0, OWNER_REASON_MAX);
   if ((action !== "hide" && action !== "set_type") || !target?.id || !text ||
       (action === "set_type" && !OWNER_TYPE_CHOICES.some((choice) => choice.osm === value?.osm))) {
@@ -63,12 +65,14 @@ export async function saveOwnerCorrection({ action, target, value = null, reason
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ action, target, ...(action === "set_type" ? { value: { osm: value.osm } } : {}), reason: text }),
+      body: JSON.stringify({ action, target, ...(action === "set_type" ? { value: { osm: value.osm } } : {}), reason: text,
+        ...(typeof fromReport === "string" && fromReport ? { from_report: { kind: fromReport } } : {}) }),
     });
     if (reply.status === 401) return { status: "signed_out" };
     const body = reply.status === 201 ? await reply.json().catch(() => null) : null;
     const id = body?.correction?.id;
-    return typeof id === "string" && id ? { status: "saved", id } : { status: "failed" };
+    const resolvedReports = Number.isInteger(body?.resolved_reports) && body.resolved_reports > 0 ? body.resolved_reports : 0;
+    return typeof id === "string" && id ? { status: "saved", id, resolvedReports } : { status: "failed" };
   } catch {
     return { status: "failed" };
   }

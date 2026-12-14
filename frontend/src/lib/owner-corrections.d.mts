@@ -11,7 +11,7 @@ export interface OwnerCorrectionTarget extends PlaceReportTarget {
   lng?: number;
 }
 export type OwnerCorrectionSave =
-  | { status: "saved"; id: string }
+  | { status: "saved"; id: string; resolvedReports: number }
   | { status: "signed_out" }
   | { status: "failed" };
 
@@ -20,7 +20,14 @@ export const OWNER_HIDE_REASONS: readonly OwnerHideReason[];
 export const OWNER_REASON_MAX: number;
 export function ownerCorrectionTarget(stop: unknown): OwnerCorrectionTarget | null;
 export function saveOwnerCorrection(
-  correction: { action: OwnerCorrectionAction; target: OwnerCorrectionTarget; value?: { osm: string } | null; reason: string },
+  correction: {
+    action: OwnerCorrectionAction;
+    target: OwnerCorrectionTarget;
+    value?: { osm: string } | null;
+    reason: string;
+    /** A report kind: the open reports of that kind about the place close as "corrected". */
+    fromReport?: string | null;
+  },
   fetcher?: typeof fetch,
 ): Promise<OwnerCorrectionSave>;
 export function revokeOwnerCorrection(id: string, fetcher?: typeof fetch): Promise<"revoked" | "signed_out" | "failed">;

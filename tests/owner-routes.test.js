@@ -236,14 +236,39 @@ test('the report store stops at the daily total and starts again the next day', 
   assert.equal(store.submit({ target: { id: 'osm-node-x' }, kind: 'other' }).stored, true);
 });
 
-test('the owner page is served with a strict policy and no cache', async t => {
+test('the owner page is the built desk, served with a strict policy that names its inline scripts, and no cache', async t => {
   const { call } = await startApp(t);
-  const page = await call('/owner');
+  const page = await call('/owner?lang=sv');
   assert.equal(page.status, 200);
-  assert.match(page.headers.get('content-security-policy'), /default-src 'none'; script-src 'self'/);
+  const policy = page.headers.get('content-security-policy');
+  assert.match(policy, /^default-src 'none'; script-src 'self' 'sha256-/);
+  const scriptSrc = policy.split('; ').find(part => part.startsWith('script-src'));
+  assert.doesNotMatch(scriptSrc, /unsafe-inline|unsafe-eval/);
+  const inline = [...page.text.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
+  assert.ok(inline.length > 0, 'the built page has inline scripts to allow');
+  for (const script of inline) {
+    const hash = require('node:crypto').createHash('sha256').update(script, 'utf8').digest('base64');
+    assert.ok(scriptSrc.includes(`'sha256-${hash}'`), 'each inline script is allowed by its hash');
+  }
+  assert.match(policy, /frame-ancestors 'none'/);
   assert.equal(page.headers.get('cache-control'), 'no-store');
-  assert.match(page.text, /type="password"/);
-  assert.equal((await call('/owner/owner.js')).status, 200);
+  assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  assert.match(page.text, /<html[^>]*lang="sv"/);
+  assert.match(page.text, /<meta name="robots" content="noindex, nofollow">/);
+  assert.match(page.text, /<astro-island[^>]*OwnerDesk/);
+});
+
+test('without the built page /owner says so, never a wrong page', async t => {
+  const express = require('express');
+  const { createOwnerRoutes } = require('../server/owner/owner-routes');
+  const app = express();
+  app.use(createOwnerRoutes({ auth: { isOwner: () => false }, corrections: {}, pageFile: path.join(tempDir(), 'missing.html') }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const reply = await fetch(`http://127.0.0.1:${server.address().port}/owner`);
+  assert.equal(reply.status, 503);
+  assert.match(await reply.text(), /Frontend build missing/);
 });
 
 test('scripts/owner-key.js makes a key and a hash that sign in', () => {

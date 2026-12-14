@@ -1,0 +1,15 @@
+---
+// The owner's desk: sign in, then the visitors' reports and the owner's
+// corrections (components/OwnerDesk.tsx). Served by server/owner/owner-routes.js
+// only when the owner is set up on this server, with a strict policy and no
+// cache; everywhere else /owner is the app's 404. Never indexed.
+import Shell from "../layouts/Shell.astro";
+import OwnerDesk from "../components/OwnerDesk";
+---
+
+<Shell title="Parranda — owner" description="The owner's reports and corrections.">
+  <meta slot="head" name="robots" content="noindex, nofollow" />
+  <div class="mx-auto flex w-full max-w-2xl flex-col px-4 pb-16 pt-3 sm:px-6">
+    <OwnerDesk client:load />
+  </div>
+</Shell>
