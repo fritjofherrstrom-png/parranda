@@ -80,6 +80,8 @@ test("only pins new to the map land, and they land in the route's order", () => 
   assert.deepEqual(beats.slice(0, 4), [0, 43, 79, 108]);
   for (let i = 2; i < 6; i += 1) assert.ok(beats[i] - beats[i - 1] < beats[i - 1] - beats[i - 2] + 1, "each beat is no longer than the one before");
   assert.ok(beats.every((value) => value < 240));
-  // The class leaves once the pin has landed.
+  // The class leaves once the pin has landed, or once its landing is cut short.
   assert.match(routeMap, /disc\.classList\.remove\("route-map-pin-land"\);/);
+  assert.match(routeMap, /disc\.addEventListener\("animationend", done\);/);
+  assert.match(routeMap, /disc\.addEventListener\("animationcancel", done\);/);
 });

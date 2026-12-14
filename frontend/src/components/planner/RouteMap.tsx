@@ -87,12 +87,16 @@ function land(disc: Element | null | undefined, delay: number): void {
   disc.style.setProperty("--p-pin-delay", `${delay}ms`);
   disc.classList.add("route-map-pin-land");
   // Once landed the class goes, so a map shown again (display: none and
-  // back) does not drop its pins a second time.
-  disc.addEventListener("animationend", function done() {
-    if (disc.getAnimations().some((animation) => animation.playState !== "finished")) return;
+  // back) does not drop its pins a second time. A landing cut short (the map
+  // hidden mid-drop) ends it too, or the pins would drop when shown again.
+  const done = (event: Event) => {
+    if (event.type === "animationend" && disc.getAnimations().some((animation) => animation.playState !== "finished")) return;
     disc.classList.remove("route-map-pin-land");
     disc.removeEventListener("animationend", done);
-  });
+    disc.removeEventListener("animationcancel", done);
+  };
+  disc.addEventListener("animationend", done);
+  disc.addEventListener("animationcancel", done);
 }
 
 function loadMapLibre(): Promise<MapLibre> {

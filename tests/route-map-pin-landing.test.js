@@ -218,6 +218,40 @@ test("a new day's pins land in order; the same day redrawn holds still; a replac
   }
 });
 
+test("a landing cut short by a hidden map does not replay when the map is shown again", { timeout: 120_000 }, async (t) => {
+  const current = await openRuntime(t);
+  if (!current) return;
+  const { context, page, map, pageErrors, composes } = await openDay(current, [composedDay(STOPS, true), composedDay(REPLACED, true)]);
+  try {
+    // Hide the map while the replaced stop is mid-drop (its animation running).
+    await map.evaluate((frame) => {
+      new MutationObserver((mutations, observer) => {
+        if (!frame.querySelector(".route-map-pin-land")) return;
+        observer.disconnect();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.__runningWhenHidden = frame.getAnimations({ subtree: true })
+            .some((animation) => /parranda-pin/.test(animation.animationName || "") && animation.playState === "running");
+          frame.style.display = "none";
+          window.__hiddenMidLanding = true;
+        }));
+      }).observe(frame, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    });
+    await rebuild(page, map, "Fylld", composes, 1);
+    await page.waitForFunction(() => window.__hiddenMidLanding === true);
+    assert.equal(await page.evaluate(() => window.__runningWhenHidden), true, "the map was hidden mid-drop");
+    await page.waitForTimeout(50);
+    assert.equal(await map.locator(".route-map-pin-land").count(), 0, "the cut-short landing ends with the hidden map");
+    await map.evaluate((frame) => { frame.style.display = ""; });
+    await page.waitForTimeout(100);
+    const replaying = await map.evaluate((frame) => frame.getAnimations({ subtree: true })
+      .filter((animation) => /parranda-pin/.test(animation.animationName || "")).length);
+    assert.equal(replaying, 0, "shown again, its pins stand still");
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("with reduced motion the pins only fade in", { timeout: 120_000 }, async (t) => {
   const current = await openRuntime(t);
   if (!current) return;
