@@ -92,12 +92,12 @@ const editRemove = `${editAction} text-parranda-ink-muted hover:text-parranda-in
 /**
  * Where an open stop's backdrop starts in its list item: below the walk into
  * it and its daypart heading, so the tint begins at the stop's own row. Both
- * have fixed heights (the walk `h-8`; the heading `mt-6 h-6 mb-2`).
+ * have fixed heights (the walk `h-11`; the heading `mt-6 h-6 mb-2`).
  */
 function backdropTop(hasLeg: boolean, hasHeading: boolean): string {
-  if (hasLeg && hasHeading) return "before:top-22";
+  if (hasLeg && hasHeading) return "before:top-25";
   if (hasHeading) return "before:top-14";
-  if (hasLeg) return "before:top-8";
+  if (hasLeg) return "before:top-11";
   return "before:top-0";
 }
 
@@ -716,8 +716,11 @@ export default function StopLine({
                 // "9 min · 700 m". Under a kilometre in metres, to the nearest
                 // hundred the estimate already has. The sign is hidden from
                 // screen readers, so they hear what the numbers are: a walk,
-                // and where it starts.
-                <span className={`${dataLine} flex h-8 items-center gap-1.5 pl-14 transition-opacity${stale ? " opacity-45" : ""}`}>
+                // and where it starts. It is the interval between two stops:
+                // more room than the lines inside a stop, and a hairline from
+                // the walk to the edge, so each stop reads as one unit and
+                // the rule that parts them is the walk itself.
+                <span className={`${dataLine} flex h-11 items-center gap-1.5 pl-14 pr-1 transition-opacity${stale ? " opacity-45" : ""}`}>
                   <WalkIcon className="h-3.5 w-3.5" />
                   <span className="sr-only">
                     {prevName ? t(`Promenad från ${prevName}: `, `Walk from ${prevName}: `) : t("Till fots: ", "On foot: ")}
@@ -725,6 +728,7 @@ export default function StopLine({
                   {leg.minutes != null && <span>{leg.minutes} min</span>}
                   {leg.minutes != null && leg.km != null ? <><span className="sr-only"> · </span><span aria-hidden="true">·</span></> : null}
                   {leg.km != null ? <span>{leg.km < 1 && leg.km > 0 ? `${Math.max(100, Math.round(leg.km * 10) * 100)} m` : walkingDistanceLabel(leg.km, lang)}</span> : null}
+                  <span aria-hidden="true" data-walk-rule="" className="ml-1 h-px min-w-6 flex-1 bg-parranda-line-faint" />
                 </span>
               )}
               {/* A later daypart crosses the line with room above it; the
@@ -753,10 +757,16 @@ export default function StopLine({
                   rowAnchor.current = { key: stopKey, top: event.currentTarget.getBoundingClientRect().top, opening: !expanded, items: lineItemTops(event.currentTarget) };
                   setExpandedStopKey(expanded ? null : stopKey);
                 }}
-                className={"group relative flex min-h-16 w-full items-center gap-3 py-2 pr-1 text-left before:pointer-events-none before:absolute before:inset-y-0 before:-right-2 before:left-12 before:rounded-parranda-btn before:transition-[background-color] before:duration-150 before:ease-out before:content-['']" +
+                className={"group relative flex min-h-16 w-full items-start gap-3 py-2 pr-1 text-left before:pointer-events-none before:absolute before:inset-y-0 before:-right-2 before:left-12 before:rounded-parranda-btn before:transition-[background-color] before:duration-150 before:ease-out before:content-['']" +
                   (expanded ? "" : " hover:before:bg-parranda-fill-faint active:before:bg-parranda-fill")}
               >
-                <span className="type-data relative z-(--p-z-raised) flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+                {/* The station stands level with the stop's name, not with the
+                    middle of everything under it, so a stop with a note still
+                    starts at its station: the 44px slot centred on the name's
+                    first line (17px, leading-tight: (44 - 21.25) / 2 ≈ 11px).
+                    The photo and the chevron belong to the whole row and stay
+                    centred on it. */}
+                <span className="type-data relative z-(--p-z-raised) -mt-[11px] flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
                   <span
                     className={`flex h-8 w-8 items-center justify-center rounded-full border-3 text-13 font-bold transition-[background-color,border-color,color,scale] duration-150 ease-out motion-safe:group-active:scale-95 ${disc}${ring}`}
                     style={!isCurrent && newRingDelay != null ? { animationDelay: `${newRingDelay}ms` } : undefined}
@@ -834,12 +844,12 @@ export default function StopLine({
                     stop is open its figure shows the photo, so the tile steps
                     out of sight and keeps its width. */}
                 {withPhotos && (
-                  <span className={"relative shrink-0 transition-opacity" + (stale ? " opacity-45" : "") + (expanded && media ? " invisible" : "")}>
+                  <span className={"relative shrink-0 self-center transition-opacity" + (stale ? " opacity-45" : "") + (expanded && media ? " invisible" : "")}>
                     <StopPhotoTile key={media?.media_id ?? "glyph"} media={media} type={stop?.type} muted={behind} />
                   </span>
                 )}
                 <ChevronRightIcon
-                  className={"relative h-3.5 w-3.5 shrink-0 transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
+                  className={"relative h-3.5 w-3.5 shrink-0 self-center transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
                 />
               </button>
               {expanded && (
@@ -1027,13 +1037,15 @@ export default function StopLine({
           // stops above it, so it fades with them while the rebuild runs.
           <div key={stop?.id} className={"flex flex-col transition-opacity" + (stale ? " opacity-45" : "")}>
             {legShown && leg && (
-              <span className={`${dataLine} relative flex h-8 items-center gap-1.5 pl-14`}>
+              // The same interval as between the line's own stops.
+              <span className={`${dataLine} relative flex h-11 items-center gap-1.5 pl-14 pr-1`}>
                 <span
                   aria-hidden="true"
                   className="absolute bottom-0 left-[19px] top-0 w-1.5 rounded-full bg-[repeating-linear-gradient(to_bottom,rgb(var(--p-color-live))_0_6px,transparent_6px_11px)]"
                 />
                 <WalkIcon className="h-3.5 w-3.5" />
                 {legLabel(leg)}
+                <span aria-hidden="true" data-walk-rule="" className="ml-1 h-px min-w-6 flex-1 bg-parranda-line-faint" />
               </span>
             )}
             <div className={`${legShown ? "" : "mt-3 "}flex items-start gap-3`}>
