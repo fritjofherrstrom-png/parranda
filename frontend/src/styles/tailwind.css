@@ -279,6 +279,35 @@
   }
 }
 
+/* A new route's pins land on the map (RouteMap.tsx `land`): each comes down
+   the last 14px onto its place, settles a hair past it and back, and fades in
+   as it falls. They land in the route's order, a beat apart
+   (`--p-pin-delay`), so the order reads before the first number does; a
+   replaced stop lands alone, so the eye finds the new one. Only the disc
+   moves (the individual `translate` property, on top of its centring
+   `transform`); the 44px touch target beneath stays where it is. With
+   reduced motion the pins only fade in. */
+.route-map-pin-land {
+  animation: parranda-pin-fade 180ms var(--p-ease-out) var(--p-pin-delay, 0ms) backwards;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route-map-pin-land {
+    animation:
+      parranda-pin-fade 180ms var(--p-ease-out) var(--p-pin-delay, 0ms) backwards,
+      parranda-pin-drop 360ms var(--p-ease-land) var(--p-pin-delay, 0ms) backwards;
+  }
+}
+@keyframes parranda-pin-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes parranda-pin-drop {
+  from {
+    translate: 0 -14px;
+  }
+}
+
 /* While an adjustment rebuilds the day, its line goes quiet and one soft
    ember wash slides slowly down it, then rests: the route drawn again, in
    the loading day's calm tempo rather than stations flashing in turn. */

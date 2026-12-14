@@ -80,6 +80,30 @@ const mapButton = "inline-flex h-11 min-w-11 items-center justify-center rounded
   "relative before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-parranda-fill before:opacity-0 before:transition-opacity before:duration-150 before:content-[''] " +
   "hover:before:opacity-100 active:before:bg-parranda-fill-strong active:before:opacity-100 [&>svg]:relative aria-disabled:opacity-60 " + pressable;
 
+// A new route's pins land on the map in the route's order (tailwind.css
+// `.route-map-pin-land`): each a beat after the one before, the beats
+// shortening, so five stops have all landed within about half a second.
+const LANDING_WINDOW_MS = 600;
+function landingDelay(order: number): number {
+  return Math.round(240 * (1 - 0.82 ** order));
+}
+function land(disc: Element | null | undefined, delay: number): void {
+  if (!(disc instanceof HTMLElement)) return;
+  disc.style.setProperty("--p-pin-delay", `${delay}ms`);
+  disc.classList.add("route-map-pin-land");
+  // Once landed the class goes, so a map shown again (display: none and
+  // back) does not drop its pins a second time. A landing cut short (the map
+  // hidden mid-drop) ends it too, or the pins would drop when shown again.
+  const done = (event: Event) => {
+    if (event.type === "animationend" && disc.getAnimations().some((animation) => animation.playState !== "finished")) return;
+    disc.classList.remove("route-map-pin-land");
+    disc.removeEventListener("animationend", done);
+    disc.removeEventListener("animationcancel", done);
+  };
+  disc.addEventListener("animationend", done);
+  disc.addEventListener("animationcancel", done);
+}
+
 function loadMapLibre(): Promise<MapLibre> {
   maplibreModule ??= Promise.all([
     import("maplibre-gl"),
@@ -354,6 +378,11 @@ export default function RouteMap({
   const groupPinsRef = useRef<Map<string, { marker: any; element: HTMLElement }>>(new Map());
   const pinShiftsRef = useRef<Map<string, { dx: number; dy: number }>>(new Map());
   const focusAfterSplitRef = useRef<number | null>(null);
+  // The places whose pins were on the map at the last draw, and the landing
+  // under way: until when a new group pin lands with its members, and each
+  // landing stop's delay.
+  const drawnPinsRef = useRef<Set<string>>(new Set());
+  const landingRef = useRef<{ until: number; delays: Map<number, number> }>({ until: 0, delays: new Map() });
   // The zoom of the map's own fit: group pins appear only below it.
   const fittedZoomRef = useRef<number>(-Infinity);
   const layoutRef = useRef<() => void>(() => {});
@@ -458,6 +487,12 @@ export default function RouteMap({
         disc.className = "route-map-marker route-map-marker--group";
         disc.textContent = label;
         element.append(disc);
+        // Drawn with a new route, a group pin lands with its first member.
+        const landing = landingRef.current;
+        if (performance.now() < landing.until) {
+          const delays = group.members.flatMap((i) => (landing.delays.has(i) ? [landing.delays.get(i)!] : []));
+          if (delays.length) land(disc, Math.min(...delays));
+        }
         const open = () => {
           const inspect = () => {
             tipAnchorRef.current = null;
@@ -545,6 +580,7 @@ export default function RouteMap({
       };
       if (!mapRef.current || (hasPrimaryRoute ? !drawableRouteStops.length : !drawableAreas.length)) {
         clearDrawn();
+        drawnPinsRef.current = new Set();
         marksRef.current = [];
         const map = instanceRef.current?.map;
         for (const source of [ROUTE_SOURCE, CONTEXT_SOURCE, CANDIDATE_SOURCE]) map?.getSource(source)?.setData(emptyCollection);
@@ -835,6 +871,18 @@ export default function RouteMap({
           };
           badgesRef.current.push(badge);
         });
+        // The pins of places new to the map land: a whole new day in its
+        // order, a replaced or added stop alone. Pins already standing hold
+        // still, so a redraw of the same day (its walking path arriving, a
+        // removed stop renumbering the rest) never replays the entrance.
+        const pinKey = (badge: { lat: number; lng: number }) => `${badge.lat},${badge.lng}`;
+        const delays = new Map<number, number>();
+        badgesRef.current.forEach((badge, i) => {
+          if (!drawnPinsRef.current.has(pinKey(badge))) delays.set(i, landingDelay(delays.size));
+        });
+        delays.forEach((delay, i) => land(badgesRef.current[i].element.querySelector(".route-map-marker"), delay));
+        drawnPinsRef.current = new Set(badgesRef.current.map(pinKey));
+        landingRef.current = { until: performance.now() + LANDING_WINDOW_MS, delays };
 
         if (showContext) {
           const shown = routeContextSuggestions.filter((stop) => Number.isFinite(stop.lat) && Number.isFinite(stop.lng));
@@ -845,6 +893,7 @@ export default function RouteMap({
         // No route exists: these are CANDIDATES, not an itinerary. No connecting
         // line, no sequence numbers — plain dots only, so nothing on the map can
         // be mistaken for a walking order Parranda never claimed.
+        drawnPinsRef.current = new Set();
         const dots: Array<{ lat: number; lng: number; name?: string | null }> = [];
         drawableAreas.forEach((area) => {
           marks.push({ lat: area.center!.lat, lng: area.center!.lng, avoidControls: false });

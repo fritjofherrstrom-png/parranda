@@ -117,6 +117,10 @@ async function pageFor(t, hasTouch = false, diagnostics = null) {
   }
   if (diagnostics) diagnostics.stage = 'third marker initialization';
   await page.locator('.route-map-marker').nth(2).waitFor();
+  // A new day's pins land (a short drop, then still): the checks here start
+  // from pins at rest, with their own class only.
+  if (diagnostics) diagnostics.stage = 'pins landed';
+  await page.waitForFunction(() => !document.querySelector('.route-map-pin-land'));
   return page;
 }
 
