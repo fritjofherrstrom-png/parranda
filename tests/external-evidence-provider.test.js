@@ -156,6 +156,20 @@ test("external candidates carry provider / source provenance and are not verifie
   assert.ok(kinds.includes("category"));
 });
 
+test("a source's own name is its credit; the provider id stays its key", () => {
+  const named = { provider: "visit-sweden-napi", label: "Visit Sweden National API", family: "official", tier: "official", url: "https://data.visitsweden.com/store/201/metadata/55" };
+  const [candidate, unnamed] = externalCandidates([
+    { id: "named-1", name: "Kiviksgraven", type: "historic-site", lat: 41.9, lng: 12.46, sources: [named, TWO_FAMILIES[0]] },
+    { id: "unnamed-1", name: "Open Viewpoint", type: "viewpoint", lat: 41.9, lng: 12.46, sources: TWO_FAMILIES },
+  ]);
+  assert.equal(candidate.source.label, "Visit Sweden National API", "the stop's credit names the source, not its id");
+  const refs = candidate.evidence.map((item) => item.source_ref);
+  assert.ok(refs.some((ref) => ref.provider_id === "visit-sweden-napi" && ref.label === "Visit Sweden National API"));
+  assert.ok(refs.every((ref) => ref.provider_id !== "Visit Sweden National API"), "the name never becomes the key");
+  assert.ok(refs.some((ref) => ref.provider_id === "osm" && ref.label === "osm"), "a row with no name keeps its id for the reader's map");
+  assert.equal(unnamed.source.label, "osm");
+});
+
 test("trusted external records preserve bounded opening-hours facts without promoting trust", () => {
   const [candidate] = externalCandidates([
     {
