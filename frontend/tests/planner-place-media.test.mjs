@@ -5,7 +5,7 @@ import catalog from '../../server/cities/barcelona/catalog.js';
 import { mountPlanner } from './helpers/planner-harness.mjs';
 import {
   dayHasPhotos, dayHasPlaceMedia, dayMediaCredits, mediaSrc, mediaSrcSet, normalizeStopAbout, normalizeStopMedia,
-  normalizeStopSubtitle, photoCredit, excerptCredit,
+  normalizeStopSubtitle, photoCredit, excerptCredit, pinPhotoSrc,
 } from '../src/lib/place-media.mjs';
 
 // Stops exactly as server/place-media/hydrate.js produces them from real
@@ -358,6 +358,22 @@ test('image URLs are same-origin and only at served widths', () => {
   assert.equal(mediaSrc({ media_id: 'https://upload.wikimedia.org/x' }, 250), null);
   assert.equal(mediaSrc(null, 250), null);
   assert.equal(mediaSrcSet(media), `/media/c/${ID}/500 500w, /media/c/${ID}/960 960w`);
+});
+
+test('a map pin shows the row tile\'s own image, and nothing for a stop without a vetted photo', () => {
+  assert.equal(pinPhotoSrc(HYDRATED.medelhavsmuseet_sv), `/media/c/${ID}/250`);
+  assert.equal(pinPhotoSrc(HYDRATED.rohsska_en), `/media/c/${HYDRATED.rohsska_en.media.media_id}/250`);
+  assert.equal(pinPhotoSrc(GARDEN), null);
+  assert.equal(pinPhotoSrc(null), null);
+  // A live event never carries media, even with a well-formed object on it.
+  assert.equal(pinPhotoSrc({ ...museum('sv'), is_live_event: true }), null);
+  // A photo for another place, or a foreign URL in place of an id, is refused whole.
+  const other = museum('sv');
+  other.media.subject_qid = 'Q42';
+  assert.equal(pinPhotoSrc(other), null);
+  const foreign = museum('sv');
+  foreign.media.media_id = 'https://upload.wikimedia.org/x.jpg';
+  assert.equal(pinPhotoSrc(foreign), null);
 });
 
 test('credit strings: public domain needs no author and has no licence link; ports keep their own URL', () => {
