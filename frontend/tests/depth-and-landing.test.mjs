@@ -84,6 +84,11 @@ test("only pins new to the map land, and they land in the route's order", () => 
   assert.match(routeMap, /disc\.classList\.remove\("route-map-pin-land"\);/);
   assert.match(routeMap, /disc\.addEventListener\("animationend", done\);/);
   assert.match(routeMap, /disc\.addEventListener\("animationcancel", done\);/);
+  // A landing that never started sends no event: a timer ends it, a little
+  // after the drop (its length the stylesheet's) would have ended.
+  assert.match(routeMap, /timer = window\.setTimeout\(done, delay \+ LANDING_MS \+ 120\);/);
+  const landingMs = Number(routeMap.match(/const LANDING_MS = (\d+);/)?.[1]);
+  assert.match(styles, new RegExp(`parranda-pin-drop ${landingMs}ms`));
   // A hidden map lands no new group pin: it would only drop when shown again.
   assert.match(routeMap, /performance\.now\(\) < landing\.until && map\.getContainer\(\)\.getClientRects\(\)\.length > 0/);
 });

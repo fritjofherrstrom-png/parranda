@@ -79,6 +79,8 @@ const mapButton = "inline-flex h-11 min-w-11 items-center justify-center rounded
 // `.route-map-pin-land`): each a beat after the one before, the beats
 // shortening, so five stops have all landed within about half a second.
 const LANDING_WINDOW_MS = 600;
+// The drop's length in tailwind.css (`parranda-pin-drop`, the longer of the two).
+const LANDING_MS = 360;
 function landingDelay(order: number): number {
   return Math.round(240 * (1 - 0.82 ** order));
 }
@@ -88,15 +90,21 @@ function land(disc: Element | null | undefined, delay: number): void {
   disc.classList.add("route-map-pin-land");
   // Once landed the class goes, so a map shown again (display: none and
   // back) does not drop its pins a second time. A landing cut short (the map
-  // hidden mid-drop) ends it too, or the pins would drop when shown again.
-  const done = (event: Event) => {
-    if (event.type === "animationend" && disc.getAnimations().some((animation) => animation.playState !== "finished")) return;
+  // hidden mid-drop) ends it too, or the pins would drop when shown again;
+  // so does one that never started (hidden in the frame it was told to land),
+  // which sends no event at all: hence the timer, a little after the landing
+  // would have ended.
+  let timer = 0;
+  const done = (event?: Event) => {
+    if (event?.type === "animationend" && disc.getAnimations().some((animation) => animation.playState !== "finished")) return;
+    window.clearTimeout(timer);
     disc.classList.remove("route-map-pin-land");
     disc.removeEventListener("animationend", done);
     disc.removeEventListener("animationcancel", done);
   };
   disc.addEventListener("animationend", done);
   disc.addEventListener("animationcancel", done);
+  timer = window.setTimeout(done, delay + LANDING_MS + 120);
 }
 
 function loadMapLibre(): Promise<MapLibre> {
