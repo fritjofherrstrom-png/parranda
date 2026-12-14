@@ -101,6 +101,8 @@ function buildAgnosticEngineCityConfig({
   // A typed place: the anchor is a search centre the published day leaves out,
   // so stops are ordered for the stop chain alone.
   orderOnStopChain = false,
+  // Reserve material for the same-role rescue only (mapSameRoleReserve).
+  sameRoleReserve = [],
 } = {}) {
   if (!anchor || !Number.isFinite(anchor.lat) || !Number.isFinite(anchor.lng)) {
     throw new Error("buildAgnosticEngineCityConfig requires a finite anchor lat/lng");
@@ -150,6 +152,11 @@ function buildAgnosticEngineCityConfig({
       fullDay: mealContext.fullDay === true } : null,
     __mealSpacing: mealSpacing === true,
     __orderOnStopChain: orderOnStopChain === true,
+    // Never part of the pool the engine selects from: only the same-role
+    // rescue in orderBalancedDay may swap one in for a later opening.
+    __sameRoleReserve: (Array.isArray(sameRoleReserve) ? sameRoleReserve : []).filter(
+      (candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng),
+    ),
     // One source-eligible explicit evening occurrence belongs inside the day.
     // This private config is constructed by the server, never public payload.
     __reservedLiveStopCount: reservedLiveStopCount === 1 ? 1 : 0,
@@ -354,12 +361,16 @@ function toSourceCandidate({
  * place. Existing explicit pins keep their admitted identities. Support roles
  * and legacy distance requests retain their smaller depth.
  */
+// The rhythm reservoir's bounds: places in all, and places of one role.
+const RHYTHM_RESERVOIR_LIMIT = 12;
+const RHYTHM_DEPTH_PER_ROLE = 6;
+
 function mapPlannerReservoirToSourceCandidates({
   selected = [],
   plannerRoles = null,
   city = AGNOSTIC_ENGINE_CITY_KEY,
   dayRhythm = null,
-  limit = dayRhythm ? 12 : 8,
+  limit = dayRhythm ? RHYTHM_RESERVOIR_LIMIT : 8,
   perRole = 2,
   walkingKmTarget = null,
   includeCapacityFrontier = true,
@@ -440,7 +451,7 @@ function mapPlannerReservoirToSourceCandidates({
   // The engine's rhythm/time budget chooses the actual day, not this reservoir.
   // Requested-role depth may use the same honestly labelled, source-backed
   // admission as an explicit Add. Source confidence must not erase rhythm.
-  const boundedPerRole = rhythmDepth ? 6 : Math.min(3, Math.max(1, Math.trunc(Number(perRole) || 2)));
+  const boundedPerRole = rhythmDepth ? RHYTHM_DEPTH_PER_ROLE : Math.min(3, Math.max(1, Math.trunc(Number(perRole) || 2)));
 
   // Combination has only six target-role slots. Its fixed role order must not
   // erase a requested interest before the engine sees explicit priority. Offer
@@ -564,8 +575,11 @@ function mapPlannerReservoirToSourceCandidates({
   // may extend an already supported spine. This keeps a useful three-stop thin
   // day possible without padding it with several uncorroborated places.
   if (gatePassingSupportCount > 0 && out.length < boundedLimit) {
-    const deferred = deferredExperimentalSupport.find(
-      ({ rich }) => rich?.candidate_id && !seen.has(rich.candidate_id) && finiteCoords(rich.coordinates),
+    const deferred = chooseSupportBridge(
+      deferredExperimentalSupport.filter(
+        ({ rich }) => rich?.candidate_id && !seen.has(rich.candidate_id) && finiteCoords(rich.coordinates),
+      ),
+      out,
     );
     if (deferred) {
       const coords = finiteCoords(deferred.rich.coordinates);
@@ -620,6 +634,129 @@ function mapPlannerReservoirToSourceCandidates({
   }
 
   return out.filter((candidate) => matchesPreferenceFocus(candidate, requestedIntents, selectionIds));
+}
+
+/**
+ * Reserve for the same-role rescue (orderBalancedDay). The reservoir above
+ * gives a role the day did not ask for no depth from experimentally admitted
+ * places, so a day built from single-source supply can reach the engine with
+ * only the combination's picks. When one of them opens later than the day
+ * gets there, the rescue then has nothing to swap in, although the role
+ * selector already admitted a known-open place of the same role and tier.
+ *
+ * This hands such places to the rescue, and to nothing else: the engine keeps
+ * them out of the pool it selects from (route-engine.js), so a reserve place
+ * can only take an unresolved later opening's slot, never join a day.
+ *
+ * Bounded and gated like the reservoir itself, never wider:
+ * - only rhythm requests, whose reservoir bounds are 12 places and 6 per role,
+ *   counted together with the supplied candidates;
+ * - only roles the supplied day already holds;
+ * - only the role's best planner-usable tier (plannerUsableOptionsForRole,
+ *   the tier the combination picked from: same trust and rank tier), and only
+ *   places individually admitted, as a pin must be;
+ * - only places whose own known hours are open in what is left of the day
+ *   (unknown hours are never an alternative), which time anchoring would
+ *   keep in any band;
+ * - the same preference focus as the reservoir.
+ * No source call, radius, retry or later expansion; a place a gate rejected
+ * is not in the role selector's tier and never becomes reserve.
+ */
+function mapSameRoleReserve({
+  sourceCandidates = [],
+  plannerRoles = null,
+  city = AGNOSTIC_ENGINE_CITY_KEY,
+  dayRhythm = null,
+  pinnedIds = [],
+  retainedIds = [],
+} = {}) {
+  if (!dayRhythm) return [];
+  const supplied = Array.isArray(sourceCandidates) ? sourceCandidates.filter(Boolean) : [];
+  let room = RHYTHM_RESERVOIR_LIMIT - supplied.length;
+  if (room <= 0) return [];
+  const perRole = new Map();
+  for (const candidate of supplied) {
+    if (candidate.role) perRole.set(candidate.role, (perRole.get(candidate.role) || 0) + 1);
+  }
+  const seen = new Set(supplied.map((candidate) => String(candidate.id)));
+  const admittedIds = Array.isArray(plannerRoles?.commitment_admissible_ids)
+    ? new Set(plannerRoles.commitment_admissible_ids.map(String))
+    : null;
+  const requestedIntents = Array.isArray(plannerRoles?.requested_preferences)
+    ? plannerRoles.requested_preferences
+    : null;
+  const selectionIds = [...(Array.isArray(pinnedIds) ? pinnedIds : []), ...(Array.isArray(retainedIds) ? retainedIds : [])];
+  const richIndex = buildRichCandidateIndex(plannerRoles);
+  const knownOpenInWindow = (rich) => rich?.availability?.eligible === true &&
+    rich.availability.status === "available_in_window" &&
+    rich.availability.selected_day_hours?.status === "known";
+  const reserve = [];
+  for (const roleEntry of Array.isArray(plannerRoles?.roles) ? plannerRoles.roles : []) {
+    const role = roleEntry?.role;
+    if (!role || !perRole.has(role)) continue;
+    for (const rich of plannerUsableOptionsForRole(roleEntry)) {
+      if (room <= 0 || perRole.get(role) >= RHYTHM_DEPTH_PER_ROLE) break;
+      const id = rich?.candidate_id;
+      const coords = finiteCoords(rich?.coordinates);
+      if (!id || !coords || seen.has(String(id)) || !knownOpenInWindow(rich)) continue;
+      if (!isIndividuallyAdmitted(rich) || (admittedIds && !admittedIds.has(String(id)))) continue;
+      const mapped = toSourceCandidate({
+        plannerRoles,
+        pick: { role, candidate_id: id, coordinates: coords },
+        rich: richIndex.get(`${role}::${id}`) || rich,
+        coords, city, role, requestedIntents,
+      });
+      if (!matchesPreferenceFocus(mapped, requestedIntents, selectionIds)) continue;
+      seen.add(String(id));
+      perRole.set(role, perRole.get(role) + 1);
+      room -= 1;
+      reserve.push({ ...mapped, reservoir_reserve: true });
+    }
+  }
+  return reserve;
+}
+
+// Interests whose places are a short pause in a day (a coffee, a drink), not
+// a visit that carries part of it. The classification follows each place's
+// own source-mapped type through preferenceFit; it says nothing about quality.
+const PAUSE_PREFERENCES = new Set(["coffee", "bars"]);
+
+// The single lower-trust bridge (#395) used to go to the first role in fixed
+// role order, so a coffee stop always won over an open museum, gallery or
+// green walk that the day lacked. With whole-disc supply nearly every young
+// place is lower trust, so that order decided most mixed days. The bridge is
+// still one place, drawn from the same gated, focus-filtered options; only
+// the choice between them changes: a place that adds an interest the day does
+// not cover yet comes first, then a visit before a pause, then a place whose
+// known hours cover the window before one with unknown hours. Unknown hours
+// are never treated as closed. Ties keep the original role order.
+function chooseSupportBridge(deferred, out) {
+  if (!deferred.length) return null;
+  const covered = new Set(out.flatMap(candidate => preferenceFit(candidate).coveredPreferences));
+  const key = ({ rich }) => {
+    const interests = preferenceFit(rich).coveredPreferences;
+    return [
+      interests.some(intent => !covered.has(intent)) ? 1 : 0,
+      interests.length && interests.every(intent => PAUSE_PREFERENCES.has(intent)) ? 0 : 1,
+      rich?.availability?.status === "available_in_window" ? 1 : 0,
+    ];
+  };
+  const better = (left, right) => {
+    for (let index = 0; index < left.length; index += 1) {
+      if (left[index] !== right[index]) return left[index] > right[index];
+    }
+    return false;
+  };
+  let best = deferred[0];
+  let bestKey = key(best);
+  for (const entry of deferred.slice(1)) {
+    const entryKey = key(entry);
+    if (better(entryKey, bestKey)) {
+      best = entry;
+      bestKey = entryKey;
+    }
+  }
+  return best;
 }
 
 // A full requested-interest day needs depth, not one winner from its best
@@ -801,6 +938,7 @@ function buildWalkingFitReservoirs({sourceCandidates, plannerRoles, origin, walk
 module.exports = {
   AGNOSTIC_ENGINE_CITY_KEY,
   buildAgnosticEngineCityConfig,
+  mapSameRoleReserve,
   buildAgnosticNoopServices,
   mapAdmittedSelectionToSourceCandidates,
   mapPlannerReservoirToSourceCandidates,

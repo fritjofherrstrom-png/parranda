@@ -21,6 +21,7 @@ const { buildDayWeatherSummary } = require("./planner/day-weather-summary");
 const { daypartSlotForRole, SLOT_DAYPART } = require("./planner/agnostic-route-ordering");
 const { selectAgnosticCandidateSet } = require("./planner/agnostic-candidate-set");
 const { selectBalancedDay, orderBalancedDay, selectEditedDay, dayEditOutcome } = require("./planner/day-composition-policy");
+const { reachableInDay } = require("./planner/arrival-estimate");
 
 const { matchesPreferenceFocus, preferenceFit } = require("./planner/preference-focus");
 
@@ -146,9 +147,21 @@ function buildProvisionalComposeStops() {
   // preference's day — and an all-miss request (empty map) yields an honest
   // curated-only day, never a silent source-pack fallback. With no fit map (no
   // preferences requested) every provisional stays: pre-existing behavior.
+  return toComposeStops(getSourceCandidates());
+}
+
+// Reserve material for the same-role rescue (mapSameRoleReserve). It is never
+// seeded, filled, ranked, pinned or selected: orderBalancedDay alone may swap
+// one in for a later opening the day could not resolve.
+function buildSameRoleReserveStops() {
+  const reserve = getActiveCityConfig().__sameRoleReserve;
+  return toComposeStops(Array.isArray(reserve) ? reserve : []);
+}
+
+function toComposeStops(candidates) {
   const activeConfig = getActiveCityConfig();
   const previewFit = activeConfig.visibility === "preview" ? activeConfig.__previewPreferenceFit : null;
-  return getSourceCandidates()
+  return candidates
     .filter((candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng))
     .filter((candidate) => !previewFit || Boolean(previewFit[candidate.id]))
     .map((candidate) => ({
@@ -166,6 +179,7 @@ function buildProvisionalComposeStops() {
       anchorWeight: 1,
       reservoirSpine: candidate.reservoir_selected === true,
       reservoirSupport: candidate.reservoir_support === true,
+      reservoirReserve: candidate.reservoir_reserve === true,
       chain: candidate.chain === true,
       brand: candidate.brand || null,
       localFeelRank: Number.isFinite(candidate.local_feel_rank) ? candidate.local_feel_rank : null,
@@ -5103,6 +5117,12 @@ function formatMainStop(stop) {
     formatted.lens_reasons = Array.isArray(stop.lensReasons) ? [...stop.lensReasons] : [];
     formatted.weather_reasons = Array.isArray(stop.weatherReasons) ? [...stop.weatherReasons] : [];
     formatted.time_reasons = Array.isArray(stop.timeReasons) ? [...stop.timeReasons] : [];
+    // A known time conflict the day could not order away (arrival-estimate.js).
+    // basis says it comes from the planning estimate, not a live arrival.
+    if (stop.arrivalHours && typeof stop.arrivalHours.status === "string") {
+      formatted.arrival_hours = { status: stop.arrivalHours.status, opens: stop.arrivalHours.opens || null,
+        basis: "planning_estimate" };
+    }
     formatted.also_covers = Array.isArray(stop.alsoCovers)
       ? stop.alsoCovers.map((entry) => ({ ...entry }))
       : [];
@@ -5507,6 +5527,11 @@ function buildRouteFromTemplate(
   // geometry decide between otherwise-safe alternatives. This replaces the
   // legacy independent top-N slice only for agnostic compose; the route engine
   // below still owns ordering and walking truth.
+  // The admitted, visitable pool in rank order, then the reserve the
+  // reservoir cut (mapSameRoleReserve) under the same focus and reach checks:
+  // where orderBalancedDay may find a same-role place open when the day gets
+  // there (no new source call).
+  let sameRoleAlternatives = [];
   if (
     template.id === AGNOSTIC_COMPOSE_TEMPLATE_ID &&
     getAllItems().length === 0 &&
@@ -5520,8 +5545,18 @@ function buildRouteFromTemplate(
     // useful elsewhere, but must not stretch a compact day toward 6km here.
     // A genuine legacy walking target keeps its existing set-fit policy.
     const selectionTargetKm = distanceMode === 'no_limit' ? null : targetKm;
+    // A place whose own known hours end before a direct walk from the start
+    // could fit a minimum visit (arrival-estimate.js) is not offered as a
+    // visit. Pins are the person's choice and stay; unknown hours always stay.
+    const pinnedForHours = new Set((options.pinnedStopIds || []).map(String));
+    const visitablePool = sortedPool.filter(({ item }) => pinnedForHours.has(String(item?.id)) ||
+      reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null }));
+    const poolIds = new Set(rawPool.map((item) => String(item?.id)));
+    const reserve = buildSameRoleReserveStops().filter((item) => !poolIds.has(String(item.id)) &&
+      withinFocus(item) && reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null }));
+    sameRoleAlternatives = [...visitablePool.map(({ item }) => item), ...reserve];
     const constrained = selectAgnosticCandidateSet({
-      rankedCandidates: sortedPool,
+      rankedCandidates: visitablePool,
       desiredCount: constrainedCount,
       requestedPreferences: preferences,
       start,
@@ -5531,7 +5566,7 @@ function buildRouteFromTemplate(
       allowExpansion: (!dayEdit || dayEdit.release_extent) && !reservedLiveStopCount,
     });
     selectedStops = selectBalancedDay({
-      rankedCandidates: sortedPool, selected: constrained.selected, preferences,
+      rankedCandidates: visitablePool, selected: constrained.selected, preferences,
       preferencePriority: options.preferencePriority || getActiveCityConfig().__preferencePriority || [],
       preferFirstChoice: getActiveCityConfig().__preferFirstChoice === true,
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,
@@ -5611,7 +5646,9 @@ function buildRouteFromTemplate(
     const balanced = orderBalancedDay({ stops: composeOrderedStops, geometry: composeGeometry,
       geometryFor: geomFor, chainKm: selectedStopChainKm, preferences, dayEdit,
       preferencePriority: getActiveCityConfig().__preferencePriority || [],
-      mealContext: getActiveCityConfig().__mealContext || null });
+      mealContext: getActiveCityConfig().__mealContext || null,
+      start, pinnedIds: Array.isArray(options.pinnedStopIds) ? options.pinnedStopIds : [],
+      alternatives: sameRoleAlternatives });
     if (balanced.changed) {
       composeOrderedStops = balanced.stops;
       composeGeometry = balanced.geometry;

@@ -153,4 +153,4 @@ function createOsmAttestingCache(cache) {
     return entry;
   });
 }
-module.exports = { attestPublicPlaceRecords, createOsmAttestingCache, PUBLIC_SOURCE_URL_POLICY_VERSION, attestWikidataRecords, createWikidataAttestingCache, publicSourceUrlsForRecords };
+module.exports = { attestPublicPlaceRecords, createOsmAttestingCache, PUBLIC_SOURCE_URL_POLICY_VERSION, attestWikidataRecords, createWikidataAttestingCache, publicSourceUrlsForRecords, MAX_CONTEXT_RECORDS };

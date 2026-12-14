@@ -601,4 +601,5 @@ function emptyDiagnostics() {
 module.exports = {
   selectAgnosticCandidateSet,
   buildAgnosticEvaluationPool,
+  candidateTrustRank,
 };
