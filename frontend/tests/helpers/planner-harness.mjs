@@ -88,7 +88,16 @@ export function flushMicrotasks() {
 export function createDeferredFetch() {
   const calls = [];
   const queue = [];
+  let ownerSessionCalls = 0;
   const fetch = (url, init) => {
+    // The day view asks once per page whether this server takes place
+    // reports (lib/owner-session.mjs). The harness answers as a server
+    // without the owner's corrections does, at once and outside the calls
+    // a test holds and counts, so "the first pending request" stays the day's.
+    if (new URL(String(url), "http://harness.invalid").pathname === "/api/owner/session") {
+      ownerSessionCalls += 1;
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({ error: "not_found" }) });
+    }
     let settle;
     const promise = new Promise((resolveResponse, rejectResponse) => {
       settle = { resolveResponse, rejectResponse };
@@ -116,6 +125,7 @@ export function createDeferredFetch() {
   return {
     fetch,
     calls,
+    ownerSessionCalls: () => ownerSessionCalls,
     /** The most recent request that has not been answered yet. */
     pending: () => queue.filter((c) => !c.answered && !c.aborted),
     /**
