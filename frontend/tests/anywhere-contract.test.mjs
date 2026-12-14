@@ -647,13 +647,17 @@ test("adjustments collapse to a summary and re-compose themselves — no submit 
   assert.match(anywherePlannerSource, /\}, 400\);/);
   // The panel says so where it starts: there is nothing to submit.
   assert.match(anywherePlannerSource, /t\("Dagen byggs om direkt när du ändrar\.", "The day rebuilds as you change it\."\)/);
-  // A stop's report form ("Something wrong with this place?") sends itself:
-  // a form of its own about one place, not a place entry.
-  const placeReportSource = readFileSync(new URL("../src/components/planner/PlaceReport.tsx", import.meta.url), "utf8");
-  const entrySurface = anywherePlannerSource.replace(placeReportSource, "");
-  assert.notEqual(entrySurface, anywherePlannerSource, "the report form was read as part of the surface");
+  // A stop's report form ("Something wrong with this place?") and the owner's
+  // correction form each send themselves: forms of their own about one place,
+  // not a place entry.
+  let entrySurface = anywherePlannerSource;
+  for (const piece of ["PlaceReport.tsx", "OwnerCorrection.tsx"]) {
+    const source = readFileSync(new URL(`../src/components/planner/${piece}`, import.meta.url), "utf8");
+    assert.ok(entrySurface.includes(source), `${piece} was read as part of the surface`);
+    assert.equal((source.match(/type="submit"/g) || []).length, 1, `${piece}: its one Send`);
+    entrySurface = entrySurface.replace(source, "");
+  }
   assert.equal((entrySurface.match(/type="submit"/g) || []).length, 0, "no second entry submit, even without an anchor");
-  assert.equal((placeReportSource.match(/type="submit"/g) || []).length, 1, "the report form's one Send");
 });
 
 test("saving a live day does not freeze its adjustment controls as a restored snapshot", () => {

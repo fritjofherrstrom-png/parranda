@@ -232,6 +232,26 @@ export function KeepIcon({ className }: IconProps) {
   );
 }
 
+/** Hide a place everywhere (the owner's correction): an eye, struck through. */
+export function HideIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.9 3.9M6.6 6.6C3.9 8.4 2.5 12 2.5 12s3.5 7 9.5 7a9.5 9.5 0 0 0 5.4-1.6" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17" />
+    </Icon>
+  );
+}
+
+/** What kind of place (the owner's type correction): a tag. */
+export function TagIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1a1 1 0 0 1 .7.3l7.4 7.4a1 1 0 0 1 0 1.4l-8.1 8.1a1 1 0 0 1-1.4 0l-7.4-7.4a1 1 0 0 1-.3-.7Z" />
+      <circle cx="8.5" cy="8.5" r="1.25" />
+    </Icon>
+  );
+}
+
 /** Blitz — one move, right now. */
 export function BoltIcon({ className }: IconProps) {
   return (

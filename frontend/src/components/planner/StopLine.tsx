@@ -64,6 +64,8 @@ import { dayHasPhotos, normalizeStopAbout, normalizeStopMedia, normalizeStopSubt
 import { StopPhotoFigure, StopPhotoTile } from "./StopPhoto";
 import StopAbout from "./StopAbout";
 import PlaceReport from "./PlaceReport";
+import OwnerCorrection from "./OwnerCorrection";
+import type { OwnerCorrectionRequest, OwnerCorrectionResult } from "../../lib/owner-corrections.mjs";
 import useOwnerSession from "./useOwnerSession";
 import { placeReportTarget } from "../../lib/owner-session.mjs";
 import DayCredits from "./DayCredits";
@@ -210,6 +212,7 @@ export default function StopLine({
   keepStop,
   dismissStop,
   removeStop,
+  correctStop,
   editPending = false,
   commit,
   eveningEvent,
@@ -257,6 +260,8 @@ export default function StopLine({
   keepStop: (identity: string, stopLabel: string) => void;
   dismissStop: (identity: string, stopLabel: string) => void;
   removeStop: (identity: string, stopLabel: string) => void;
+  /** The owner's correction (Hide everywhere, Fix the type); the planner's correctStop. */
+  correctStop?: (identity: string, stopLabel: string, request: OwnerCorrectionRequest) => Promise<OwnerCorrectionResult>;
   editPending?: boolean;
   commit: (identity: string, kind: "exclude" | "pin", commitLabel: string, liveAction?: "remove" | "replace") => void;
   eveningEvent: any;
@@ -664,7 +669,9 @@ export default function StopLine({
           // The source's "closed that day" already says more than any arrival.
           const arrivalNote = hoursClosed && hoursLabel ? null : stopArrivalNote(stop, lang);
           const sourceLabel = stopSourceLabel(stop, lang);
-          const reportTarget = ownerAccess.reports ? placeReportTarget(stop) : null;
+          // The owner corrects a place instead of reporting it to themselves.
+          const reportTarget = ownerAccess.reports && !ownerAccess.owner ? placeReportTarget(stop) : null;
+          const ownerCorrects = ownerAccess.owner && Boolean(correctStop) && hasRealId && !kept;
           // The row badge already names the kind; the open stop repeats it only
           // when the row kept something else (a specific second-hand category).
           const panelKindLabel = placeDetails.kindLabel && placeDetails.kindLabel !== stopKindLabel ? placeDetails.kindLabel : null;
@@ -972,6 +979,23 @@ export default function StopLine({
                     )}
                     </div>
                   </div>
+                  {/* The owner's corrections, for every day: one more row of
+                      the same quiet words, meeting the edits above edge to
+                      edge (-mt-4, as the place information below). */}
+                  {ownerCorrects && correctStop && (
+                    <div className="-mt-4">
+                      <OwnerCorrection
+                        key={stopIdentity}
+                        name={name}
+                        currentType={typeof stop?.type === "string" ? stop.type : null}
+                        busy={editPending}
+                        actionClass={editQuiet}
+                        t={t}
+                        lang={lang}
+                        onCorrect={(request) => correctStop(stopIdentity, name, request)}
+                      />
+                    </div>
+                  )}
                   {(visitContent || sourceLabel || stop?.candidate_status === "partial" || reportTarget) && (
                     // The edit words and this summary are both 44px targets
                     // with their text centred, so the panel's gap-4 between

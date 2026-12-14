@@ -73,8 +73,10 @@ test("the report carries what is wrong and only the words that belong to it", as
   assert.equal(await sendPlaceReport({ target, kind: "other" }, async () => ({ status: 400 })), false);
 });
 
-test("the link sits last in the place information, only where reports are taken", () => {
-  assert.match(stopLine, /const reportTarget = ownerAccess\.reports \? placeReportTarget\(stop\) : null;/);
+test("the link sits last in the place information, only where reports are taken, and not for the owner", () => {
+  // The owner corrects a place (OwnerCorrection) instead of reporting it to themselves.
+  assert.match(stopLine, /const reportTarget = ownerAccess\.reports && !ownerAccess\.owner \? placeReportTarget\(stop\) : null;/);
+  assert.match(stopLine, /const ownerCorrects = ownerAccess\.owner && Boolean\(correctStop\) && hasRealId && !kept;/);
   assert.match(stopLine, /\(visitContent \|\| sourceLabel \|\| stop\?\.candidate_status === "partial" \|\| reportTarget\) && \(/);
   assert.match(stopLine, /\{reportTarget && <PlaceReport key=\{reportTarget\.id\} target=\{reportTarget\} t=\{t\} \/>\}\s*<\/div>\s*<\/details>/);
   // Fields at 16px: a phone does not zoom into them.

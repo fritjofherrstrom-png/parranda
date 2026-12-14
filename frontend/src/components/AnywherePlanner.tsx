@@ -107,7 +107,8 @@ import LiveSheet from "./planner/LiveSheet";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import StopLine from "./planner/StopLine";
-import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
+import { noDayMessage, pickLabel, typeLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
+import { ownerCorrectionTarget, revokeOwnerCorrection, saveOwnerCorrection, type OwnerCorrectionReceipt, type OwnerCorrectionRequest, type OwnerCorrectionResult } from "../lib/owner-corrections.mjs";
 import { evidencedMissingIntents, noDayState } from "../lib/no-day-state.mjs";
 import ParrandaChoice from "./planner/ParrandaChoice";
 import { parrandaChoiceView, readParrandaChoosesFlag } from "../lib/parranda-choice.mjs";
@@ -263,11 +264,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const [dayEdit, setDayEdit] = useState<DayEdit | null>(null);
   const dayEditScopeRef = useRef<{ anchorKey: string | null; dateIso: string | null } | null>(null);
   const [stopEditPending, setStopEditPending] = useState(false);
-  const pendingStopEditRef = useRef<{ action: DayEdit["action"]; originalLabel: string } | null>(null);
+  // An owner's correction rides on the Replace it starts (correctStop), so
+  // the answer's receipt can name it and its Undo can take it back.
+  const pendingStopEditRef = useRef<{ action: DayEdit["action"]; originalLabel: string; correction?: OwnerCorrectionReceipt } | null>(null);
   const [stopEditFeedback, setStopEditFeedback] = useState<{
     action: DayEdit["action"];
     originalLabel: string;
     replacementLabel: string;
+    correction?: OwnerCorrectionReceipt;
   } | null>(null);
   const [stopEditError, setStopEditError] = useState<"no_safe_replacement" | "not_confirmed" | "unsupported" | "rebuild_required" | "live_not_preserved" | null>(null);
   const livePlanPendingRef = useRef<string | null>(null);
@@ -369,7 +373,15 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // recomposes on its own, so the replacement is never silent: it says what
   // moved, and the day before it can be put back with one tap until the next
   // change, a new place or a saved day takes over.
-  const [dayChange, setDayChange] = useState<{ previous: SavedEntry; summary: DayChange; previousShare?: UndoShare } | null>(null);
+  const [dayChange, setDayChange] = useState<{ previous: SavedEntry; summary: DayChange; previousShare?: UndoShare; correction?: OwnerCorrectionReceipt } | null>(null);
+  // Undo of a change that carries an owner's correction first takes the
+  // correction back; this is that request's state, for the receipt.
+  const [correctionUndo, setCorrectionUndo] = useState<"pending" | "signed_out" | "failed" | null>(null);
+  const dayChangeRef = useRef(dayChange);
+  dayChangeRef.current = dayChange;
+  useEffect(() => setCorrectionUndo(null), [dayChange]);
+  // The pending stop edit's correction, for the receipt its answer leaves.
+  const editCorrection = () => pendingStopEditRef.current?.correction ? { correction: pendingStopEditRef.current.correction } : {};
   // The day on screen when an adjustment left for the server — the one "Undo"
   // returns to. Taken from the live day, never from a request still in flight,
   // and only while the anchor it belongs to is the one being recomposed.
@@ -793,7 +805,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         // keep their existing no-day policy.
         if (effectiveDayEdit && retention.keepPrevious) {
           const baseline = undoBaselineRef.current;
-          if (baseline) setDayChange({ previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, baseline.entry) });
+          if (baseline) setDayChange({ previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, baseline.entry), ...editCorrection() });
           setStopEditError("not_confirmed");
           setStopEditFeedback(null);
           setServiceRefusal(refusal);
@@ -894,7 +906,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         const baseline = undoBaselineRef.current;
         undoBaselineRef.current = null;
         if (retention.keepPrevious && baseline) {
-          setDayChange({ previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, baseline.entry) });
+          setDayChange({ previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, baseline.entry), ...editCorrection() });
           setDayIsStale(true);
         } else {
           setClassification({ status: "unavailable", hasStructure: false, placeLabel: fallbackLabel });
@@ -1091,7 +1103,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           undoBaselineRef.current = null;
           setDayChange(
             baseline && baseline.anchorKey !== null && baseline.anchorKey === anchorKey(anchor)
-              ? { previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, entry, { trigger: baseline.trigger ?? null }) }
+              ? { previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, entry, { trigger: baseline.trigger ?? null }), ...editCorrection() }
               : null,
           );
         } else {
@@ -1485,6 +1497,24 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // caches, newer Live rows); the user asked for the day they had. That day is
   // the same session's live result from moments ago, not a saved snapshot, so
   // it is not labelled as one and adjusting it keeps recomposing as usual.
+  // Undo of a change that carries an owner's correction takes the correction
+  // back first, and puts the previous day back only once the server has: a
+  // day showing a place the server still hides would say something untrue.
+  // Should the day change meanwhile, the newer change keeps the screen.
+  async function undoReceipt() {
+    const change = dayChange;
+    const correction = change?.correction;
+    if (!correction) return undoDayChange();
+    if (correctionUndo === "pending") return;
+    setCorrectionUndo("pending");
+    const result = await revokeOwnerCorrection(correction.id);
+    if (dayChangeRef.current !== change) return;
+    if (result !== "revoked") {
+      setCorrectionUndo(result);
+      return;
+    }
+    undoDayChangeRef.current();
+  }
   function undoDayChange() {
     const change = dayChange;
     if (!change || (interestFailure?.offer && !interestFailure.offer.current())) return;
@@ -1582,6 +1612,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setExpandedCandidateKey(null);
     setPhase("done");
   }
+  // The newest render's Undo, for undoReceipt once the revoke has answered.
+  const undoDayChangeRef = useRef(undoDayChange);
+  undoDayChangeRef.current = undoDayChange;
 
   // Arriving with ?place= (e.g. from the landing search) composes the day
   // IMMEDIATELY — the user typed a city and expects a day, not a second form.
@@ -2655,7 +2688,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       resultStatusRef.current?.focus();
     }
   };
-  const editStop = (identity: string, stopLabel: string, action: "replace" | "remove") => {
+  const editStop = (identity: string, stopLabel: string, action: "replace" | "remove", correction?: OwnerCorrectionReceipt) => {
     if (!identity || pendingStopEditRef.current || stopEditPending || dayIsStale || phase !== "done") return;
     if (commitments[identity]?.kind === "pin") return;
     if (restoredAt) {
@@ -2698,13 +2731,51 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (action === "replace") nextCommitments[identity] = { kind: "exclude", label: stopLabel };
     setCommitments(nextCommitments);
     dayEditScopeRef.current = { anchorKey: displayedAnchorKeyRef.current, dateIso: lastEntryRef.current?.dateIso ?? null };
-    pendingStopEditRef.current = { action, originalLabel: stopLabel };
+    pendingStopEditRef.current = { action, originalLabel: stopLabel, ...(correction ? { correction } : {}) };
     setStopEditPending(true);
     setDayEdit(edit);
     setExpandedStopKey(null);
   };
   const dismissStop = (identity: string, stopLabel: string) => editStop(identity, stopLabel, "replace");
   const removeStop = (identity: string, stopLabel: string) => editStop(identity, stopLabel, "remove");
+  // The newest render's editStop, for a step that resumes after a request.
+  const editStopRef = useRef(editStop);
+  editStopRef.current = editStop;
+  // THE OWNER'S CORRECTION, from the open stop (Hide everywhere, Fix the
+  // type). It is written first and applies to every day from then on; then
+  // this day is rebuilt exactly as Replace rebuilds it, and the receipt
+  // names the correction, its Undo taking it back. Replace's own gates are
+  // checked before anything is written. If another change starts while the
+  // correction is being saved, that change wins and the correction is taken
+  // back, so a correction never stands without the day that shows it.
+  const correctStop = async (identity: string, stopLabel: string, request: OwnerCorrectionRequest): Promise<OwnerCorrectionResult> => {
+    if (!identity || pendingStopEditRef.current || stopEditPending || dayIsStale || phase !== "done" ||
+        commitments[identity]?.kind === "pin") return "refused";
+    if (restoredAt) {
+      setStopEditError("rebuild_required");
+      return "refused";
+    }
+    if (mode === "near_me" && !nearMeCoords) {
+      setPositionNeeded(true);
+      return "refused";
+    }
+    const stop = routeStops.find((candidate: any) => String(candidate?.id ?? candidate?.place_id ?? candidate?.candidate_id ?? "") === identity);
+    const target = ownerCorrectionTarget(stop);
+    if (!target || target.id !== identity) return "refused";
+    const saved = await saveOwnerCorrection({
+      action: request.action, target, reason: request.reason,
+      ...(request.action === "set_type" ? { value: { osm: request.osm } } : {}),
+    });
+    if (saved.status !== "saved") return saved.status;
+    const receipt: OwnerCorrectionReceipt = { id: saved.id, action: request.action, label: stopLabel,
+      ...(request.action === "set_type" ? { type: request.type } : {}) };
+    editStopRef.current(identity, stopLabel, "replace", receipt);
+    // Read afresh: the edit just set it (or refused to).
+    const accepted = () => pendingStopEditRef.current?.correction?.id === saved.id;
+    if (accepted()) return "saved";
+    revokeOwnerCorrection(saved.id).catch(() => {});
+    return "refused";
+  };
   // Keep on a stop of the settled day on screen. That day already contains
   // the stop, so it already answers the pin: the Keep is remembered with the
   // day, carried by every later adjustment, and said by name, and nothing is
@@ -2964,6 +3035,27 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     } else {
       stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel}</>;
     }
+  }
+  // A change that carries an owner's correction says the correction first
+  // ("Hidden everywhere: Flat Service → Bric a Brac"), also when the day could
+  // not be rebuilt; and what came of taking it back, should that fail.
+  let correctionReceiptMessage: ReactNode = null;
+  const receiptCorrection = dayChange?.correction;
+  if (receiptCorrection) {
+    const lead = receiptCorrection.action === "hide"
+      ? t("Dold överallt", "Hidden everywhere")
+      : t(`Rättad till ${typeLabel(receiptCorrection.type, "sv").toLowerCase()}`, `Retyped as ${typeLabel(receiptCorrection.type, "en").toLowerCase()}`);
+    const replacement = stopEditFeedback?.correction?.id === receiptCorrection.id ? stopEditFeedback.replacementLabel : "";
+    correctionReceiptMessage = correctionUndo === "signed_out"
+      ? t("Rättelsen kunde inte ångras: du är inte inloggad som ägare längre. Logga in på /owner och ångra den där.",
+        "The correction could not be undone: you are no longer signed in as the owner. Sign in at /owner and undo it there.")
+      : correctionUndo === "failed"
+      ? t("Rättelsen kunde inte ångras. Försök igen om en stund.", "The correction could not be undone. Try again in a moment.")
+      : <>
+          <span className="font-bold text-parranda-ink">{lead}: </span>
+          {replacement ? `${receiptCorrection.label} → ${replacement}` : receiptCorrection.label}
+          {stopEditError && <>. {stopEditErrorMessage}</>}
+        </>;
   }
   const [dayChangeLine, dayRouteChange] = useMemo(() => {
     if (!dayChange) return [[], []];
@@ -3321,7 +3413,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       {receiptShown && dayChange && (
         <div role="status" className="flex items-start gap-2">
           <p className="min-w-0 flex-1 break-words py-3 text-13 leading-snug text-parranda-ink-soft">
-            {stopEditError ? stopEditErrorMessage : stopEditFeedback ? stopEditFeedbackMessage : <>
+            {correctionReceiptMessage ?? (stopEditError ? stopEditErrorMessage : stopEditFeedback ? stopEditFeedbackMessage : <>
               {/* A kept stop is named first and on its own: a Keep is never
                   read as, or hidden behind, whatever else changed. */}
               {keptNames.length > 0 && <>
@@ -3335,13 +3427,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
                 </span>
                 {dayChangeLine.join(" · ")}
               </>}
-            </>}
+            </>)}
           </p>
           <button
             type="button"
-            onClick={undoDayChange}
-            aria-label={t("Ångra ändringen", "Undo this change")}
-            className={buttonClass("quiet", "min-h-11 shrink-0 gap-1.5 px-2 text-13")}
+            {...busyButton(correctionUndo === "pending", () => { undoReceipt().catch(() => {}); })}
+            aria-label={dayChange.correction ? t("Ångra rättelsen och ändringen", "Undo the correction and this change") : t("Ångra ändringen", "Undo this change")}
+            className={buttonClass("quiet", "min-h-11 shrink-0 gap-1.5 px-2 text-13 aria-busy:cursor-progress")}
           >
             <UndoIcon className="h-3.5 w-3.5" />
             {t("Ångra", "Undo")}
@@ -3726,6 +3818,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           keepStop={keepStop}
           dismissStop={dismissStop}
           removeStop={removeStop}
+          correctStop={correctStop}
           editPending={stopEditPending || retainedInterestDay || staleNotice === "updating"}
           commit={commit}
           eveningEvent={eveningEvent}
