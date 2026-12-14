@@ -4,7 +4,7 @@
  * HTTP surface for the owner's corrections and the public "report a problem".
  *
  *   GET  /owner                               sign-in page
- *   GET  /api/owner/session                   { owner: true|false }
+ *   GET  /api/owner/session                   { owner, reports } (both booleans)
  *   POST /api/owner/session                   { key } → session cookie
  *   POST /api/owner/session/end               sign out
  *   GET  /api/owner/corrections               active corrections        (owner)
@@ -137,10 +137,12 @@ function createOwnerRoutes({ auth, corrections, reports, env = process.env, now 
     response.type("application/javascript").send(OWNER_SCRIPT);
   });
 
+  // Also tells the day view whether "Something wrong with this place?" can
+  // be offered: only when there is a queue to take the report.
   router.get("/api/owner/session", noStore, (request, response) => {
     const owner = auth.isOwner(request);
     if (owner) auth.renew(request, response);
-    response.json({ owner });
+    response.json({ owner, reports: Boolean(reports) });
   });
 
   router.post("/api/owner/session", noStore, sameOrigin, (request, response) => {

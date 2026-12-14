@@ -74,17 +74,17 @@ test('a malformed key hash turns the owner off instead of crashing the server', 
 
 test('sign-in: a wrong key is refused, the right key gives an HttpOnly, Strict session cookie', async t => {
   const { call, signIn, directory } = await startApp(t);
-  assert.deepEqual((await call('/api/owner/session')).body, { owner: false });
+  assert.deepEqual((await call('/api/owner/session')).body, { owner: false, reports: true });
   assert.equal((await call('/api/owner/session', { method: 'POST', body: { key: 'nope' } })).status, 401);
   const reply = await signIn();
   assert.equal(reply.status, 200);
   const cookie = reply.headers.get('set-cookie');
   assert.match(cookie, /^parranda_owner=\d+\.[\w-]+\.[\w-]+; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Strict/);
   assert.doesNotMatch(cookie, /Secure/, 'plain-http localhost cannot keep a Secure cookie');
-  assert.deepEqual((await call('/api/owner/session')).body, { owner: true });
+  assert.deepEqual((await call('/api/owner/session')).body, { owner: true, reports: true });
   assert.equal(fs.statSync(path.join(directory, SECRET_FILE)).mode & 0o777, 0o600);
   assert.equal((await call('/api/owner/session/end', { method: 'POST' })).status, 200);
-  assert.deepEqual((await call('/api/owner/session')).body, { owner: false });
+  assert.deepEqual((await call('/api/owner/session')).body, { owner: false, reports: true });
 });
 
 test('the session cookie is Secure on a public host', async t => {
@@ -111,10 +111,10 @@ test('a forged or expired cookie is not the owner', async t => {
   const [name, value] = cookie().split('=');
   const [expires, nonce] = value.split('.');
   setCookie(`${name}=${Number(expires) + 1000}.${nonce}.${value.split('.')[2]}`);
-  assert.deepEqual((await call('/api/owner/session')).body, { owner: false }, 'a later expiry breaks the signature');
+  assert.deepEqual((await call('/api/owner/session')).body, { owner: false, reports: true }, 'a later expiry breaks the signature');
   setCookie(`${name}=${value}`);
   clock += 31 * 24 * 60 * 60 * 1000;
-  assert.deepEqual((await call('/api/owner/session')).body, { owner: false }, 'thirty days later it has run out');
+  assert.deepEqual((await call('/api/owner/session')).body, { owner: false, reports: true }, 'thirty days later it has run out');
 });
 
 test('a session in use past half its life is renewed', async t => {
@@ -126,7 +126,7 @@ test('a session in use past half its life is renewed', async t => {
   const renewed = await call('/api/owner/session');
   assert.match(renewed.headers.get('set-cookie') || '', /Max-Age=2592000/);
   clock += 20 * 24 * 60 * 60 * 1000;
-  assert.deepEqual((await call('/api/owner/session')).body, { owner: true }, 'the renewed session outlives the first');
+  assert.deepEqual((await call('/api/owner/session')).body, { owner: true, reports: true }, 'the renewed session outlives the first');
 });
 
 test('the sixth sign-in try within 15 minutes is refused, even with the right key', async t => {

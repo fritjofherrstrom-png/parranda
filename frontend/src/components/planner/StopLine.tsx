@@ -63,6 +63,9 @@ import WalkingContinuation from "./WalkingContinuation";
 import { dayHasPhotos, normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle } from "../../lib/place-media.mjs";
 import { StopPhotoFigure, StopPhotoTile } from "./StopPhoto";
 import StopAbout from "./StopAbout";
+import PlaceReport from "./PlaceReport";
+import useOwnerSession from "./useOwnerSession";
+import { placeReportTarget } from "../../lib/owner-session.mjs";
 import DayCredits from "./DayCredits";
 
 type Leg = { km: number | null; minutes: number | null };
@@ -284,6 +287,9 @@ export default function StopLine({
   // Place media (docs/PLACE_MEDIA.md): rows carry a tile only on a day with at
   // least one photo; a day without photos renders exactly as before.
   const withPhotos = dayHasPhotos(split.core);
+  // Whether this server takes reports about a place (and, later, the owner's
+  // corrections): asked once per page, nothing shown until it answers.
+  const ownerAccess = useOwnerSession();
 
   // SCROLL STABILITY. Opening a stop closes the one that was open; when that
   // one sat above, its panel (photo, words, actions: easily 650px) left the
@@ -658,6 +664,7 @@ export default function StopLine({
           // The source's "closed that day" already says more than any arrival.
           const arrivalNote = hoursClosed && hoursLabel ? null : stopArrivalNote(stop, lang);
           const sourceLabel = stopSourceLabel(stop, lang);
+          const reportTarget = ownerAccess.reports ? placeReportTarget(stop) : null;
           // The row badge already names the kind; the open stop repeats it only
           // when the row kept something else (a specific second-hand category).
           const panelKindLabel = placeDetails.kindLabel && placeDetails.kindLabel !== stopKindLabel ? placeDetails.kindLabel : null;
@@ -965,7 +972,7 @@ export default function StopLine({
                     )}
                     </div>
                   </div>
-                  {(visitContent || sourceLabel || stop?.candidate_status === "partial") && (
+                  {(visitContent || sourceLabel || stop?.candidate_status === "partial" || reportTarget) && (
                     // The edit words and this summary are both 44px targets
                     // with their text centred, so the panel's gap-4 between
                     // them read as ~46px of blank, twice the panel's rhythm.
@@ -1005,6 +1012,9 @@ export default function StopLine({
                               : t(`Källa: ${sourceLabel}`, `Source: ${sourceLabel}`)}
                           </p>
                         )}
+                        {/* Last in the place's information: say what is wrong
+                            with it. Only where this server takes reports. */}
+                        {reportTarget && <PlaceReport key={reportTarget.id} target={reportTarget} t={t} />}
                       </div>
                     </details>
                   )}
