@@ -239,8 +239,10 @@ test("a landing cut short by a hidden map does not replay when the map is shown 
     await rebuild(page, map, "Fylld", composes, 1);
     await page.waitForFunction(() => window.__hiddenMidLanding === true);
     assert.equal(await page.evaluate(() => window.__runningWhenHidden), true, "the map was hidden mid-drop");
-    await page.waitForTimeout(50);
-    assert.equal(await map.locator(".route-map-pin-land").count(), 0, "the cut-short landing ends with the hidden map");
+    // animationcancel arrives with the next style update: wait for it, not a fixed time.
+    const ended = await page.waitForFunction(() => !document.querySelector("header [data-map-overview] .route-map-pin-land"), null, { timeout: 5_000 })
+      .then(() => true, () => false);
+    assert.equal(ended, true, "the cut-short landing ends with the hidden map");
     await map.evaluate((frame) => { frame.style.display = ""; });
     await page.waitForTimeout(100);
     const replaying = await map.evaluate((frame) => frame.getAnimations({ subtree: true })

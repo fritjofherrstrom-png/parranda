@@ -482,9 +482,11 @@ export default function RouteMap({
         disc.className = "route-map-marker route-map-marker--group";
         disc.textContent = label;
         element.append(disc);
-        // Drawn with a new route, a group pin lands with its first member.
+        // Drawn with a new route, a group pin lands with its first member,
+        // on a map that is showing (a pin drawn on a hidden map would only
+        // drop later, when the map is shown again).
         const landing = landingRef.current;
-        if (performance.now() < landing.until) {
+        if (performance.now() < landing.until && map.getContainer().getClientRects().length > 0) {
           const delays = group.members.flatMap((i) => (landing.delays.has(i) ? [landing.delays.get(i)!] : []));
           if (delays.length) land(disc, Math.min(...delays));
         }

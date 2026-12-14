@@ -84,4 +84,6 @@ test("only pins new to the map land, and they land in the route's order", () => 
   assert.match(routeMap, /disc\.classList\.remove\("route-map-pin-land"\);/);
   assert.match(routeMap, /disc\.addEventListener\("animationend", done\);/);
   assert.match(routeMap, /disc\.addEventListener\("animationcancel", done\);/);
+  // A hidden map lands no new group pin: it would only drop when shown again.
+  assert.match(routeMap, /performance\.now\(\) < landing\.until && map\.getContainer\(\)\.getClientRects\(\)\.length > 0/);
 });
