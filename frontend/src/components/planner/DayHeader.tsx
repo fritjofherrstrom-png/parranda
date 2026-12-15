@@ -514,6 +514,7 @@ export function DayActions({
   publishedEnd,
   stale = false,
   sharingNote = null,
+  sharePendingNote = null,
   saveError = null,
 }: {
   t: Translate;
@@ -533,6 +534,8 @@ export function DayActions({
   stale?: boolean;
   /** Why this day cannot be shared exactly; shown under Share while it is unavailable. */
   sharingNote?: ReactNode;
+  /** The exact link is still being published (Live settling): said quietly in Share's own place, never as a refusal. */
+  sharePendingNote?: ReactNode;
   /** The day could not be saved on this device; shown under Save. */
   saveError?: ReactNode;
 }) {
@@ -695,6 +698,14 @@ export function DayActions({
             <IconSwap state={shareCopied ? "copied" : "share"}>{shareCopied ? <CheckIcon className="h-4 w-4" /> : <ShareIcon />}</IconSwap>
             {shareCopied ? t("Länk kopierad", "Link copied") : t("Dela", "Share")}
           </button>
+        )}
+        {/* While the link is being published the note holds Share's half,
+            at its height, so the button lands where the words were and
+            nothing below moves. */}
+        {!canShare && sharePendingNote && (
+          <p role="status" className="flex min-h-11 items-center justify-center px-2 text-center text-13 leading-snug text-parranda-ink-meta">
+            {sharePendingNote}
+          </p>
         )}
       </div>
       {/* One live region, always mounted, so the note is announced when

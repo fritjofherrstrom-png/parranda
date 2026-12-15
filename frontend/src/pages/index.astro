@@ -1,23 +1,26 @@
 ---
 // The landing — the new frontend's second production surface (served by Express
 // at GET /; see docs/FRONTEND_MIGRATION_CONTRACT.md).
-// The shell is bare: copy lives in the island (client-side lang per the language
-// contract), and the CITY REGISTRY is injected by Express at serve time by
-// replacing the __PARRANDA_LANDING_REGISTRY__ token below — a city is data,
-// never code, and the static build never hardcodes one.
+// Built once per language: this is the English page, src/pages/sv/index.astro
+// the Swedish one, and Express serves the one `?lang=` asks for, so the title
+// and the heading in the server HTML already speak it. The CITY REGISTRY is
+// injected by Express at serve time by replacing the __PARRANDA_LANDING_REGISTRY__
+// token below — a city is data, never code, and the static build never
+// hardcodes one.
 import Shell from "../layouts/Shell.astro";
 import LandingHero from "../components/LandingHero";
+import { landingPageCopy } from "../lib/page-copy.mjs";
+
+const lang = "en";
+const copy = landingPageCopy(lang);
 ---
 
-<Shell
-  title="Parranda — Next stop?"
-  description="Type any city. Parranda builds a day with the right rhythm, neighborhoods and timing."
->
+<Shell lang={lang} title={copy.title} description={copy.description}>
   <script is:inline slot="head">
     // Express replaces the QUOTED token with the real registry JSON at serve
     // time. Unreplaced (astro dev / flag off) it stays a harmless string — the
     // island type-guards and treats it as an empty registry.
     window.__PARRANDA_CITIES__ = "__PARRANDA_LANDING_REGISTRY__";
   </script>
-  <LandingHero client:load />
+  <LandingHero client:load lang={lang} />
 </Shell>

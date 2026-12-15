@@ -14,6 +14,7 @@
 
 import { walkingDistanceLabel } from "./route-context-view.mjs";
 import { liveStopChoiceId } from "./live-stop-choice.mjs";
+import { parrandaChoiceView } from "./parranda-choice.mjs";
 
 
 function primaryRoute(entry) {
@@ -78,6 +79,15 @@ function newlyPinned(previous, next, afterStops) {
   return names;
 }
 
+// "Parranda chooses": the interests Parranda picked for this day, in its own
+// order, read from the day's published choice. Null when the day did not ask
+// Parranda to choose, or the server did not choose for it.
+function parrandaPicks(entry) {
+  if (entry?.inputs?.intentMode !== "parranda_chooses") return null;
+  const view = parrandaChoiceView(entry?.safeResponse?.agnostic_route_output_experiment?.parranda_chooses);
+  return view ? view.picks.map((pick) => pick.key) : null;
+}
+
 /**
  * @param {object|null} previous  the saved entry of the day that was on screen
  * @param {object|null} next      the saved entry of the day that replaced it
@@ -112,13 +122,20 @@ export function describeDayChange(previous, next, { cause = null, trigger = null
       : null;
   const wasPicks = Array.isArray(was.selected) ? was.selected : [];
   const nowPicks = Array.isArray(now.selected) ? now.selected : [];
+  const chosenBefore = parrandaPicks(previous);
+  const chosenNow = parrandaPicks(next);
+  const parrandaChose = chosenNow && (!chosenBefore || chosenBefore.join("|") !== chosenNow.join("|")) ? chosenNow : null;
 
   return {
     inputs: {
       walk,
       day,
       picksAdded: nowPicks.filter((key) => !wasPicks.includes(key)),
-      picksRemoved: wasPicks.filter((key) => !nowPicks.includes(key)),
+      // Handing the choice to Parranda clears the reader's own picks, but it
+      // does not take them away: the line says what Parranda chose instead,
+      // never "− Food & drink" for an interest Parranda may well have picked.
+      picksRemoved: parrandaChose ? [] : wasPicks.filter((key) => !nowPicks.includes(key)),
+      parrandaChose,
     },
     stops: {
       added,
@@ -144,6 +161,12 @@ export function describeDayChange(previous, next, { cause = null, trigger = null
   };
 }
 
+// "A, B and C" / "A, B och C": a choice read as one phrase, not a list of signs.
+function listPhrase(names, sv) {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} ${sv ? "och" : "and"} ${names.at(-1)}`;
+}
+
 /**
  * The change as short phrases in the page's language, most specific first:
  * the inputs the user touched, then what the route did. Labels for walks,
@@ -162,8 +185,17 @@ export function dayChangeSegments(change, { lang = "en", walkLabel = (key) => ke
 
   if (change.cause === "live") segments.push(sv ? "Live: evenemang tillagt" : "Live: event added");
 
-  if (inputs.walk) segments.push(`${walkLabel(inputs.walk.from)} → ${walkLabel(inputs.walk.to)}`);
+  // Handing the day to Parranda also hands it the rhythm ("free", itself
+  // labelled "Parranda chooses"): said once, by what Parranda chose.
+  const rhythmHandedOver = Boolean(inputs.parrandaChose) && inputs.walk?.to === "free";
+  if (inputs.walk && !rhythmHandedOver) segments.push(`${walkLabel(inputs.walk.from)} → ${walkLabel(inputs.walk.to)}`);
   if (inputs.day) segments.push(`${dayLabel(inputs.day.from)} → ${dayLabel(inputs.day.to)}`);
+  if (inputs.parrandaChose) {
+    const names = inputs.parrandaChose.map(pickLabel);
+    segments.push(names.length
+      ? `${sv ? "Parranda valde" : "Parranda chose"} ${listPhrase(names, sv)}`
+      : sv ? "Parranda valde en blandad dag" : "Parranda chose a mixed day");
+  }
   for (const key of inputs.picksAdded) segments.push(`+ ${pickLabel(key)}`);
   for (const key of inputs.picksRemoved) segments.push(`− ${pickLabel(key)}`);
 
@@ -189,4 +221,24 @@ export function dayChangeSegments(change, { lang = "en", walkLabel = (key) => ke
   }
   if (stops.reordered) segments.push(sv ? "samma stopp i ny ordning" : "same stops, new order");
   return segments;
+}
+
+/**
+ * Whether a stop edit moved the stops it kept. Replace and Remove keep every
+ * other stop, so "Replaced: A → B" alone reads as one slot changing; when the
+ * new day puts the kept stops in another order, or the replacement in another
+ * slot, the receipt has to say so. Compared by order only, among the stops
+ * both days hold.
+ *
+ * @param {string[]} before  the day's stop ids when the edit was asked
+ * @param {string[]} after   the new day's stop ids
+ * @param {{ edited: string, replacement?: string | null }} edit
+ */
+export function stopEditReordered(before, after, { edited, replacement = null }) {
+  const expected = before.flatMap((id) => (id === edited ? (replacement ? [replacement] : []) : [id]));
+  const inAfter = new Set(after);
+  const inExpected = new Set(expected);
+  const kept = expected.filter((id) => inAfter.has(id));
+  const now = after.filter((id) => inExpected.has(id));
+  return kept.length > 1 && kept.join("\u0000") !== now.join("\u0000");
 }

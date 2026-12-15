@@ -1331,11 +1331,21 @@ function isDogfoodUiEnabled(env) {
 // (static output cannot read query params) and the CITY REGISTRY injected by
 // replacing the QUOTED token (a city is data, never baked into the static build).
 function renderLandingV2Shell(html, { lang, registryJson } = {}) {
-  const uiLang = normalizeLanguage(lang);
-  return String(html)
-    .replace('<html lang="en">', `<html lang="${escapeHtml(uiLang)}">`)
+  return renderAnywhereV2Shell(html, { lang })
     .split('"__PARRANDA_LANDING_REGISTRY__"')
     .join(registryJson || "{}");
+}
+
+// The static build ships each page once per language (frontend/src/pages and
+// frontend/src/pages/sv): the Swedish page has its title, heading and island
+// props in Swedish, so the HTML speaks the requested language before React
+// loads. A build without the Swedish page still serves the default one.
+function localizedBuildPage(dir, relativePath, lang) {
+  if (normalizeLanguage(lang) === "sv") {
+    const swedish = path.join(dir, "sv", relativePath);
+    if (fs.existsSync(swedish)) return swedish;
+  }
+  return path.join(dir, relativePath);
 }
 
 function renderDogfoodShell({ lang = "en" } = {}) {
@@ -1630,7 +1640,7 @@ function buildApp({
       return;
     }
     response.type("html").send(
-      renderLandingV2Shell(fs.readFileSync(landingV2Html, "utf8"), {
+      renderLandingV2Shell(fs.readFileSync(localizedBuildPage(anywhereV2Dir, "index.html", request.query?.lang), "utf8"), {
         lang: request.query?.lang,
         registryJson: serializeInlineJson(buildLandingCityRegistry(normalizeLanguage(request.query?.lang))),
       }),
@@ -1693,7 +1703,7 @@ function buildApp({
       return;
     }
     response.type("html").send(
-      renderAnywhereV2Shell(fs.readFileSync(anywhereV2Html, "utf8"), {
+      renderAnywhereV2Shell(fs.readFileSync(localizedBuildPage(anywhereV2Dir, path.join("anywhere", "index.html"), request.query?.lang), "utf8"), {
         lang: request.query?.lang,
       }),
     );

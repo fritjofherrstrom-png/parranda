@@ -20,6 +20,7 @@ import PlaceSearchField, { type PlaceSuggestion } from "./PlaceSearchField";
 import { storePlaceChoice } from "../lib/place-choice.mjs";
 import { isComposedEntry, LAST_KEY, SAVED_KEY } from "../lib/anywhere-storage.mjs";
 import { dayStationLine } from "../lib/day-summary.mjs";
+import { landingPageCopy } from "../lib/page-copy.mjs";
 import AppBar from "./shared/AppBar";
 import { ChevronRightIcon, CrosshairIcon } from "./shared/icons";
 import { busyButton, buttonClass, dataLine, pressRow } from "./shared/ui";
@@ -95,7 +96,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     if (q === "sv" || q === "en") setLang(q);
   }, []);
   useEffect(() => {
-    document.title = lang === "sv" ? "Parranda — Nästa stopp?" : "Parranda — Next stop?";
+    document.title = landingPageCopy(lang).title;
     document.documentElement.lang = lang;
   }, [lang]);
 

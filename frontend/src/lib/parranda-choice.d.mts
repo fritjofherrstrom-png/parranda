@@ -18,4 +18,8 @@ export interface ParrandaChoiceView {
   note: string | null;
 }
 
-export declare function parrandaChoiceView(block: unknown, lang?: "sv" | "en"): ParrandaChoiceView | null;
+export declare function parrandaChoiceView(
+  block: unknown,
+  lang?: "sv" | "en",
+  options?: { day?: "today" | "tomorrow" | null },
+): ParrandaChoiceView | null;

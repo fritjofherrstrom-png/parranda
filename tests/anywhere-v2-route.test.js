@@ -69,6 +69,31 @@ test("/anywhere serves the new frontend unconditionally — no flag, request-tim
   }
 });
 
+test("/anywhere?lang=sv serves the Swedish build, so the server HTML is Swedish before React loads", async () => {
+  // Audit 15 Dec (P2.5): `lang="sv"` on the tag, but "Parranda — any city" in the title.
+  const dist = makeDist();
+  fs.mkdirSync(path.join(dist, "sv", "anywhere"), { recursive: true });
+  fs.writeFileSync(path.join(dist, "sv", "anywhere", "index.html"),
+    '<!doctype html><html lang="sv"><head><title>Parranda — planera plats</title></head><body>SV-ANYWHERE</body></html>');
+  try {
+    await withServer({ anywhereV2Dir: dist }, async (server) => {
+      const swedish = await get(server, "/anywhere?place=Lyon&lang=sv");
+      assert.equal(swedish.status, 200);
+      assert.match(swedish.body, /SV-ANYWHERE/);
+      assert.match(swedish.body, /<html lang="sv">/);
+      assert.match(swedish.body, /<title>Parranda — planera plats<\/title>/);
+
+      for (const query of ["&lang=en", "", "&lang=fr"]) {
+        const english = await get(server, `/anywhere?place=Lyon${query}`);
+        assert.match(english.body, /NEW-FRONTEND-ANYWHERE/, `English build for "${query}"`);
+        assert.match(english.body, /<html lang="en">/);
+      }
+    });
+  } finally {
+    fs.rmSync(dist, { recursive: true, force: true });
+  }
+});
+
 test("/labs/anywhere preserves planner intent and sends bare entry directly home", async () => {
   const dist = makeDist();
   try {

@@ -6,6 +6,7 @@ import {
   routePreferenceCoverage,
   routeTimeAnchoring,
   walkingDistanceLabel,
+  walkingLegDistanceLabel,
 } from "../src/lib/route-context-view.mjs";
 
 test("route context excludes route stops by stable id and normalized name", () => {
@@ -141,6 +142,23 @@ test("walking distances never render a broken zero-kilometre leg", () => {
   assert.equal(walkingDistanceLabel(0.84, "sv"), "0,8 km");
   assert.equal(walkingDistanceLabel(1.26, "en"), "1.3 km");
   assert.equal(walkingDistanceLabel(null, "sv"), "");
+});
+
+test("a walk between stops keeps one unit: a zero-kilometre leg reads < 100 m, never < 0,1 km beside metres", () => {
+  // Audit 15 Dec (P2.4): "400 m" and "< 0,1 km" in the same list.
+  for (const lang of ["sv", "en"]) {
+    assert.equal(walkingLegDistanceLabel(0, lang), "< 100 m");
+    assert.equal(walkingLegDistanceLabel(0.04, lang), "< 100 m");
+    assert.equal(walkingLegDistanceLabel(0.05, lang), "100 m");
+    assert.equal(walkingLegDistanceLabel(0.43, lang), "400 m");
+    assert.equal(walkingLegDistanceLabel(0.84, lang), "800 m");
+    assert.equal(walkingLegDistanceLabel(null, lang), "");
+    assert.equal(walkingLegDistanceLabel(-1, lang), "");
+  }
+  // A leg that rounds up to a whole kilometre is said in kilometres, not "1000 m".
+  assert.equal(walkingLegDistanceLabel(0.97, "sv"), "1 km");
+  assert.equal(walkingLegDistanceLabel(1.26, "sv"), "1,3 km");
+  assert.equal(walkingLegDistanceLabel(1.26, "en"), "1.3 km");
 });
 
 test("composed-route coverage uses route stop evidence and normalizes planner aliases", () => {

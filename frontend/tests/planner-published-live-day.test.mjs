@@ -42,6 +42,9 @@ test('legacy completion without a snapshot keeps its omitted fields and cannot S
     if (upgrade) await relay(h, backend.server, upgrade);
     assert.equal(Object.hasOwn(h.readStorage(LAST_KEY).safeResponse, 'day_snapshot'), false, 'legacy envelopes must not acquire new fields');
     assert.ok(!button(h, /^Share/));
+    // Settled without a publication: now it is a refusal, said as one.
+    assert.match(h.text(), /Exact sharing is unavailable/);
+    assert.doesNotMatch(h.text(), /Sharing will be ready shortly/);
   } finally { await h.unmount(); }
 });
 
@@ -58,6 +61,9 @@ test('mounted original pending → real configured healthy empty → completion 
     assert.equal(original.live_events.pending, true);
     assert.equal(original.day_snapshot.state, 'unavailable');
     assert.ok(!button(h, /^Share/) || button(h, /^Share/).disabled, 'pending original cannot Share');
+    // Audit 15 Dec (P2.1): Live still settling is not a refusal.
+    assert.match(h.text(), /Sharing will be ready shortly/, 'pending publication is said as pending');
+    assert.doesNotMatch(h.text(), /Exact sharing is unavailable/, 'no refusal while Live is settling');
     await h.clock.advance(2000);
     const pending = h.fetchMock.calls.find(c => c.url === '/api/planner-live-completion');
     assert.ok(pending, 'actual original capability is followed');
@@ -82,6 +88,7 @@ test('mounted original pending → real configured healthy empty → completion 
     assert.equal(JSON.stringify(remembered).includes(original.live_completion.token), false);
     assert.equal(JSON.stringify(remembered).includes('live_completion'), false);
     assert.ok(button(h, /^Share/) && !button(h, /^Share/).disabled, 'Share binds visible route plus installed terminal Live');
+    assert.doesNotMatch(h.text(), /Sharing will be ready shortly|Exact sharing is unavailable/, 'the note leaves when Share lands');
     const copied = [];
     Object.defineProperty(h.window.navigator, 'clipboard', { value: { writeText: async s => copied.push(s) } });
     await click(h, button(h, /^Share/));

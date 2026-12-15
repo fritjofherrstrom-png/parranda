@@ -156,6 +156,21 @@ export function walkingDistanceLabel(km, lang = "en") {
 }
 
 /**
+ * The walk between two stops, as the line reads it: under a kilometre in
+ * metres, to the nearest hundred the estimate already has, so every leg in
+ * one list speaks the same unit ("400 m" never sits beside "< 0,1 km"). A leg
+ * that rounds to nothing is "< 100 m" in both languages; a kilometre or more
+ * is the ordinary distance label.
+ */
+export function walkingLegDistanceLabel(km, lang = "en") {
+  if (!Number.isFinite(km) || km < 0) return "";
+  const metres = Math.round(km * 10) * 100;
+  if (metres === 0) return "< 100 m";
+  if (metres < 1000) return `${metres} m`;
+  return walkingDistanceLabel(km, lang);
+}
+
+/**
  * Coverage truth for a composed route. District/place structure is a broader
  * candidate universe and must not be used to claim what the selected route
  * covers or misses.

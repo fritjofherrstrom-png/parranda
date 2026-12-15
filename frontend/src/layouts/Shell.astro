@@ -1,8 +1,9 @@
 ---
 // The one document shell both islands share: fonts, tokens, Tailwind and the
-// theme choice. Express mutates the built HTML at serve time (the request-time
-// `<html lang>`, the landing's city registry), so the opening tag stays exactly
-// `<html lang="en">` — server/app.js replaces that literal.
+// theme choice. Each page is built once per language and the shell writes
+// that language into `<html lang>`; Express serves the page `?lang=` asks for
+// and still sets the request-time `<html lang>` (and the landing's city
+// registry) at serve time.
 //
 // THEME. "Linje" follows the day: the light theme by day and the dark one in
 // the evening, from the reader's own clock — unless they chose one with the
@@ -16,11 +17,12 @@ import "../styles/tailwind.css";
 interface Props {
   title: string;
   description: string;
+  lang?: "en" | "sv";
 }
-const { title, description } = Astro.props;
+const { title, description, lang = "en" } = Astro.props;
 ---
 
-<html lang="en">
+<html lang={lang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

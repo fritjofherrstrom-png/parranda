@@ -1,21 +1,23 @@
 ---
 // The any-city planner — the new frontend's first production-capable surface.
-// The shell is intentionally BARE: all copy lives in the island. Express owns
-// the request-time <html lang> contract for /anywhere because static Astro
-// output cannot read query params directly. The island draws its own <main>
-// after the app bar, so navigation is not part of the page's main content
-// (the same order as the landing). From 64rem the wrapper steps aside
-// (no width cap, no padding): the planner draws its own two columns, the day
-// with its own gutters and the map as a pane to the window's edges.
+// The shell is intentionally BARE: all copy lives in the island. Static Astro
+// output cannot read query params, so the page is built once per language
+// (this English one and src/pages/sv/anywhere.astro) and Express serves the
+// one `?lang=` asks for, with the request-time <html lang>. The island draws
+// its own <main> after the app bar, so navigation is not part of the page's
+// main content (the same order as the landing). From 64rem the wrapper steps
+// aside (no width cap, no padding): the planner draws its own two columns, the
+// day with its own gutters and the map as a pane to the window's edges.
 import Shell from "../layouts/Shell.astro";
 import AnywherePlanner from "../components/AnywherePlanner";
+import { plannerPageCopy } from "../lib/page-copy.mjs";
+
+const lang = "en";
+const copy = plannerPageCopy(lang);
 ---
 
-<Shell
-  title="Parranda — any city"
-  description="Type any city. Parranda builds a day with the right rhythm, neighborhoods and timing — extra curated in Barcelona and Rome."
->
+<Shell lang={lang} title={copy.title} description={copy.description}>
   <div class="mx-auto flex w-full max-w-2xl flex-col px-4 pb-16 pt-3 sm:px-6 lg:max-w-none lg:px-0 lg:pb-0 lg:pt-0">
-    <AnywherePlanner client:load />
+    <AnywherePlanner client:load lang={lang} />
   </div>
 </Shell>

@@ -72,9 +72,18 @@ function placesCopy(evidence, lang) {
   return lang === "en" ? `${n} places nearby` : `${n} platser i närheten`;
 }
 
-function reasonCopy(code, evidence, lang) {
+// The server's event is the planned day's evening event (its code says
+// "today" from the plan's side). Said from the reader's side: tonight only
+// when the plan is for today, never on tomorrow's plan.
+function eventCopy(day, en) {
+  if (day === "today") return en ? "Fits tonight's event" : "Passar kvällens evenemang";
+  if (day === "tomorrow") return en ? "Fits tomorrow evening's event" : "Passar evenemanget i morgon kväll";
+  return en ? "Fits the evening's event" : "Passar evenemanget på kvällen";
+}
+
+function reasonCopy(code, evidence, lang, day) {
   const en = lang === "en";
-  if (code === "matches_live_event_today") return en ? "Fits tonight's event" : "Passar kvällens evenemang";
+  if (code === "matches_live_event_today") return eventCopy(day, en);
   if (code === "rain_favors_indoor") return en ? "Indoors while it rains" : "Inomhus när det regnar";
   if (code === "pleasant_weather_favors_outdoor") return en ? "Good weather outside" : "Fint väder ute";
   if (code.startsWith("fits_")) {
@@ -106,13 +115,18 @@ function noteCopy(status, pickCount, lang) {
 }
 
 /**
+ * @param {unknown} block
+ * @param {"sv" | "en"} [lang]
+ * @param {{ day?: "today" | "tomorrow" | null }} [options]  which day the plan
+ *   is for, from the reader's side; anything else (a saved past day, a later
+ *   date, unknown) names no day.
  * @returns {null | {
  *   status: string,
  *   picks: Array<{ key: string, label: string, reason: string | null }>,
  *   note: string | null,
  * }}
  */
-export function parrandaChoiceView(block, lang = "en") {
+export function parrandaChoiceView(block, lang = "en", { day = null } = {}) {
   if (!block || typeof block !== "object" || block.mode !== PARRANDA_CHOOSES) return null;
   const status = typeof block.status === "string" ? block.status : null;
   if (!status || status === "ignored_explicit_preferences") return null;
@@ -126,7 +140,7 @@ export function parrandaChoiceView(block, lang = "en") {
       return {
         key: entry.intent,
         label: lang === "en" ? pref.en : pref.sv,
-        reason: code ? reasonCopy(code, entry.evidence, lang) : null,
+        reason: code ? reasonCopy(code, entry.evidence, lang, day) : null,
       };
     });
   return { status, picks, note: noteCopy(status, picks.length, lang) };

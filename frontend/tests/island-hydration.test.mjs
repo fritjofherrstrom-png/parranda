@@ -220,6 +220,53 @@ test("the planner hydrates cleanly on a shared link", async (t) => {
 });
 
 // --------------------------------------------------------------------------
+// The Swedish build (src/pages/sv): Express serves it for ?lang=sv, so the
+// server HTML is Swedish and the island's first render must be too.
+// --------------------------------------------------------------------------
+
+test("the Swedish landing ships its heading in Swedish and hydrates into it", async (t) => {
+  // Audit 15 Dec (P2.5): `<html lang="sv">` around an English "Next stop?".
+  const h = await renderAndHydrate({
+    entry: "components/LandingHero.tsx",
+    props: { lang: "sv" },
+    url: "http://localhost/?lang=sv",
+    injected: { __PARRANDA_CITIES__: INJECTED_CITIES },
+  });
+  t.after(() => h.cleanup());
+
+  assert.match(h.serverHtml, /<h1[^>]*>Nästa /, "the server HTML's h1 is Swedish");
+  assert.doesNotMatch(h.serverHtml, /Next |Type a city/, "no English left in the Swedish build");
+  assert.deepEqual(hydrationComplaints(h), [], "the Swedish build and the first Swedish render agree");
+});
+
+test("the Swedish planner page hydrates cleanly from its Swedish build", async (t) => {
+  const h = await renderAndHydrate({
+    entry: "components/AnywherePlanner.tsx",
+    props: { lang: "sv" },
+    url: "http://localhost/anywhere?place=Malm%C3%B6&lang=sv",
+  });
+  t.after(() => h.cleanup());
+
+  assert.doesNotMatch(h.serverHtml, /Preparing your day/, "the planner's first frame is Swedish");
+  assert.deepEqual(hydrationComplaints(h), [], "the Swedish planner build and its first render agree");
+});
+
+test("each page is built in both languages with its title in that language", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { landingPageCopy, plannerPageCopy } = await import("../src/lib/page-copy.mjs");
+  assert.equal(landingPageCopy("sv").title, "Parranda — Nästa stopp?");
+  assert.equal(landingPageCopy("en").title, "Parranda — Next stop?");
+  assert.equal(plannerPageCopy("sv").title, "Parranda — planera plats");
+  assert.equal(plannerPageCopy("en").title, "Parranda — plan this place");
+  for (const [page, lang] of [["index.astro", "en"], ["anywhere.astro", "en"], ["sv/index.astro", "sv"], ["sv/anywhere.astro", "sv"]]) {
+    const source = await readFile(new URL(`../src/pages/${page}`, import.meta.url), "utf8");
+    assert.match(source, new RegExp(`const lang = "${lang}";`), `${page} is the ${lang} build`);
+    assert.match(source, /<Shell lang=\{lang\}/, `${page} writes its language into <html lang>`);
+    assert.match(source, /client:load lang=\{lang\}/, `${page} hydrates its island in that language`);
+  }
+});
+
+// --------------------------------------------------------------------------
 // The rule itself, so a future island cannot reintroduce this quietly.
 // --------------------------------------------------------------------------
 
