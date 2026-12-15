@@ -45,6 +45,7 @@ const { createSourceCache } = require("./source-cache");
 const { createSharedRateGate } = require("./shared-rate-gate");
 const { parsePlaceRef, isLinkablePlace } = require("./place-ref");
 const { createHash } = require("node:crypto");
+const { fromProviderResult, resolveWithStatus } = require("./place-resolver-status");
 
 const NOMINATIM_ENDPOINT = "https://nominatim.openstreetmap.org/search";
 const NOMINATIM_REVERSE_ENDPOINT = "https://nominatim.openstreetmap.org/reverse";
@@ -619,6 +620,16 @@ function createNominatimPlaceResolver({
     return execute();
   }
 
+  function mapSearchRows(rows) {
+    // Both language pages must meet the same evidence contract before mapping.
+    const coordinateValue = value => (typeof value === 'number' && Number.isFinite(value)) ||
+      (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
+    return rows.filter(row => row && typeof row === 'object' && !Array.isArray(row) &&
+      coordinateValue(row.lat) && coordinateValue(row.lon) &&
+      Math.abs(Number(row.lat)) <= 90 && Math.abs(Number(row.lon)) <= 180)
+      .map(toRawCandidate).filter(candidate => typeof candidate?.label === 'string' && candidate.label.trim() !== '');
+  }
+
   async function fetchAndMapQueued(query, context) {
     const startedAt = now();
     let providerUrl;
@@ -641,7 +652,9 @@ function createNominatimPlaceResolver({
       return url;
     });
     if (!result.ok || !Array.isArray(result.data)) return { ok: false, candidates: [] };
-    const raw = result.data.map(toRawCandidate).filter(Boolean);
+    // Malformed rows are not evidence of absence (nor coordinates at zero).
+    const raw = mapSearchRows(result.data);
+    const validRows = raw.length === result.data.length;
     let classified = classifyConfidences(raw, query, context);
     // UI language can translate administrative names while the qualified query
     // contains native names. One native-language read may corroborate aliases,
@@ -660,7 +673,10 @@ function createNominatimPlaceResolver({
       if (!native.ok || !Array.isArray(native.data)) {
         return { ok: false, candidates: classified.map(finalizeCandidate) };
       }
-      const nativeRows = native.data.map(toRawCandidate).filter(Boolean);
+      const nativeRows = mapSearchRows(native.data);
+      if (nativeRows.length !== native.data.length) {
+        return { ok: false, candidates: classified.map(finalizeCandidate) };
+      }
       for (const candidate of raw) {
         const aliases = nativeRows.find(other => other.osm_ref === candidate.osm_ref &&
           candidate.admin_context?.country_code &&
@@ -670,7 +686,7 @@ function createNominatimPlaceResolver({
       }
       classified = classifyConfidences(raw, query, context);
     }
-    return { ok: true, candidates: classified.map(finalizeCandidate) };
+    return { ok: validRows, candidates: classified.map(finalizeCandidate) };
   }
 
   async function fetchCoordinateContextQueued(coords, language) {
@@ -756,20 +772,26 @@ function createNominatimPlaceResolver({
   }
 
   async function resolvePlace(rawQuery, options = {}) {
+    return (await resolvePlace.resolveWithStatus(rawQuery, options)).candidates;
+  }
+
+  resolvePlace.resolveWithStatus = async function(rawQuery, options = {}) {
     const query = normalizeQuery(rawQuery);
-    if (!query) return [];
+    if (!query) return { status: 'ok', candidates: [] };
     // An invalid configured endpoint fails closed without ever calling fetch.
-    if (!endpointValid) return [];
+    if (!endpointValid) return { status: 'unavailable', candidates: [] };
     const context = { language: normalizeLanguage(options.language), near: normalizeBias(options.near), purpose: options.purpose === "event_venue" ? "event_venue" : "place" };
     const queryIdentity = createHash("sha256").update(JSON.stringify([query.toLowerCase(), context.language, context.near, context.purpose])).digest("hex");
-    const key = `v8:${endpointIdentity}:${queryIdentity}`;
+    // Search-only revision: bypass formerly cached malformed-as-empty replies.
+    // Keep the namespace and lookup/reverse keys so exact identity paths stay unchanged.
+    const key = `v9:${endpointIdentity}:${queryIdentity}`;
     const result = await cache.get(
       key,
       () => enqueueProviderTask(() => fetchAndMapQueued(query, context)),
       { shouldStore: (value) => value && value.ok === true },
     );
-    return clone(Array.isArray(result?.candidates) ? result.candidates : []);
-  }
+    return clone(fromProviderResult(result));
+  };
 
   resolvePlace.resolveCoordinates = async function resolveCoordinates(rawCoordinates, context = {}) {
     const lat = Number(rawCoordinates?.lat);
@@ -898,26 +920,18 @@ function composePlaceResolvers(primaryResolver, fallbackResolver) {
   if (typeof primaryResolver !== "function") return typeof fallbackResolver === "function" ? fallbackResolver : null;
   if (typeof fallbackResolver !== "function") return primaryResolver;
   const resolveAcrossSources = async function resolveAcrossSources(query, context = {}) {
-    let primary = [];
-    try {
-      const result = await primaryResolver(query, context);
-      primary = normalizeResolverCandidates(result);
-    } catch (_error) {
-      primary = [];
-    }
-    // A strong primary set includes intentional ambiguity. Keep it intact so
-    // the shared intake can fail closed instead of asking a fallback to choose.
-    if (primary.some(hasAnchorConfidence)) return primary;
-
-    let fallback = [];
-    try {
-      const result = await fallbackResolver(query, context);
-      fallback = normalizeResolverCandidates(result);
-    } catch (_error) {
-      fallback = [];
-    }
-    if (fallback.some(hasAnchorConfidence)) return fallback;
-    return primary.length ? primary : fallback;
+    return (await resolveAcrossSources.resolveWithStatus(query, context)).candidates;
+  };
+  resolveAcrossSources.resolveWithStatus = async (query, context = {}) => {
+    const primary = await resolveWithStatus(primaryResolver, query, context);
+    // Strong primary sets include deliberate ambiguity; fallback cannot choose.
+    if (primary.candidates.some(hasAnchorConfidence)) return primary;
+    const fallback = await resolveWithStatus(fallbackResolver, query, context);
+    if (fallback.candidates.some(hasAnchorConfidence)) return { status: 'ok', candidates: fallback.candidates };
+    return {
+      status: primary.status === 'ok' && fallback.status === 'ok' ? 'ok' : 'unavailable',
+      candidates: primary.candidates.length ? primary.candidates : fallback.candidates,
+    };
   };
   if (typeof primaryResolver.resolveCoordinates === "function") {
     resolveAcrossSources.resolveCoordinates = (...args) => primaryResolver.resolveCoordinates(...args);
@@ -926,11 +940,6 @@ function composePlaceResolvers(primaryResolver, fallbackResolver) {
     resolveAcrossSources.lookupRef = (...args) => primaryResolver.lookupRef(...args);
   }
   return resolveAcrossSources;
-}
-
-function normalizeResolverCandidates(value) {
-  if (Array.isArray(value)) return value.filter((candidate) => candidate && typeof candidate === "object");
-  return value && typeof value === "object" ? [value] : [];
 }
 
 function hasAnchorConfidence(candidate) {

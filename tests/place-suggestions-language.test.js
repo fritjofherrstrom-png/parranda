@@ -16,7 +16,9 @@ test('UI language never forces translated source names in geographic suggestions
   const result=await suggestions('Göteborg',{language,near:{lat:57.707,lng:11.967}});
   assert.equal(result.status,'ready');
   assert.equal(result.choices[0].candidate.osm_ref,'node/25930131');
-  assert.equal(urls.length,1,'one request per query, without a language fallback');
+  assert.equal(urls.length,2,'canonical plus bounded English enrichment for a saturated settlement page');
+  assert.equal(urls[1].searchParams.get('lang'),'en','enrichment is fixed English, never the UI language');
+  assert.equal(urls[1].searchParams.get('limit'),'20');
   assert.equal(urls[0].searchParams.get('lang'),null,`${language} UI must retain source-owned local names`);
   assert.equal(urls[0].searchParams.get('q'),'Göteborg');
   assert.equal(urls[0].searchParams.get('limit'),'20');
@@ -50,6 +52,6 @@ test('English UI with a native query preserves the actual city and its receipt t
   assert.equal(selected.osm_ref,'node/25930131');assert.equal(selected.osm_class,'place');
   assert.equal(selected.lat,57.7072326);assert.equal(selected.lng,11.9670171);
   assert.equal(store.read(city.selection_id,'Göteborgs Stad'),null,'receipt stays bound to its actual query');
-  assert.equal(calls,1,'the corrected choice does not require another provider lookup');
+  assert.equal(calls,2,'only canonical plus English enrichment; receipt reading needs no additional lookup');
  } finally {await new Promise(resolve=>server.close(resolve));}
 });

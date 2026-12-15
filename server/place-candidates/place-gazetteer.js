@@ -192,7 +192,31 @@ function searchColumns({ ids, lat, lng, population, code, country, region, timez
       kind: codes[code[row]] === 'PPLX' ? 'district' : 'settlement', major: major(row), candidate };
   }
 
-  return function searchGazetteer(raw, { language, near } = {}) {
+  // Corroborate population only, never the provider's identity or coordinates.
+  // More than one nearby same-country/name row is not a safe join.
+  function populationFor(choice) {
+    if (choice?.kind !== 'settlement') return 0;
+    const candidate = choice.candidate;
+    const countryCode = candidate?.admin_context?.country_code?.toUpperCase();
+    const matching = new Set([choice.title, ...(choice.matchNames || [])].map(fold).filter(Boolean));
+    const rows = new Set();
+    for (const name of matching) {
+      let low = 0, high = keyRows.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (key(mid) < name) low = mid + 1; else high = mid;
+      }
+      for (let i = low; i < keyRows.length && key(i) === name; i++) {
+        const row = keyRows[i] < 0 ? -keyRows[i] - 1 : keyRows[i];
+        if (codes[code[row]] === 'PPLX' || countries[country[row]] !== countryCode) continue;
+        if (distanceKm(candidate, { lat: lat[row], lng: lng[row] }) <= 5) rows.add(row);
+      }
+    }
+    if (rows.size !== 1) return 0;
+    const value = population[[...rows][0]];
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+  const searchGazetteer = function(raw, { language, near } = {}) {
     const query = fold(raw);
     if (!query) return [];
     let low = 0, high = keyRows.length;
@@ -227,6 +251,8 @@ function searchColumns({ ids, lat, lng, population, code, country, region, timez
     }
     return choices;
   };
+  searchGazetteer.populationFor = populationFor;
+  return searchGazetteer;
 }
 
 function defaultGazetteerFile(env = process.env) {
@@ -238,9 +264,14 @@ function defaultGazetteerFile(env = process.env) {
 // an error: suggestions then behave exactly as without a register.
 function createLazyGazetteer(file, { readFile = fs.promises.readFile } = {}) {
   if (!file || /^(disabled|0|false)$/i.test(file)) return null;
-  let loading = null;
-  const load = () => (loading ||= readFile(file, 'utf8').then(text => createGazetteerSearch(JSON.parse(text))).catch(() => null));
+  let loading = null, ready = null;
+  const load = () => (loading ||= Promise.resolve().then(() => readFile(file, 'utf8')).then(text => (ready = createGazetteerSearch(JSON.parse(text)))).catch(() => null));
   const search = (query, context) => load().then(found => (found ? found(query, context) : null));
+  // Healthy answers never await optional disk I/O, even if it never settles.
+  search.populationFor = choice => { load(); return ready ? ready.populationFor(choice) : 0; };
+  // One transition only: healthy cold results remain cacheable, but cannot
+  // mask newly available population for the rest of the suggestion-cache TTL.
+  search.populationReady = () => ready !== null;
   // Lets a slow provider start the read before its deadline, not after it.
   search.warm = () => { load(); };
   return search;

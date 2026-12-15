@@ -12,6 +12,7 @@
  */
 
 const { createSourceCache } = require("./source-cache");
+const { fromProviderResult } = require("./place-resolver-status");
 
 const DEFAULT_ENDPOINT = "https://www.wikidata.org/w/api.php";
 const DEFAULT_USER_AGENT = "Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)";
@@ -41,14 +42,17 @@ function createWikidataPlaceResolver({
   const boundedTimeoutMs = clampInt(timeoutMs, 50, 30000, DEFAULT_TIMEOUT_MS);
   const configuredLanguages = normalizeLanguages(languages);
   const cache = createSourceCache({
-    namespace: "wikidata-place-resolver-v2",
+    namespace: "wikidata-place-resolver-v3",
     dir: cacheDir,
     ...(Number.isFinite(cacheTtlMs) ? { ttlMs: cacheTtlMs } : {}),
   });
 
-  return async function resolveWikidataPlace(rawQuery, context = {}) {
+  async function resolveWikidataPlace(rawQuery, context = {}) {
+    return (await resolveWikidataPlace.resolveWithStatus(rawQuery, context)).candidates;
+  }
+  resolveWikidataPlace.resolveWithStatus = async (rawQuery, context = {}) => {
     const query = normalizeQuery(rawQuery);
-    if (!query) return [];
+    if (!query) return { status: 'ok', candidates: [] };
     const searchLanguages = normalizeLanguages([context.language, ...configuredLanguages]);
     const key = `${normalizeName(query)}:${searchLanguages.join(".")}`;
     const result = await cache.get(
@@ -64,19 +68,21 @@ function createWikidataPlaceResolver({
       }),
       { shouldStore: (value) => value?.ok === true },
     );
-    return clone(Array.isArray(result?.candidates) ? result.candidates : []);
+    return clone(fromProviderResult(result));
   };
+  return resolveWikidataPlace;
 }
 
 async function fetchCandidates({ query, searchLanguages, fetcher, endpoint, userAgent, timeoutMs, limit }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let successfulResolutionRound = false;
+  let failedRound = false;
   const byId = new Map();
   try {
     for (const language of searchLanguages) {
       const hits = await searchEntities({ query, language, fetcher, endpoint, userAgent, signal: controller.signal, limit });
-      if (!hits.ok) continue;
+      if (!hits.ok) { failedRound = true; continue; }
       if (!hits.rows.length) {
         successfulResolutionRound = true;
         continue;
@@ -89,7 +95,7 @@ async function fetchCandidates({ query, searchLanguages, fetcher, endpoint, user
         userAgent,
         signal: controller.signal,
       });
-      if (!details.ok) continue;
+      if (!details.ok) { failedRound = true; continue; }
       successfulResolutionRound = true;
       for (const hit of hits.rows) {
         const candidate = mapEntity(details.entities[hit.id], hit, query, searchLanguages);
@@ -106,7 +112,7 @@ async function fetchCandidates({ query, searchLanguages, fetcher, endpoint, user
   }
 
   return {
-    ok: successfulResolutionRound,
+    ok: successfulResolutionRound && !failedRound,
     candidates: classifyMappedCandidates([...byId.values()]),
   };
 }
@@ -123,6 +129,7 @@ async function searchEntities({ query, language, fetcher, endpoint, userAgent, s
   });
   const payload = await fetchJson(fetcher, url, userAgent, signal);
   if (!payload.ok || !Array.isArray(payload.data?.search)) return { ok: false, rows: [] };
+  if (payload.data.search.some(row => !normalizeSearchHit(row, language, 0))) return { ok: false, rows: [] };
   const rows = payload.data.search
     .map((row, index) => normalizeSearchHit(row, language, index))
     .filter(Boolean)
@@ -142,7 +149,9 @@ async function getEntities({ ids, languages, fetcher, endpoint, userAgent, signa
     format: "json",
   });
   const payload = await fetchJson(fetcher, url, userAgent, signal);
-  if (!payload.ok || !payload.data?.entities || typeof payload.data.entities !== "object") {
+  if (!payload.ok || !payload.data?.entities || typeof payload.data.entities !== "object" ||
+      Array.isArray(payload.data.entities) || uniqueIds.some(id => !payload.data.entities[id] ||
+        typeof payload.data.entities[id] !== 'object' || Array.isArray(payload.data.entities[id]))) {
     return { ok: false, entities: {} };
   }
   return { ok: true, entities: payload.data.entities };
