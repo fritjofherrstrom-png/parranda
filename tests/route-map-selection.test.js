@@ -166,7 +166,7 @@ test('explicit click during expansion keeps its marker name after mouseleave and
     });
     pauseExpansion.observe(frame, { attributes: true, attributeFilter: ['class'] });
     for (const kind of ['click', 'mouseout', 'transitionend']) frame.addEventListener(kind, event => {
-      window.selectionTrace.push({ kind, target: String(event.target.className), y: event.clientY, height: frame.getBoundingClientRect().height });
+      window.selectionTrace.push({ kind, target: String(event.target.className), trusted: event.isTrusted, y: event.clientY, height: frame.getBoundingClientRect().height });
     }, true);
     new MutationObserver(mutations => {
       for (const mutation of mutations) for (const node of mutation.addedNodes) {
@@ -184,12 +184,23 @@ test('explicit click during expansion keeps its marker name after mouseleave and
     const h = document.querySelector('[data-route-map]').getBoundingClientRect().height;
     return window.expansionTransition?.playState === 'paused' && h > 220 && h < 330;
   });
-  diagnostics.stage = 'middle-height marker coordinates';
-  const point = await page.locator('.route-map-marker').first().evaluate(element => {
-    const r = element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
+  // Pausing CSS height does not pause MapLibre's resize/refit and marker
+  // layout. Let its camera settle, then let Playwright check marker stability
+  // and hit testing instead of clicking coordinates sampled in an earlier task.
+  diagnostics.stage = 'middle-height map settling';
+  await page.waitForFunction(() => !window.mapFixtureInstance.isMoving());
   diagnostics.stage = 'real middle-height marker click';
-  await page.mouse.click(point.x, point.y);
+  await page.locator('.route-map-marker').first().click();
+  diagnostics.stage = 'actual marker click precondition';
+  const markerClick = await page.evaluate(() => ({
+    event: window.selectionTrace.filter(event => event.kind === 'click').at(-1),
+    traceLength: window.selectionTrace.length,
+    playState: window.expansionTransition.playState,
+  }));
+  assert.equal(markerClick.event?.target, 'route-map-marker', 'the real click must hit the marker before waiting for its mouseout');
+  assert.equal(markerClick.event.trusted, true, 'the marker received native browser input');
+  assert.equal(markerClick.playState, 'paused', 'the marker click precedes transition resume');
+  assert.ok(markerClick.event.height > 220 && markerClick.event.height < 330, 'the marker click happened at the controlled middle height');
   diagnostics.stage = 'resume native height transition';
   await page.evaluate(() => window.expansionTransition.play());
   await page.waitForFunction(() => document.querySelector('[data-route-map]').getBoundingClientRect().height >= 419.9);
@@ -197,8 +208,9 @@ test('explicit click during expansion keeps its marker name after mouseleave and
   // Finished geometry and browser pointer dispatch are separate events. The
   // full-suite trace showed mouseout arriving after the old synchronous read.
   // Require the actual native precondition before asserting retained selection.
-  await page.waitForFunction(() => window.selectionTrace.some(event =>
-    event.kind === 'mouseout' && event.target === 'route-map-marker'));
+  // Ignore any hover boundary events from before the verified marker click.
+  await page.waitForFunction(start => window.selectionTrace.slice(start).some(event =>
+    event.kind === 'mouseout' && event.target === 'route-map-marker' && event.trusted), markerClick.traceLength);
   diagnostics.stage = 'selection and actual mouseout assertions';
   const trace = await page.evaluate(() => window.selectionTrace);
   const click = trace.find(e => e.kind === 'click' && e.target === 'route-map-marker');

@@ -17,7 +17,7 @@ function getLocalNetworkUrls(portNumber) {
     .map((networkInterface) => `http://${networkInterface.address}:${portNumber}`);
 }
 
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
   console.log(`Parranda listening on http://localhost:${port}`);
 
   if (host === "0.0.0.0" || host === "::") {
@@ -33,3 +33,7 @@ app.listen(port, host, () => {
     console.log(`Bound to host ${host}`);
   }
 });
+
+// Outlast cloudflared's 90s idle pool; allow headers a little longer than keep-alive.
+server.keepAliveTimeout = 120000;
+server.headersTimeout = 125000;
