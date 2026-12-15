@@ -35,8 +35,6 @@ const { OSM_TAG_MAP } = require("../place-candidates/open-data-loader");
 
 const FILE_NAME = "corrections.jsonl";
 const ACTIONS = new Set(["hide", "set_type"]);
-const MAX_ACTIVE = 5000;
-const MAX_LINES = 50000;
 const MAX_REASON = 280;
 const MAX_LABEL = 200;
 const RELOAD_CHECK_MS = 1000;
@@ -120,7 +118,6 @@ function foldEvents(events) {
   const hidden = new Set();
   const retype = new Map();
   for (const [id, entry] of byTarget) {
-    if (hidden.size + retype.size >= MAX_ACTIVE) break;
     if (entry.hide) hidden.add(id);
     else if (entry.set_type) retype.set(id, typeForOsmTag(entry.set_type.value.osm));
   }
@@ -158,7 +155,8 @@ function createOwnerCorrectionStore({ directory, fs = nodeFs, now = () => Date.n
     const events = [];
     let bad = 0;
     const lines = text.split("\n");
-    for (const line of lines.slice(0, MAX_LINES)) {
+    // Replay the whole audit log: a prefix can silently lose a later undo.
+    for (const line of lines) {
       if (!line.trim()) continue;
       let parsed = null;
       try { parsed = JSON.parse(line); } catch (_) { bad += 1; continue; }
@@ -225,10 +223,10 @@ function isIndexKey(key) {
 function correctRecords(records, read) {
   if (!Array.isArray(records)) return records;
   const { hidden, retype } = read();
-  // No corrections: the answer keeps its identity and every property, so the
-  // default deployment behaves byte for byte as before.
-  if (!hidden.size && !retype.size) return records;
   const late = SOURCE_COMPLETION in records || SOURCE_SNAPSHOT in records;
+  // Even an initially empty store can receive its first correction while a
+  // source is pending. Always wrap late callbacks; settled answers keep identity.
+  if (!hidden.size && !retype.size && !late) return records;
   let changed = false;
   const kept = [];
   for (const record of records) {
