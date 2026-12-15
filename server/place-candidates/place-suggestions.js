@@ -70,18 +70,45 @@ function rankChoices(choices,query,populationFor) {
   .map(entry=>entry.choice).slice(0,VISIBLE_LIMIT);
 }
 
-function needsEnglishNames(choices,query) {
+function needsEnglishNames(choices,query,saturated) {
  return /\p{Script=Latin}/u.test(query)&&!(/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{Zs}]/u.test(query))&&
-  choices.some(choice=>choice.major&&matchTier(choice.title,query)===2);
+  choices.some(choice=>((choice.major||choice.kind==='settlement')&&matchTier(choice.title,query)===2)||(saturated&&choice.kind==='settlement'));
 }
 function joinMatchingNames(choices,translated) {
  const names=new Map(translated.map(choice=>[choice.candidate.osm_ref,choice]));
  return choices.map(choice=>{
   const alternate=names.get(choice.candidate.osm_ref);
   if(!alternate||alternate.kind!==choice.kind||alternate.candidate.osm_class!==choice.candidate.osm_class||
+   !choice.candidate.admin_context.country_code||choice.candidate.admin_context.country_code!==alternate.candidate.admin_context.country_code||
    Math.abs(alternate.candidate.lat-choice.candidate.lat)>.001||Math.abs(alternate.candidate.lng-choice.candidate.lng)>.001)return choice;
   return {...choice,matchNames:[alternate.title]};
  });
+}
+
+function distanceMeters(a,b) {
+ const radians=value=>value*Math.PI/180;
+ const dlat=radians(a.lat-b.lat),dlng=radians(a.lng-b.lng);
+ const h=Math.sin(dlat/2)**2+Math.cos(radians(a.lat))*Math.cos(radians(b.lat))*Math.sin(dlng/2)**2;
+ return 6371000*2*Math.asin(Math.sqrt(Math.min(1,h)));
+}
+function augmentCanonical(choices,translated,query,saturated,populationFor) {
+ const joined=joinMatchingNames(choices,translated);
+ if(!saturated)return joined;
+ // Seen refs cannot re-enter through this fallback after a failed alias join.
+ const seen=new Set(choices.map(choice=>choice.candidate.osm_ref));
+ for(const choice of translated) {
+  if(seen.has(choice.candidate.osm_ref)||choice.kind!=='settlement'||matchTier(choice.title,query)>1||
+   !choice.candidate.admin_context.country_code||choices.some(native=>distanceMeters(native.candidate,choice.candidate)<=150))continue;
+  let population=0;
+  try {population=populationFor?.(choice);}catch{}
+  if(!Number.isFinite(population)||population<=0)continue;
+  // Only a ready, unique same-name/country/5km register match permits retrieval.
+  // No register label, coordinates or trust are copied. When the native page
+  // omitted this identity, its display label is the English source-owned label;
+  // every existing canonical identity retains its original native name.
+  joined.push(choice);seen.add(choice.candidate.osm_ref);
+ }
+ return joined;
 }
 
 // Race caller settlement, while still observing a transport that ignores abort.
@@ -165,7 +192,7 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
   const work=tail.catch(()=>{}).then(async()=>{
    started=true;let transport=null,response=null,fallback=null,awaiting=false;
    try {
-    let canonical=[];
+    let canonical=[],saturated=false;
     for(const language of [null,'en']) {
      if(ownerSignal.aborted || performance.now()>=deadline)return fallback||{status:'unavailable',choices:[]};
      const wait=Math.max(0,lastStarted+minIntervalMs-performance.now());
@@ -194,9 +221,10 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
       const choice=mapFeature(feature,context.language);if(!choice||seen.has(choice.candidate.osm_ref))continue;
       seen.add(choice.candidate.osm_ref);choices.push(choice);
      }
-     if(language)return {status:'ready',choices:rankChoices(joinMatchingNames(canonical,choices),query,offlinePlaces?.populationFor)};
+     if(language)return {status:'ready',choices:rankChoices(augmentCanonical(canonical,choices,query,saturated,offlinePlaces?.populationFor),query,offlinePlaces?.populationFor)};
      canonical=choices;
-     if(needsEnglishNames(choices,query)) {
+     saturated=data.features.length>=PROVIDER_LIMIT;
+     if(needsEnglishNames(choices,query,saturated)) {
       // Without matching names the native city may appear fuzzy. Keep Photon
       // order instead of hiding it behind five exact-name smaller places.
       fallback={status:'ready',choices:choices.slice(0,VISIBLE_LIMIT),cacheable:false};
