@@ -68,6 +68,12 @@
   --font-display: var(--p-font-display), "Helvetica Neue", Arial, sans-serif;
   --font-body: var(--p-font-body), "Helvetica Neue", Arial, sans-serif;
 
+  /* Every `transition` and `ease-out` utility answers on Linje's own curve
+     (tokens.css): Tailwind's defaults (ease-in-out, and a gentler ease-out)
+     started each hover and press slowly. */
+  --default-transition-timing-function: var(--p-ease-out);
+  --ease-out: var(--p-ease-out);
+
   /* Motion (keyframes below). Always applied through `motion-safe:`, so
      reduced motion gets the end state at once. */
   --animate-panel-in: parranda-panel-in 180ms var(--p-ease-out);
@@ -608,6 +614,15 @@
 .route-map-marker-shell[data-route-selected="true"] .route-map-marker::before {
   background: rgb(var(--p-color-terracotta));
   border-color: rgb(var(--p-color-ink));
+}
+
+/* Icons (shared/icons.tsx, and the change-place mark in AnchorCard) draw
+   their stroke at one screen weight whatever their size: see --p-icon-stroke. */
+.parranda-icon {
+  stroke-width: var(--p-icon-stroke);
+}
+.parranda-icon :where(path, circle, line, polyline, polygon, rect, ellipse) {
+  vector-effect: non-scaling-stroke;
 }
 
 /* MapLibre defaults to 29px controls. Keep map zoom usable with a thumb without

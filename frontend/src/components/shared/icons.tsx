@@ -45,7 +45,7 @@ function Icon({ className, children, fill = "none" }: IconProps & { children: Re
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`inline-block shrink-0 ${className ?? "h-4 w-4"}`}
+      className={`parranda-icon inline-block shrink-0 ${className ?? "h-4 w-4"}`}
     >
       {children}
     </svg>
