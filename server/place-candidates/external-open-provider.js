@@ -130,7 +130,10 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
     source: {
       kind: "open_data",
       id: EXTERNAL_OPEN_PROVIDER_META.provider_id,
-      label: firstString(sources[0]?.provider, "open data"),
+      // The name a source gives itself ("Visit Sweden", a reviewed feed's
+      // label) is what a reader is shown; the provider id is only the
+      // fallback for rows that carry no name (osm, overture, wikidata).
+      label: firstString(sources[0]?.label, sources[0]?.provider, "open data"),
       url: firstString(sources[0]?.url),
     },
     trust: {
@@ -291,7 +294,8 @@ function buildEvidence(record, sources, hasCoords, type, observedAt) {
       source_family: family,
       source_tier: firstString(source.tier, "inferred"),
       url: firstString(source.url) || undefined,
-      label: firstString(source.provider, source.label) || undefined,
+      // provider_id keys the source; label is what the stop's credit shows.
+      label: firstString(source.label, source.provider) || undefined,
     };
     const freshness = firstString(source.freshness, record.freshness, "fresh");
     // A cache hit is not a new source observation. Sources with acquisition
