@@ -228,6 +228,8 @@ async function openDay({ browser, origin }, { width, stops }) {
     return numbers.length === n && numbers.every((value, index) => value === index + 1);
   }, stops.length, { timeout: 15_000 });
   await route.getByText("Ritar kartan …").waitFor({ state: "detached" });
+  // A new day's pins land (a short drop, then still); geometry is read at rest.
+  await page.waitForFunction(() => !document.querySelector(".route-map-pin-land"));
   return { context, page, route, pageErrors };
 }
 
