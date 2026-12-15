@@ -109,6 +109,15 @@ export function mediaSrcSet(media) {
   return small && large ? `${small} 500w, ${large} 960w` : null;
 }
 
+/**
+ * The photo a stop's map pin shows: the same same-origin image as its row tile,
+ * so the browser loads it once for both. Null for a stop without a photo, a
+ * live event or a forged media object.
+ */
+export function pinPhotoSrc(stop) {
+  return mediaSrc(normalizeStopMedia(stop), TILE_WIDTH);
+}
+
 /** Whether at least one stop of the day has a photo the page may show. */
 export function dayHasPhotos(stops) {
   return Array.isArray(stops) && stops.some(stop => normalizeStopMedia(stop) !== null);
