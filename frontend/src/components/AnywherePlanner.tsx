@@ -91,7 +91,7 @@ import {
 import { anywhereDecision, type AnywhereClassification } from "../lib/anywhere-decision";
 import AppBar from "./shared/AppBar";
 import { LocationIcon, UndoIcon } from "./shared/icons";
-import { busyButton, buttonClass, noticeCard } from "./shared/ui";
+import { busyButton, buttonClass, inlineLinkTarget, noticeCard } from "./shared/ui";
 import { useMediaQuery } from "./shared/useMediaQuery";
 import AnchorCard, { ChangePlaceLink, type AdjustRebuild } from "./planner/AnchorCard";
 import type { InterestSelection } from "./planner/InterestChooser";
@@ -3610,7 +3610,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           </div>
           {restoredAt && !canUpdateSaved && (
             <p>{t("Den sparade dagen kan inte uppdateras säkert. ", "We cannot safely update this saved day. ")}
-              <a href={`/?lang=${lang}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">
+              <a href={`/?lang=${lang}`} className={`${inlineLinkTarget} font-semibold underline underline-offset-2`}>
                 {t("Välj startpunkt och datum", "Choose a starting point and date")}
               </a>
             </p>
@@ -3672,12 +3672,12 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               <p className="mt-1 text-13 text-parranda-ink-meta">
                 {t("Sparad dag", "Saved day")} · {new Date(restoredAt).toLocaleDateString(lang === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", year: "numeric" })} —{" "}
                 {canUpdateSaved ? (
-                  <button type="button" onClick={() => retryPlan({ sameDate: true })} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 hover:text-parranda-clay">
+                  <button type="button" onClick={() => retryPlan({ sameDate: true })} className={`${inlineLinkTarget} font-semibold underline underline-offset-2 hover:text-parranda-clay`}>
                     {t("bygg om för färska events", "rebuild for fresh events")}
                   </button>
                 ) : (
                   <span>{t("Den sparade dagen kan inte uppdateras säkert. ", "We cannot safely update this saved day. ")}
-                    <a href={`/?lang=${lang}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">
+                    <a href={`/?lang=${lang}`} className={`${inlineLinkTarget} font-semibold underline underline-offset-2`}>
                       {t("Välj startpunkt och datum", "Choose a starting point and date")}
                     </a>
                   </span>
