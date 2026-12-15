@@ -58,10 +58,15 @@ function mapFeature(feature,language=null) {
  return {title,context:qualifiers.join(' · '),query,kind:KINDS[layer],major:p.osm_key==='place'&&MAJOR_PLACES.includes(p.osm_value),candidate};
 }
 
-// Stable: match tier first, then major places, then provider order.
-function rankChoices(choices,query) {
- return choices.map((choice,index)=>({choice,index,tier:Math.min(matchTier(choice.title,query),...(choice.matchNames||[]).map(name=>matchTier(name,query)))}))
-  .sort((a,b)=>a.tier-b.tier||(a.tier<2 ? Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index)
+// Match tier before population: a huge prefix never displaces an exact place.
+// The optional register lookup is synchronous, never awaited on healthy answers.
+function rankChoices(choices,query,populationFor) {
+ return choices.map((choice,index)=>{
+  let population=0;
+  try {const value=populationFor?.(choice);if(Number.isFinite(value)&&value>0)population=value;}catch{}
+  return {choice,index,population,tier:Math.min(matchTier(choice.title,query),...(choice.matchNames||[]).map(name=>matchTier(name,query)))};
+ })
+  .sort((a,b)=>a.tier-b.tier||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index)
   .map(entry=>entry.choice).slice(0,VISIBLE_LIMIT);
 }
 
@@ -102,7 +107,7 @@ const STALE_MS=7*24*60*60*1000;
 const LAST_GOOD_LIMIT=256;
 const WARM_AFTER_MS=1500;
 function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fetch,now=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),minIntervalMs=750,timeoutMs=5000,offlinePlaces=null,circuitThreshold=CIRCUIT_THRESHOLD,circuitCooldownMs=CIRCUIT_COOLDOWN_MS,staleMs=STALE_MS}={}) {
- const cache=createSourceCache({namespace:'place-suggestions-v4',ttlMs:60*60*1000,maxEntries:256,now});
+ const cache=createSourceCache({namespace:'place-suggestions-v5',ttlMs:60*60*1000,maxEntries:256,now});
  const jobs=new Map();
  const budgetMs=Math.max(1,Math.min(5000,Number(timeoutMs)||5000));
  let pending=0,lastStarted=-Infinity,tail=Promise.resolve();
@@ -121,12 +126,29 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
   lastGood.delete(key);lastGood.set(key,{value,at:now()});
   while(lastGood.size>LAST_GOOD_LIMIT)lastGood.delete(lastGood.keys().next().value);
  }
- async function degraded(key,query,context,original) {
+ async function degraded(key,query,context,original,deadline,signal) {
+  if(signal?.aborted)return {status:'unavailable',choices:[]};
   const stale=lastGood.get(key);
   if(stale&&now()-stale.at<=staleMs)return {...stale.value,cacheable:false};
   if(typeof offlinePlaces==='function') {
    try {
-    const choices=await offlinePlaces(query,context);
+    const choices=await new Promise((resolve,reject)=>{
+     let timer,settled=false;
+     const finish=(value,error)=>{
+      if(settled)return;settled=true;
+      clearTimeout(timer);signal?.removeEventListener('abort',cancel);
+      if(error)reject(error);else resolve(value);
+     };
+     const cancel=()=>finish(null);
+     signal?.addEventListener('abort',cancel,{once:true});
+     // Even at zero remaining time, an already-ready register can win the
+     // microtask turn. This timer grants no additional provider allowance.
+     timer=setTimeout(()=>finish(null),Math.max(0,deadline-performance.now()));
+     Promise.resolve().then(()=>signal?.aborted?null:offlinePlaces(query,context))
+      .then(value=>finish(value),error=>finish(null,error));
+     if(signal?.aborted)cancel();
+    });
+    if(signal?.aborted)return {status:'unavailable',choices:[]};
     if(Array.isArray(choices)&&choices.length)return {status:'ready',choices,cacheable:false};
    }catch(_){/* the register is optional; Photon's own answer stands */}
   }
@@ -172,14 +194,14 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
       const choice=mapFeature(feature,context.language);if(!choice||seen.has(choice.candidate.osm_ref))continue;
       seen.add(choice.candidate.osm_ref);choices.push(choice);
      }
-     if(language)return {status:'ready',choices:rankChoices(joinMatchingNames(canonical,choices),query)};
+     if(language)return {status:'ready',choices:rankChoices(joinMatchingNames(canonical,choices),query,offlinePlaces?.populationFor)};
      canonical=choices;
      if(needsEnglishNames(choices,query)) {
       // Without matching names the native city may appear fuzzy. Keep Photon
       // order instead of hiding it behind five exact-name smaller places.
       fallback={status:'ready',choices:choices.slice(0,VISIBLE_LIMIT),cacheable:false};
       rememberFallback(fallback);
-     } else return {status:'ready',choices:rankChoices(choices,query)};
+     } else return {status:'ready',choices:rankChoices(choices,query,offlinePlaces?.populationFor)};
     }
    }catch(_){
     // A transport that failed or outlived the deadline is a provider failure;
@@ -199,11 +221,13 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
   tail=work.then(()=>{},()=>{});return work;
  }
  return async function suggestions(raw,{language,near,signal,explicit=false}={}) {
+  const callerDeadline=performance.now()+budgetMs;
   if(signal?.aborted)return {status:'unavailable',choices:[]};
   const query=typeof raw==='string'?raw.trim().replace(/\s+/g,' '):'';
   if(!isPlaceSearchQueryEligible(query))return {status:'ready',choices:[]};
   const context={language:/^[a-z]{2}$/.test(language||'')?language:null,near:near&&isValidCoordinate(near.lat,near.lng)?{lat:Math.round(near.lat*100)/100,lng:Math.round(near.lng*100)/100}:null};
-  const key=createHash('sha256').update(JSON.stringify([endpoint,query.toLowerCase(),context])).digest('hex');
+  const populationReady=typeof offlinePlaces?.populationReady==='function'?offlinePlaces.populationReady():true;
+  const key=createHash('sha256').update(JSON.stringify([endpoint,query.toLowerCase(),context,populationReady])).digest('hex');
   let job=jobs.get(key);
   if(!job){
    const cached=cache.peek(key);
@@ -211,11 +235,11 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
    // A reader's own retry asks the provider even while the circuit rests.
    const state=explicit===true?'closed':circuit();
    const closed={status:'unavailable',choices:[],retryable:false};
-   if(state==='open')return degraded(key,query,context,closed);
+   if(state==='open')return degraded(key,query,context,closed,callerDeadline,signal);
    if(state==='probe')probing=true;
    const controller=new AbortController();
-   const deadline=performance.now()+budgetMs;
-   const timer=setTimeout(()=>controller.abort('suggestions_deadline'),budgetMs);
+   const deadline=callerDeadline;
+   const timer=setTimeout(()=>controller.abort('suggestions_deadline'),Math.max(0,deadline-performance.now()));
    // A slow provider is the first sign of an outage: have the register ready.
    const warmer=typeof offlinePlaces?.warm==='function'?setTimeout(()=>offlinePlaces.warm(),Math.min(WARM_AFTER_MS,budgetMs/2)):null;
    job={controller,owners:new Set(),done:false,promise:null,fallback:null};
@@ -237,7 +261,7 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
    });
    job.promise.then(value=>remember(key,value));
    // The probe has no reader waiting on it; it only decides the circuit.
-   if(state==='probe')return degraded(key,query,context,closed);
+   if(state==='probe')return degraded(key,query,context,closed,callerDeadline,signal);
   }
   const result=await new Promise(resolve=>{
    const owner={};let settled=false;
@@ -257,7 +281,7 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
    job.promise.then(finish);
   });
   if(result.status!=='unavailable'||signal?.aborted)return result;
-  return degraded(key,query,context,circuit()==='open'?{...result,retryable:false}:result);
+  return degraded(key,query,context,circuit()==='open'?{...result,retryable:false}:result,callerDeadline,signal);
  };
 }
 function resolveDefaultPlaceSuggestions(env=process.env) {

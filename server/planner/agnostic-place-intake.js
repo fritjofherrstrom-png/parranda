@@ -25,6 +25,7 @@
 
 const { sanitizeTrustedSpatialScope } = require("../place-candidates/spatial-scope");
 const { parsePlaceRef, linkRefFor } = require("../place-candidates/place-ref");
+const { resolveWithStatus } = require("../place-candidates/place-resolver-status");
 
 // Confidence labels the resolver may return for a candidate. Anything outside
 // this set (or a number below the threshold) is treated as too weak to anchor.
@@ -353,13 +354,22 @@ async function resolveAgnosticIntake({
   }
 
   let resolved;
+  let resolutionStatus = 'ok';
   try {
-    resolved = selected ? [selected] : await placeResolver(placeQuery, { language: placeLanguage, ...(near ? { near: { lat: near.lat, lng: near.lng } } : {}) });
+    if (selected) resolved = [selected];
+    else {
+      const result = await resolveWithStatus(placeResolver, placeQuery, { language: placeLanguage, ...(near ? { near: { lat: near.lat, lng: near.lng } } : {}) });
+      resolved = result.candidates;
+      resolutionStatus = result.status;
+    }
   } catch (_error) {
     return { anchor: null, placeContext: null, intake: intake("place", placeQuery, { blockers: [selectionInvalid ? "place_selection_invalid" : "place_resolver_error"] }) };
   }
 
   const candidates = Array.isArray(resolved) ? resolved : resolved && typeof resolved === "object" ? [resolved] : [];
+  if (resolutionStatus === 'unavailable' && !candidates.some(candidate => candidate && isStrongConfidence(candidate.confidence))) {
+    return { anchor: null, placeContext: null, intake: intake("place", placeQuery, { blockers: [selectionInvalid ? "place_selection_invalid" : "place_resolver_error"] }) };
+  }
   if (!candidates.length) {
     return { anchor: null, placeContext: null, intake: intake("place", placeQuery, { blockers: [selectionInvalid ? "place_selection_invalid" : "place_not_resolved"] }) };
   }
