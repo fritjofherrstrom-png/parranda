@@ -110,7 +110,7 @@ function createOwnerRoutes({ auth, corrections, reports, env = process.env, now 
     next();
   };
   const sameOrigin = (request, response, next) => {
-    if (!isSameOrigin(request)) return response.status(403).json({ error: "cross_origin" });
+    if (!isSameOrigin(request, identity)) return response.status(403).json({ error: "cross_origin" });
     next();
   };
   const ownerOnly = (request, response, next) => {

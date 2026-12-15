@@ -95,16 +95,28 @@ function isLocalHttp(request) {
  * A write must come from a page on this same site. Browsers always send Origin
  * on a POST from fetch; a missing or foreign Origin is refused.
  */
-function isSameOrigin(request) {
+function isSameOrigin(request, proxy = {}) {
   const origin = request?.headers?.origin;
   if (typeof origin !== "string" || !origin || origin === "null") return false;
-  let host = "";
-  try { host = new URL(origin).host.toLowerCase(); } catch (_) { return false; }
-  const own = [request.headers.host, request.headers["x-forwarded-host"]]
-    .flatMap(value => String(value || "").split(","))
-    .map(value => value.trim().toLowerCase())
-    .filter(Boolean);
-  return own.includes(host);
+  const host = request?.headers?.host;
+  if (typeof host !== "string" || !host || /[\s,/\\?#@]/.test(host)) return false;
+  let protocol = request.secure ? "https" : "http";
+  // Express trust proxy is deliberately off. Reuse the operator's explicit
+  // ingress policy, not arbitrary forwarded headers. Cloudflare and Caddy
+  // preserve Host and overwrite X-Forwarded-Proto; X-Forwarded-Host is never
+  // an authority. The configured proxy must be the only way into this server.
+  const trusted = proxy.mode === "cloudflare" || (proxy.mode === "xff" && proxy.trustedHops > 0);
+  const forwarded = request.headers["x-forwarded-proto"];
+  if (trusted && forwarded !== undefined) {
+    if (forwarded !== "https" && forwarded !== "http") return false;
+    protocol = forwarded;
+  }
+  try {
+    const supplied = new URL(origin);
+    if (!['http:', 'https:'].includes(supplied.protocol) || supplied.username || supplied.password ||
+        supplied.pathname !== "/" || supplied.search || supplied.hash) return false;
+    return supplied.origin === new URL(`${protocol}://${host}`).origin;
+  } catch (_) { return false; }
 }
 
 function createOwnerAuth({

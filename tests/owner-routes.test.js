@@ -93,7 +93,9 @@ test('the session cookie is Secure on a public host', async t => {
   const setCookie = await new Promise((resolve, reject) => {
     const body = JSON.stringify({ key: KEY });
     const request = require('node:http').request({ host: '127.0.0.1', port, method: 'POST', path: '/api/owner/session',
-      headers: { host: 'parranda.example', origin: 'https://parranda.example', 'content-type': 'application/json',
+      // This is direct HTTP, not trusted TLS termination. Cookie policy still
+      // requires Secure for a public host; proxy HTTPS has its own regressions.
+      headers: { host: 'parranda.example', origin: 'http://parranda.example', 'content-type': 'application/json',
         'content-length': Buffer.byteLength(body) } }, reply => {
       reply.resume();
       reply.on('end', () => resolve(reply.statusCode === 200 ? String(reply.headers['set-cookie']) : `status ${reply.statusCode}`));

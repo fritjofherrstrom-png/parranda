@@ -13,6 +13,13 @@ corrections must not. Without the variable nothing changes.
 The server re-reads `corrections.jsonl` when it changes (checked at most once a
 second). No restart or cache flush is needed.
 
+Both audit logs are replayed in full when changed, including late corrections,
+revokes and report resolutions. There is no prefix-read or active-target cutoff:
+an acknowledged write must not become invisible at an old log-length limit.
+Replay is synchronous and uses memory proportional to log size; these small
+operator stores are not a high-volume database. Preserve the complete audit
+history when backing up or migrating it, not just its first or last N lines.
+
 ## Sign in as the owner
 
 Make a key once and put its hash in the server's environment (web and worker):
@@ -37,6 +44,23 @@ Guards, always on (not only in the share profile):
 - 5 sign-in tries per 15 minutes per client. Behind a tunnel, set
   `PARRANDA_PUBLIC_CLIENT_IDENTITY=cloudflare` (or `xff` with
   `PARRANDA_TRUST_PROXY_HOPS`), or every visitor shares one budget.
+
+Origin checks compare **scheme, hostname and effective port**, not just the
+hostname. Direct requests use the connection's scheme and `Host`; arbitrary
+`X-Forwarded-Host` and `X-Forwarded-Proto` do not establish trust. Express's global
+`trust proxy` setting is not enabled by this feature.
+
+For Cloudflare Tunnel's HTTPS-to-local-HTTP ingress, use the existing explicit
+`PARRANDA_PUBLIC_CLIENT_IDENTITY=cloudflare` setting. For the production Caddy
+ingress, use `xff` with `PARRANDA_TRUST_PROXY_HOPS=1`, as in
+`compose.production.yml`. Only those explicit modes accept a single `http` or
+`https` `X-Forwarded-Proto` value; malformed/comma-separated values fail closed.
+The ingress must overwrite that header and preserve the original public `Host`
+(the repository's Cloudflare quick-tunnel and Caddy profiles do so). A custom
+host-rewriting proxy needs configuration review, not trust in client-supplied
+`X-Forwarded-Host`. Keep the app reachable only through the trusted proxy
+(loopback for share, private web network for production). No proxy or owner
+feature is enabled by default, and this does not change runtime configuration.
 
 ## The owner API
 

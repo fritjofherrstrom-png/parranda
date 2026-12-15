@@ -27,7 +27,6 @@ const MAX_COMMENT = 280;
 const MAX_HOURS = 120;
 const MAX_LABEL = 200;
 const MAX_PER_DAY = 500;
-const MAX_LINES = 200000;
 const MAX_IDS_PER_RESOLVE = 1000;
 const COMMENTS_PER_GROUP = 10;
 const RELOAD_CHECK_MS = 1000;
@@ -161,7 +160,8 @@ function createPlaceReportStore({
     }
     const events = [];
     let bad = 0;
-    for (const line of text.split("\n").slice(0, MAX_LINES)) {
+    // Resolutions and daily totals depend on the entire log, not a prefix.
+    for (const line of text.split("\n")) {
       if (!line.trim()) continue;
       let parsed = null;
       try { parsed = JSON.parse(line); } catch (_) { bad += 1; continue; }
