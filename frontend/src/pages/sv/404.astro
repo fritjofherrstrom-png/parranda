@@ -1,0 +1,14 @@
+---
+// The 404 page in Swedish: the same page as src/pages/404.astro, built with
+// lang "sv". Express serves it for an unknown address with `?lang=sv`.
+import Shell from "../../layouts/Shell.astro";
+import NotFoundPage from "../../components/NotFoundPage";
+import { notFoundPageCopy } from "../../lib/page-copy.mjs";
+
+const lang = "sv";
+const copy = notFoundPageCopy(lang);
+---
+
+<Shell lang={lang} title={copy.title} description={copy.description}>
+  <NotFoundPage client:load lang={lang} />
+</Shell>

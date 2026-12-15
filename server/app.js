@@ -3075,6 +3075,25 @@ function buildApp({
 
   app.use(blockPrivateRepoPaths);
 
+  // An address Parranda does not have gets the built 404 page (frontend
+  // src/pages/404.astro, and sv/404.astro for `?lang=sv`): the app's own frame
+  // with a way home, in the requested language. Asset-like paths (a file
+  // extension) and non-GET requests keep the bare text answer, and so does a
+  // deployment without the page.
+  const notFoundPages = {
+    en: path.join(anywhereV2Dir, "404.html"),
+    sv: path.join(anywhereV2Dir, "sv", "404", "index.html"),
+  };
+  const sendNotFound = (request, response) => {
+    const lang = normalizeLanguage(request.query?.lang);
+    const page = [notFoundPages[lang], notFoundPages.en].find((file) => file && fs.existsSync(file));
+    if (page && (request.method === "GET" || request.method === "HEAD") && !path.extname(request.path)) {
+      response.status(404).type("html").send(renderAnywhereV2Shell(fs.readFileSync(page, "utf8"), { lang }));
+      return;
+    }
+    response.status(404).type("text/plain").send("Not found");
+  };
+
   app.use((request, response) => {
     if (request.path.startsWith("/api/")) {
       response.status(404).json({ error: "Not found" });
@@ -3092,11 +3111,11 @@ function buildApp({
     // city routes. Unknown nested paths must never borrow a valid city shell
     // and masquerade as product pages or assets.
     if (!cityResolution.found || !cityResolution.cityConfig) {
-      response.status(404).type("text/plain").send("Not found");
+      sendNotFound(request, response);
       return;
     }
     if (!isCityRoot && !isPlannerEntry) {
-      response.status(404).type("text/plain").send("Not found");
+      sendNotFound(request, response);
       return;
     }
 

@@ -35,3 +35,15 @@ export function plannerPageCopy(lang) {
     ),
   };
 }
+
+/** @param {"sv" | "en"} lang */
+export function notFoundPageCopy(lang) {
+  const t = pick(lang);
+  return {
+    title: t("Parranda — sidan finns inte", "Parranda — page not found"),
+    description: t(
+      "Adressen leder inte till någon sida i Parranda.",
+      "This address doesn't lead to a page in Parranda.",
+    ),
+  };
+}

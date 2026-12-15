@@ -251,14 +251,35 @@ test("the Swedish planner page hydrates cleanly from its Swedish build", async (
   assert.deepEqual(hydrationComplaints(h), [], "the Swedish planner build and its first render agree");
 });
 
+test("the 404 page speaks the requested language and leads back to the landing", async () => {
+  // Audit 15 Dec (P2.11): an unknown address got the bare words "Not found".
+  for (const [lang, heading, action] of [["sv", "Inget stopp här", "Välj en plats"], ["en", "No stop here", "Choose a place"]]) {
+    const h = await renderAndHydrate({
+      entry: "components/NotFoundPage.tsx",
+      props: { lang },
+      url: `http://localhost/xyzzy?lang=${lang}`,
+    });
+    const doc = h.window.document;
+    const h1 = doc.querySelector("h1")?.textContent;
+    const home = [...doc.querySelectorAll("main a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    const complaints = hydrationComplaints(h);
+    await h.cleanup();
+    assert.equal(h1, `${heading}.`, lang);
+    assert.deepEqual(home, [[action, `/?lang=${lang}`]], `${lang}: one way on, to the landing in the same language`);
+    assert.deepEqual(complaints, [], `${lang}: the 404 build and its first render agree`);
+  }
+});
+
 test("each page is built in both languages with its title in that language", async () => {
   const { readFile } = await import("node:fs/promises");
-  const { landingPageCopy, plannerPageCopy } = await import("../src/lib/page-copy.mjs");
+  const { landingPageCopy, plannerPageCopy, notFoundPageCopy } = await import("../src/lib/page-copy.mjs");
   assert.equal(landingPageCopy("sv").title, "Parranda — Nästa stopp?");
   assert.equal(landingPageCopy("en").title, "Parranda — Next stop?");
   assert.equal(plannerPageCopy("sv").title, "Parranda — planera plats");
   assert.equal(plannerPageCopy("en").title, "Parranda — plan this place");
-  for (const [page, lang] of [["index.astro", "en"], ["anywhere.astro", "en"], ["sv/index.astro", "sv"], ["sv/anywhere.astro", "sv"]]) {
+  assert.equal(notFoundPageCopy("sv").title, "Parranda — sidan finns inte");
+  assert.equal(notFoundPageCopy("en").title, "Parranda — page not found");
+  for (const [page, lang] of [["index.astro", "en"], ["anywhere.astro", "en"], ["404.astro", "en"], ["sv/index.astro", "sv"], ["sv/anywhere.astro", "sv"], ["sv/404.astro", "sv"]]) {
     const source = await readFile(new URL(`../src/pages/${page}`, import.meta.url), "utf8");
     assert.match(source, new RegExp(`const lang = "${lang}";`), `${page} is the ${lang} build`);
     assert.match(source, /<Shell lang=\{lang\}/, `${page} writes its language into <html lang>`);
@@ -290,7 +311,7 @@ test("every island a page hydrates matches the tree the build shipped", async ()
 
   assert.deepEqual(
     islands.map((island) => island.entry).sort(),
-    ["components/AnywherePlanner.tsx", "components/LandingHero.tsx"],
+    ["components/AnywherePlanner.tsx", "components/LandingHero.tsx", "components/NotFoundPage.tsx"],
     "discovery drifted from the pages — a new island is uncovered, or a known one was renamed",
   );
 
