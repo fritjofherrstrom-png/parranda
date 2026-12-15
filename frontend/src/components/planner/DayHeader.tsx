@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { RouteEnd, WalkingRoutePart } from "../../lib/maps-links.mjs";
 import { routeUnconfirmedTonightPicks, walkingDistanceLabel } from "../../lib/route-context-view.mjs";
 import { CheckIcon, ClockIcon, CloudIcon, CloudSunIcon, ExternalIcon, FogIcon, HalfCircleIcon, IconSwap, MinusIcon, RainIcon, ShareIcon, SnowIcon, StarIcon, SunIcon, ThunderstormIcon, WalkIcon } from "../shared/icons";
-import { busyButton, buttonClass, Eyebrow, labelChip } from "../shared/ui";
+import { busyButton, buttonClass, Eyebrow, inlineLinkTarget, labelChip } from "../shared/ui";
 import { pickLabel, type Lang, type Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
 import { dayIdea } from "../../lib/day-idea.mjs";
@@ -355,15 +355,19 @@ export default function DayHeader({
             how it was ASSEMBLED is one "About this day" line beside the map. */}
         {dayLimitationNote && <Note>{dayLimitationNote}</Note>}
         {restoredAt && (
+          // One 13px line of meta. The action keeps a 44px target through
+          // inlineLinkTarget's invisible ::before, so the line stays its own
+          // height: a min-h-11 box here made it 44px tall and left ~37px of
+          // blank above and below it, twice the header's rhythm.
           <p className="text-13 leading-snug text-parranda-ink-meta">
             {t("Sparad dag", "Saved day")} · {new Date(restoredAt).toLocaleDateString(lang === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", year: "numeric" })} —{" "}
             {canUpdateSaved ? (
-              <button type="button" onClick={() => resolveAndRun()} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 hover:text-parranda-clay">
+              <button type="button" onClick={() => resolveAndRun()} className={`${inlineLinkTarget} font-semibold underline underline-offset-2 hover:text-parranda-clay`}>
                 {t("bygg om för färska events", "rebuild for fresh events")}
               </button>
             ) : (
               <span>{t("Den sparade dagen kan inte uppdateras säkert. ", "We cannot safely update this saved day. ")}
-                <a href={`/?lang=${lang}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">
+                <a href={`/?lang=${lang}`} className={`${inlineLinkTarget} font-semibold underline underline-offset-2`}>
                   {t("Välj startpunkt och datum", "Choose a starting point and date")}
                 </a>
               </span>

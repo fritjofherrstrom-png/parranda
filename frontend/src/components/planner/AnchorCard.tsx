@@ -7,7 +7,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MAX_PLANNER_PREFERENCES, normalizePreferencePriority } from "../../../../shared/planner-intent.mjs";
 import { CheckIcon, ChevronDownIcon, LocationIcon, UndoIcon } from "../shared/icons";
-import { buttonClass, choiceOff, choiceOn, compactPillTarget, controlTone, Eyebrow, noticeCard, panelCard, pressable, segmentClass, segmentGroup } from "../shared/ui";
+import { buttonClass, choiceOff, choiceOn, compactPillTarget, controlTone, Eyebrow, inlineLinkTarget, noticeCard, panelCard, pressable, segmentClass, segmentGroup } from "../shared/ui";
 import type { Lang, Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
 import InterestChooser, { type InterestSelection } from "./InterestChooser";
@@ -283,7 +283,7 @@ export default function AnchorCard({
           {notice.attemptedLabels && <p className="text-13 text-parranda-ink-muted">{notice.attemptedLabels}</p>}
           {notice.action === "restart" && notice.restartHref && (
             <p>{t("Den sparade dagen kan inte uppdateras säkert. ", "We cannot safely update this saved day. ")}
-              <a href={notice.restartHref} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">
+              <a href={notice.restartHref} className={`${inlineLinkTarget} font-semibold underline underline-offset-2`}>
                 {t("Välj startpunkt och datum", "Choose a starting point and date")}
               </a>
             </p>
@@ -535,7 +535,7 @@ const rowControl = "inline-flex min-h-11 shrink-0 items-center gap-1.5 self-star
 function SwapIcon() {
   return (
     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
-      strokeLinecap="round" strokeLinejoin="round" className="inline-block h-3.5 w-3.5 shrink-0">
+      strokeLinecap="round" strokeLinejoin="round" className="parranda-icon inline-block h-3.5 w-3.5 shrink-0">
       <path d="M7 4 3 8l4 4" />
       <path d="M3 8h14" />
       <path d="m17 20 4-4-4-4" />

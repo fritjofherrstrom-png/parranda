@@ -68,6 +68,12 @@
   --font-display: var(--p-font-display), "Helvetica Neue", Arial, sans-serif;
   --font-body: var(--p-font-body), "Helvetica Neue", Arial, sans-serif;
 
+  /* Every `transition` and `ease-out` utility answers on Linje's own curve
+     (tokens.css): Tailwind's defaults (ease-in-out, and a gentler ease-out)
+     started each hover and press slowly. */
+  --default-transition-timing-function: var(--p-ease-out);
+  --ease-out: var(--p-ease-out);
+
   /* Motion (keyframes below). Always applied through `motion-safe:`, so
      reduced motion gets the end state at once. */
   --animate-panel-in: parranda-panel-in 180ms var(--p-ease-out);
@@ -273,6 +279,35 @@
   }
 }
 
+/* A new route's pins land on the map (RouteMap.tsx `land`): each comes down
+   the last 14px onto its place, settles a hair past it and back, and fades in
+   as it falls. They land in the route's order, a beat apart
+   (`--p-pin-delay`), so the order reads before the first number does; a
+   replaced stop lands alone, so the eye finds the new one. Only the disc
+   moves (the individual `translate` property, on top of its centring
+   `transform`); the 44px touch target beneath stays where it is. With
+   reduced motion the pins only fade in. */
+.route-map-pin-land {
+  animation: parranda-pin-fade 180ms var(--p-ease-out) var(--p-pin-delay, 0ms) backwards;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route-map-pin-land {
+    animation:
+      parranda-pin-fade 180ms var(--p-ease-out) var(--p-pin-delay, 0ms) backwards,
+      parranda-pin-drop 360ms var(--p-ease-land) var(--p-pin-delay, 0ms) backwards;
+  }
+}
+@keyframes parranda-pin-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes parranda-pin-drop {
+  from {
+    translate: 0 -14px;
+  }
+}
+
 /* While an adjustment rebuilds the day, its line goes quiet and one soft
    ember wash slides slowly down it, then rests: the route drawn again, in
    the loading day's calm tempo rather than stations flashing in turn. */
@@ -408,10 +443,14 @@
   text-overflow: ellipsis;
   box-shadow: var(--p-shadow-pop);
   pointer-events: none;
-  transform: translate(22px, -50%);
+  transform: translate(var(--route-tip-gap, 22px), -50%);
 }
 .route-map-tooltip--left {
-  transform: translate(calc(-100% - 22px), -50%);
+  transform: translate(calc(-100% - var(--route-tip-gap, 22px)), -50%);
+}
+/* Beside the open stop's 52px photo pin (RouteMap.tsx). */
+.route-map-tooltip--wide {
+  --route-tip-gap: 34px;
 }
 /* The route line and dots are map layers, coloured from these same role
    tokens by RouteMap.tsx (applyTheme) and recoloured on a theme switch. */
@@ -608,6 +647,79 @@
 .route-map-marker-shell[data-route-selected="true"] .route-map-marker::before {
   background: rgb(var(--p-color-terracotta));
   border-color: rgb(var(--p-color-ink));
+}
+
+/* Icons (shared/icons.tsx, and the change-place mark in AnchorCard) draw
+   their stroke at one screen weight whatever their size: see --p-icon-stroke. */
+.parranda-icon {
+  stroke-width: var(--p-icon-stroke);
+}
+.parranda-icon :where(path, circle, line, polyline, polygon, rect, ellipse) {
+  vector-effect: non-scaling-stroke;
+}
+
+/* A stop with a photo (RouteMap.tsx) is a numbered station like every other
+   until it is the open stop. Then its station opens into a 52px pin holding
+   the row's own image, ringed in terracotta, with the number on a terracotta
+   tab on the ring. Only the open stop shows its photo, so the line of
+   numbered stations stays easy to follow and the one photo is large enough
+   to read. While the image loads, and if it fails, the open stop is the
+   plain warm station. Its neighbours' discs stay clear of it: pins keep 48px
+   apart (44px squares and a 4px gap), more than 26px + 15px. */
+.route-map-marker-photo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  object-fit: cover;
+  opacity: 0;
+  scale: 0.6;
+  translate: -50% -50%;
+  z-index: -1;
+  pointer-events: none;
+}
+.route-map-marker-shell[data-route-selected="true"] {
+  z-index: 1;
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"] {
+  color: rgb(var(--p-color-on-terracotta));
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"]::before {
+  inset: -4px;
+  border-color: rgb(var(--p-color-terracotta));
+  background: rgb(var(--p-color-paper));
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"] .route-map-marker-photo {
+  opacity: 1;
+  scale: 1;
+}
+.route-map-marker-shell[data-route-selected="true"] .route-map-marker--photo[data-photo="shown"] .route-map-marker-number {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgb(var(--p-color-terracotta));
+  box-shadow: 0 0 0 1.5px rgb(var(--p-color-paper));
+  font-size: 0.66rem;
+  line-height: 1;
+  pointer-events: none;
+}
+/* Opening answers the tap: the station widens and the photo settles in. */
+@media (prefers-reduced-motion: no-preference) {
+  .route-map-marker--photo::before {
+    transition: inset 180ms ease-out, border-color 180ms ease-out;
+  }
+  .route-map-marker-photo {
+    transition: opacity 180ms ease-out, scale 180ms ease-out;
+  }
 }
 
 /* MapLibre defaults to 29px controls. Keep map zoom usable with a thumb without
