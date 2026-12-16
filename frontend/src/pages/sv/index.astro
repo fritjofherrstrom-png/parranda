@@ -1,0 +1,21 @@
+---
+// The landing in Swedish: the same page as src/pages/index.astro, built with
+// lang "sv" so the server HTML (title, heading, island props) is Swedish
+// before React loads. Express serves it for `/?lang=sv`; it is never a route
+// of its own.
+import Shell from "../../layouts/Shell.astro";
+import LandingHero from "../../components/LandingHero";
+import { landingPageCopy } from "../../lib/page-copy.mjs";
+
+const lang = "sv";
+const copy = landingPageCopy(lang);
+---
+
+<Shell lang={lang} title={copy.title} description={copy.description}>
+  <script is:inline slot="head">
+    // Express replaces the QUOTED token with the real registry JSON at serve
+    // time, as on the English page.
+    window.__PARRANDA_CITIES__ = "__PARRANDA_LANDING_REGISTRY__";
+  </script>
+  <LandingHero client:load lang={lang} />
+</Shell>

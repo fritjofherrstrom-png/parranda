@@ -23,7 +23,7 @@ import {
 import { anywhereBlitzView, type AnywhereBlitzView } from "../lib/blitz-view.mjs";
 import { inertOutside, tabbableWithin } from "../lib/modal-focus.mjs";
 import { contextNote, limitationNote, sourcesIncomplete } from "../lib/day-limitations.mjs";
-import { dayChangeSegments, describeDayChange, stopIdentity, type DayChange } from "../lib/day-change.mjs";
+import { dayChangeSegments, describeDayChange, stopEditReordered, stopIdentity, type DayChange } from "../lib/day-change.mjs";
 import {
   anchorKey,
   planRecomposeRetention,
@@ -111,6 +111,7 @@ import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./plan
 import { evidencedMissingIntents, noDayState } from "../lib/no-day-state.mjs";
 import ParrandaChoice from "./planner/ParrandaChoice";
 import { parrandaChoiceView, readParrandaChoosesFlag } from "../lib/parranda-choice.mjs";
+import { plannerPageCopy } from "../lib/page-copy.mjs";
 import type { LiveEvents, PlaceStructure, PulseEvent } from "./planner/types";
 
 type SharePublication = { entry: SavedEntry; publication: PublishedDayReference };
@@ -263,11 +264,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const [dayEdit, setDayEdit] = useState<DayEdit | null>(null);
   const dayEditScopeRef = useRef<{ anchorKey: string | null; dateIso: string | null } | null>(null);
   const [stopEditPending, setStopEditPending] = useState(false);
-  const pendingStopEditRef = useRef<{ action: DayEdit["action"]; originalLabel: string } | null>(null);
+  // The edit as asked: which stop, and the day's stop order at that moment, so
+  // the receipt can say when the new day moved the stops it kept.
+  const pendingStopEditRef = useRef<{ action: DayEdit["action"]; originalLabel: string; candidateId: string; order: string[] } | null>(null);
   const [stopEditFeedback, setStopEditFeedback] = useState<{
     action: DayEdit["action"];
     originalLabel: string;
     replacementLabel: string;
+    reordered: boolean;
   } | null>(null);
   const [stopEditError, setStopEditError] = useState<"no_safe_replacement" | "not_confirmed" | "unsupported" | "rebuild_required" | "live_not_preserved" | null>(null);
   const livePlanPendingRef = useRef<string | null>(null);
@@ -535,7 +539,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
 
   // The page shell is static — keep the browser title aligned with the active planner subject.
   useEffect(() => {
-    document.title = typedPlaceLabel ? `${typedPlaceLabel} · Parranda` : lang === "sv" ? "Parranda — planera plats" : "Parranda — plan this place";
+    document.title = typedPlaceLabel ? `${typedPlaceLabel} · Parranda` : plannerPageCopy(lang).title;
   }, [lang, typedPlaceLabel]);
 
   // Honest staged feedback while a cold place composes (5–20 s): describe what
@@ -1015,7 +1019,15 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           const replacementId = dayEditOutcome.replacement_candidate_id;
           const replacement = pendingEdit.action === "replace" && typeof replacementId === "string" && replacementId
             ? publishedStops[publishedIds.indexOf(replacementId)] : undefined;
-          setStopEditFeedback({ ...pendingEdit, replacementLabel: String(replacement?.label || replacement?.name || "").trim() });
+          setStopEditFeedback({
+            action: pendingEdit.action,
+            originalLabel: pendingEdit.originalLabel,
+            replacementLabel: String(replacement?.label || replacement?.name || "").trim(),
+            reordered: stopEditReordered(pendingEdit.order, publishedIds, {
+              edited: pendingEdit.candidateId,
+              replacement: replacement && typeof replacementId === "string" ? replacementId : null,
+            }),
+          });
         }
       }
       const refusalsNow: Array<{ id: string; reason: string | null }> = composedNow ? [
@@ -2235,7 +2247,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       return rank === undefined ? label : `${rank + 1}. ${label}`;
     })
     .join(" · ");
-  const parrandaView = parrandaChoiceView(safeResponse?.agnostic_route_output_experiment?.parranda_chooses, lang);
+  // The plan's own date says which evening "the event" is, not the input offset.
+  const parrandaView = parrandaChoiceView(safeResponse?.agnostic_route_output_experiment?.parranda_chooses, lang, {
+    day: displayedDate === freezeComposeDateIso() ? "today"
+      : displayedDate === freezeComposeDateIso({ dayOffset: 1 }) ? "tomorrow" : null,
+  });
 
   const structure: PlaceStructure | null = safeResponse?.place_structure ?? null;
   const day = structure?.district_day;
@@ -2698,7 +2714,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (action === "replace") nextCommitments[identity] = { kind: "exclude", label: stopLabel };
     setCommitments(nextCommitments);
     dayEditScopeRef.current = { anchorKey: displayedAnchorKeyRef.current, dateIso: lastEntryRef.current?.dateIso ?? null };
-    pendingStopEditRef.current = { action, originalLabel: stopLabel };
+    pendingStopEditRef.current = { action, originalLabel: stopLabel, candidateId: identity, order: ids };
     setStopEditPending(true);
     setDayEdit(edit);
     setExpandedStopKey(null);
@@ -2863,11 +2879,24 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const sourcePartlyUnavailable = phase === "done" && classification?.status === "unavailable" && !anchorUnresolved
     && !sourceUnavailable && !terminalSourceIssue && typeof loadedSourceStatus?.error === "string" && loadedSourceStatus.error.trim() !== ""
     && loadedSourceStatus?.collection?.selection_reason === "loader_error";
+  // A lookup that came back with nothing at all is not proof of a misspelling:
+  // the resolver answers its timeouts and network errors exactly this way, and
+  // the same link then works on a reload. Said as a lookup that did not work
+  // right now, with a retry; the spelling stays the second thing to check,
+  // since a name no index knows ends here too. Weak or several candidates
+  // mean the lookup worked, so those keep the spelling advice.
+  const unresolvedIntake = safeResponse?.agnostic_route_output_experiment?.intake;
+  const lookupFoundNothing = !placeRef && unresolvedIntake?.status === "unresolved" && unresolvedIntake?.candidates_considered === 0 &&
+    Array.isArray(unresolvedIntake?.blockers) &&
+    unresolvedIntake.blockers.some((blocker: string) => blocker === "place_not_resolved" || blocker === "place_resolver_error");
   // A typed place Parranda could not pin down. Choices announce themselves,
   // and an outstanding upgrade or service refusal is not a final verdict. A
   // resolved place without a day says so through `noDay` below instead.
   const unavailableMessage = anchorUnresolved && phase === "done" && !upgradePending && !serviceRefusal && !unavailableHasChoices
-    ? placeRef ? referenceFailureMessage : t(
+    ? placeRef ? referenceFailureMessage : lookupFoundNothing ? t(
+        `Parranda kunde inte slå upp ”${typedPlaceLabel}” just nu. Försök igen, eller kontrollera stavningen.`,
+        `Parranda couldn't look up “${typedPlaceLabel}” right now. Try again, or check the spelling.`,
+      ) : t(
         `Parranda hittade inte ”${typedPlaceLabel}”. Prova en annan stavning, eller lägg till stad eller land.`,
         `Parranda couldn't find “${typedPlaceLabel}”. Try another spelling, or add a city or country.`,
       )
@@ -2955,14 +2984,18 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // ("Replaced: Skajs → Stadsmissionen"), one line beside the line it changed.
   let stopEditFeedbackMessage: ReactNode = null;
   if (stopEditFeedback) {
-    const { action, originalLabel, replacementLabel } = stopEditFeedback;
+    const { action, originalLabel, replacementLabel, reordered } = stopEditFeedback;
     const lead = (sv: string, en: string) => <span className="font-bold text-parranda-ink">{t(sv, en)}: </span>;
+    // The server may re-walk the day around the change; a receipt that names
+    // only the swap would hide that the other stops moved. The phrase stays
+    // whole when the line wraps ("ändrad" alone on a line reads as a stray word).
+    const moved = reordered ? <> · <span className="whitespace-nowrap">{t("ordningen ändrad", "order changed")}</span></> : null;
     if (action === "remove") {
-      stopEditFeedbackMessage = <>{lead("Borttaget", "Removed")}{originalLabel}</>;
+      stopEditFeedbackMessage = <>{lead("Borttaget", "Removed")}{originalLabel}{moved}</>;
     } else if (replacementLabel) {
-      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel} → {replacementLabel}</>;
+      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel} → {replacementLabel}{moved}</>;
     } else {
-      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel}</>;
+      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel}{moved}</>;
     }
   }
   const [dayChangeLine, dayRouteChange] = useMemo(() => {
@@ -3208,6 +3241,16 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // Said once, quietly, under the Share it qualifies (DayActions), or in the
   // empty day's notice, which has no actions of its own.
   const sharingUnavailableNote = t("Exakt delning är inte tillgänglig för den här dagen. Dagen och dina andra val finns kvar.", "Exact sharing is unavailable for this day. Your day and other actions remain available.");
+  // Live still settling is not a refusal. The server publishes the exact day
+  // only once its Live list is final (day_snapshot "ready"), seconds after the
+  // day arrives, so until this day's own Live run has its terminal answer the
+  // link is "ready shortly". From that answer on the verdict is known (a
+  // route upgrade asked after it brings its own publication): a day without
+  // one is said to be unavailable. A position day never publishes, so it is
+  // never pending.
+  const sharePending = !canShare && liveFollowing && completedLive?.day !== safeResponse &&
+    phase === "done" && !dayIsStale && !anchorIsPosition && !restoredAt;
+  const sharingPendingNote = t("Delning blir klar strax", "Sharing will be ready shortly");
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
@@ -3616,17 +3659,26 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
             </p>
           )}
           {anchorUnresolved && (
-            <a
-              href={`/?lang=${lang}`}
-              onClick={(event) => {
-                if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                  cancelActivePlannerForNavigation();
-                }
-              }}
-              className={buttonClass("secondary", "min-h-11 px-4 text-13")}
-            >
-              {t("Välj en annan plats", "Choose another place")}
-            </a>
+            <div className="flex flex-wrap gap-2">
+              {/* The same question again, beside the way out: the lookup may
+                  simply not have answered this time. */}
+              {lookupFoundNothing && unavailableMessage && (
+                <button type="button" onClick={() => retryPlan({ sameDate: true })} className={buttonClass("primary", "min-h-11 px-4 text-13")}>
+                  {t("Försök igen", "Try again")}
+                </button>
+              )}
+              <a
+                href={`/?lang=${lang}`}
+                onClick={(event) => {
+                  if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                    cancelActivePlannerForNavigation();
+                  }
+                }}
+                className={buttonClass("secondary", "min-h-11 px-4 text-13")}
+              >
+                {t("Välj en annan plats", "Choose another place")}
+              </a>
+            </div>
           )}
         </div>
       )}
@@ -3644,7 +3696,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           {canShare && <button type="button" onClick={shareDay} className={buttonClass("secondary", "min-h-11 px-3 text-13")}>
             {shareCopied ? t("Kopierad", "Copied") : t("Dela dagen", "Share this day")}
           </button>}
-          {!canShare && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharingUnavailableNote}</p>}
+          {!canShare && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharePending ? sharingPendingNote : sharingUnavailableNote}</p>}
           <button type="button" onClick={clearCommitments} className={buttonClass("secondary", "mt-3 min-h-11 px-4 text-13")}>
             {t("Börja om", "Start over")}
           </button>
@@ -3759,7 +3811,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               publishedStart={publishedStart}
               publishedEnd={publishedEnd}
               stale={staleNotice === "updating"}
-              sharingNote={canShare ? undefined : sharingUnavailableNote}
+              sharingNote={canShare || sharePending ? undefined : sharingUnavailableNote}
+              sharePendingNote={sharePending ? sharingPendingNote : undefined}
               saveError={saveFailed ? t("Dagen kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring och försök igen.", "Couldn't save this day on this device. Free up space or allow storage, then try again.") : undefined}
             />
           }

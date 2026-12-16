@@ -4,6 +4,8 @@ export interface DayChange {
     day: { from: 0 | 1; to: 0 | 1 } | null;
     picksAdded: string[];
     picksRemoved: string[];
+    /** The interests Parranda chose for the new day, when the reader handed it the choice (empty: a mixed day). */
+    parrandaChose?: string[] | null;
   };
   stops: {
     added: string[];
@@ -35,3 +37,6 @@ export function dayChangeSegments(
     dayLabel?: (offset: 0 | 1) => string;
   },
 ): string[];
+
+/** Whether a stop edit moved the stops it kept (or put the replacement in another slot). */
+export function stopEditReordered(before: string[], after: string[], edit: { edited: string; replacement?: string | null }): boolean;

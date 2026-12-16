@@ -1,0 +1,15 @@
+---
+// The page for an address Parranda does not have. Express sends it, with a
+// 404 status, for any unknown page path (never for /api/ or a file name);
+// /sv/404.astro is the same page in Swedish, for `?lang=sv`.
+import Shell from "../layouts/Shell.astro";
+import NotFoundPage from "../components/NotFoundPage";
+import { notFoundPageCopy } from "../lib/page-copy.mjs";
+
+const lang = "en";
+const copy = notFoundPageCopy(lang);
+---
+
+<Shell lang={lang} title={copy.title} description={copy.description}>
+  <NotFoundPage client:load lang={lang} />
+</Shell>

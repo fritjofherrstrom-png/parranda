@@ -15,11 +15,14 @@ async function withServer(run) {
   try { await run(get); } finally { await new Promise(resolve => server.close(resolve)); }
 }
 test("root remains the EN/SV Next stop landing", () => withServer(async get => {
-  for (const lang of ["en", "sv"]) {
+  // The server sends each language's own prebuilt page, so the title and the
+  // heading are already in the requested language before the island hydrates.
+  for (const [lang, title, heading] of [["en", "Parranda — Next stop?", /Next <br[^>]*>stop/], ["sv", "Parranda — Nästa stopp?", /Nästa <br[^>]*>stopp/]]) {
     const res = await get(`/?lang=${lang}`);
     assert.equal(res.status, 200);
     assert.match(res.body, new RegExp(`<html lang="${lang}"`));
-    assert.match(res.body, /Next stop/);
+    assert.ok(res.body.includes(`<title>${title}</title>`), lang);
+    assert.match(res.body, heading);
   }
 }));
 test("no-intent anywhere and legacy URLs go directly home, never a second landing", () => withServer(async get => {

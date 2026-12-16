@@ -1,0 +1,17 @@
+---
+// The planner in Swedish: the same page as src/pages/anywhere.astro, built
+// with lang "sv" so the server HTML is Swedish before React loads. Express
+// serves it for `/anywhere?…&lang=sv`; it is never a route of its own.
+import Shell from "../../layouts/Shell.astro";
+import AnywherePlanner from "../../components/AnywherePlanner";
+import { plannerPageCopy } from "../../lib/page-copy.mjs";
+
+const lang = "sv";
+const copy = plannerPageCopy(lang);
+---
+
+<Shell lang={lang} title={copy.title} description={copy.description}>
+  <div class="mx-auto flex w-full max-w-2xl flex-col px-4 pb-16 pt-3 sm:px-6 lg:max-w-none lg:px-0 lg:pb-0 lg:pt-0">
+    <AnywherePlanner client:load lang={lang} />
+  </div>
+</Shell>

@@ -8,6 +8,8 @@ This contract keeps the Astro/frontend migration from drifting into a product re
 - English is the default public UI language.
 - Swedish UI is explicit via `?lang=sv`.
 - `?lang=en` remains valid, but it is not required for English UI.
+- The new frontend's pages are prebuilt once per language (`frontend/src/pages` and `frontend/src/pages/sv`). Express serves the Swedish build for `?lang=sv`, so the server HTML (`<html lang>`, title, heading) already speaks the requested language before an island loads.
+- An unknown page address gets the built 404 page (`frontend/src/pages/404.astro`, Swedish in `sv/404.astro`) with status 404: the app bar and one link back to the landing. File names, non-GET requests and `/api/` keep their bare 404 answers, and so does a build without the page.
 - The canonical planner entry is `/:city?planner=open`.
 - `/:city/plan` is preserved as a deep link to the same inline city-shell planner state.
 - City shell, Planner, Pulse and Blitz behavior must not change during frontend foundation work.

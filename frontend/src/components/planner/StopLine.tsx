@@ -26,7 +26,7 @@ import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
 import { mapsPlaceUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
 import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
-import { walkingDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
+import { walkingDistanceLabel, walkingLegDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -280,7 +280,7 @@ export default function StopLine({
   const firstDaypart = String((split.core[0] as any)?.daypart || "");
   const opensWithDaypart = Boolean(firstDaypart && label(DAYPART_LABELS, firstDaypart, lang));
   const legLabel = (leg: Leg) =>
-    `${leg.minutes != null ? `${leg.minutes} min` : ""}${leg.minutes != null && leg.km != null ? " · " : ""}${leg.km != null ? walkingDistanceLabel(leg.km, lang) : ""}`;
+    `${leg.minutes != null ? `${leg.minutes} min` : ""}${leg.minutes != null && leg.km != null ? " · " : ""}${leg.km != null ? walkingLegDistanceLabel(leg.km, lang) : ""}`;
   // Place media (docs/PLACE_MEDIA.md): rows carry a tile only on a day with at
   // least one photo; a day without photos renders exactly as before.
   const withPhotos = dayHasPhotos(split.core);
@@ -727,7 +727,7 @@ export default function StopLine({
                   </span>
                   {leg.minutes != null && <span>{leg.minutes} min</span>}
                   {leg.minutes != null && leg.km != null ? <><span className="sr-only"> · </span><span aria-hidden="true">·</span></> : null}
-                  {leg.km != null ? <span>{leg.km < 1 && leg.km > 0 ? `${Math.max(100, Math.round(leg.km * 10) * 100)} m` : walkingDistanceLabel(leg.km, lang)}</span> : null}
+                  {leg.km != null ? <span>{walkingLegDistanceLabel(leg.km, lang)}</span> : null}
                   <span aria-hidden="true" data-walk-rule="" className="ml-1 h-px min-w-6 flex-1 bg-parranda-line-faint" />
                 </span>
               )}
@@ -1080,7 +1080,7 @@ export default function StopLine({
                     walk to it is left to say when its leg is not drawn. */}
                 {!legShown && Number.isFinite(legKm) && (
                   <p className={`${dataLine} mt-1`}>
-                    {t(`${walkingDistanceLabel(legKm, "sv")} från föregående stopp`, `${walkingDistanceLabel(legKm, "en")} from the previous stop`)}
+                    {t(`${walkingLegDistanceLabel(legKm, "sv")} från föregående stopp`, `${walkingLegDistanceLabel(legKm, "en")} from the previous stop`)}
                   </p>
                 )}
                 {/* The same quiet edit row as a station's: words with signs,

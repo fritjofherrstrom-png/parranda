@@ -585,7 +585,7 @@ test("GET /unknown-city/plan does not borrow a registered city's planner shell",
     });
 
     assert.equal(response.status, 404);
-    assert.equal(response.body, "Not found");
+    assert.match(response.body, /<h1[^>]*>No stop here/, "the app's own 404 page, not a city shell");
     assert.doesNotMatch(response.body, /"plannerEntryRoute":true/);
     assert.doesNotMatch(response.body, /window\.__PARRANDA_CITY__/);
   } finally {
@@ -703,7 +703,9 @@ test("unknown top-level paths return 404 instead of borrowing the Rome city shel
     for (const pathName of ["/unknown-city?lang=en", "/xyzzy", "/landing.js"]) {
       const response = await requestText(server, { path: pathName });
       assert.equal(response.status, 404, `${pathName} should not render a city shell`);
-      assert.equal(response.body, "Not found");
+      // A page address gets the app's 404 page; a file name keeps the bare text.
+      if (/\.\w+$/.test(pathName.split("?")[0])) assert.equal(response.body, "Not found");
+      else assert.match(response.body, /<h1[^>]*>No stop here/, pathName);
       assert.doesNotMatch(response.body, /window\.__PARRANDA_CITY__/);
     }
   } finally {
@@ -722,7 +724,8 @@ test("unknown nested registered-city paths return 404 instead of a city shell", 
     for (const pathName of ["/barcelona/xyzzy", "/barcelona/missing.js", "/barcelona/plan/nonsense"]) {
       const response = await requestText(server, { path: pathName });
       assert.equal(response.status, 404, `${pathName} should not render a registered city shell`);
-      assert.equal(response.body, "Not found");
+      if (/\.\w+$/.test(pathName)) assert.equal(response.body, "Not found");
+      else assert.match(response.body, /<h1[^>]*>No stop here/, pathName);
       assert.doesNotMatch(response.body, /window\.__PARRANDA_CITY__/);
     }
   } finally {

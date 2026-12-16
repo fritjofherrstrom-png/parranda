@@ -1332,11 +1332,21 @@ function isDogfoodUiEnabled(env) {
 // (static output cannot read query params) and the CITY REGISTRY injected by
 // replacing the QUOTED token (a city is data, never baked into the static build).
 function renderLandingV2Shell(html, { lang, registryJson } = {}) {
-  const uiLang = normalizeLanguage(lang);
-  return String(html)
-    .replace('<html lang="en">', `<html lang="${escapeHtml(uiLang)}">`)
+  return renderAnywhereV2Shell(html, { lang })
     .split('"__PARRANDA_LANDING_REGISTRY__"')
     .join(registryJson || "{}");
+}
+
+// The static build ships each page once per language (frontend/src/pages and
+// frontend/src/pages/sv): the Swedish page has its title, heading and island
+// props in Swedish, so the HTML speaks the requested language before React
+// loads. A build without the Swedish page still serves the default one.
+function localizedBuildPage(dir, relativePath, lang) {
+  if (normalizeLanguage(lang) === "sv") {
+    const swedish = path.join(dir, "sv", relativePath);
+    if (fs.existsSync(swedish)) return swedish;
+  }
+  return path.join(dir, relativePath);
 }
 
 function renderDogfoodShell({ lang = "en" } = {}) {
@@ -1631,7 +1641,7 @@ function buildApp({
       return;
     }
     response.type("html").send(
-      renderLandingV2Shell(fs.readFileSync(landingV2Html, "utf8"), {
+      renderLandingV2Shell(fs.readFileSync(localizedBuildPage(anywhereV2Dir, "index.html", request.query?.lang), "utf8"), {
         lang: request.query?.lang,
         registryJson: serializeInlineJson(buildLandingCityRegistry(normalizeLanguage(request.query?.lang))),
       }),
@@ -1694,7 +1704,7 @@ function buildApp({
       return;
     }
     response.type("html").send(
-      renderAnywhereV2Shell(fs.readFileSync(anywhereV2Html, "utf8"), {
+      renderAnywhereV2Shell(fs.readFileSync(localizedBuildPage(anywhereV2Dir, path.join("anywhere", "index.html"), request.query?.lang), "utf8"), {
         lang: request.query?.lang,
       }),
     );
@@ -3067,6 +3077,25 @@ function buildApp({
 
   app.use(blockPrivateRepoPaths);
 
+  // An address Parranda does not have gets the built 404 page (frontend
+  // src/pages/404.astro, and sv/404.astro for `?lang=sv`): the app's own frame
+  // with a way home, in the requested language. Asset-like paths (a file
+  // extension) and non-GET requests keep the bare text answer, and so does a
+  // deployment without the page.
+  const notFoundPages = {
+    en: path.join(anywhereV2Dir, "404.html"),
+    sv: path.join(anywhereV2Dir, "sv", "404", "index.html"),
+  };
+  const sendNotFound = (request, response) => {
+    const lang = normalizeLanguage(request.query?.lang);
+    const page = [notFoundPages[lang], notFoundPages.en].find((file) => file && fs.existsSync(file));
+    if (page && (request.method === "GET" || request.method === "HEAD") && !path.extname(request.path)) {
+      response.status(404).type("html").send(renderAnywhereV2Shell(fs.readFileSync(page, "utf8"), { lang }));
+      return;
+    }
+    response.status(404).type("text/plain").send("Not found");
+  };
+
   app.use((request, response) => {
     if (request.path.startsWith("/api/")) {
       response.status(404).json({ error: "Not found" });
@@ -3084,11 +3113,11 @@ function buildApp({
     // city routes. Unknown nested paths must never borrow a valid city shell
     // and masquerade as product pages or assets.
     if (!cityResolution.found || !cityResolution.cityConfig) {
-      response.status(404).type("text/plain").send("Not found");
+      sendNotFound(request, response);
       return;
     }
     if (!isCityRoot && !isPlannerEntry) {
-      response.status(404).type("text/plain").send("Not found");
+      sendNotFound(request, response);
       return;
     }
 

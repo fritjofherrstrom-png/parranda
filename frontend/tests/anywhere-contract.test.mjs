@@ -365,9 +365,12 @@ test("the weather read lives in Pulse (context), not as its own competing sectio
   assert.doesNotMatch(anywherePlannerSource, /Dagens läsning|Today's reading/);
 });
 
-test("walking leg copy uses the shared sub-100-metre formatter", () => {
-  assert.match(anywherePlannerSource, /walkingDistanceLabel\(leg\.km, lang\)/);
+test("walking leg copy uses the shared leg formatter: one unit per list, never a km label beside metres", () => {
+  assert.match(anywherePlannerSource, /walkingLegDistanceLabel\(leg\.km, lang\)/);
   assert.doesNotMatch(anywherePlannerSource, /`\$\{leg\.km\} km`/);
+  // The leg row used to format 0 < km < 1 inline and send 0 km to the km label.
+  assert.doesNotMatch(anywherePlannerSource, /leg\.km < 1 && leg\.km > 0/);
+  assert.doesNotMatch(anywherePlannerSource, /walkingDistanceLabel\(leg\.km/);
 });
 
 test("the anchor is chosen once: the planner shows it, and adjusts — never a second form", () => {

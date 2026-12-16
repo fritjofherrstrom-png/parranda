@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dayChangeSegments, describeDayChange } from "../src/lib/day-change.mjs";
+import { dayChangeSegments, describeDayChange, stopEditReordered } from "../src/lib/day-change.mjs";
 import { liveOccurrenceId } from "../../server/planner/live-occurrence-choice.js";
 
 function entry({ stops = [], km = null, walkKey = "balanced", dayOffset = 0, selected = ["food", "culture"], preferencePriority = [] } = {}) {
@@ -253,4 +253,68 @@ test("only pins the new day answers and the old one did not are named", () => {
   const after = withPins(entry({ stops, walkKey: "full" }), [["a", "Place a"], ["gone", "Not in the day"], ["live:2026-10-14:" + "c".repeat(32), "Concert"]]);
   assert.deepEqual(describeDayChange(before, after).pinned, [], "held before, unmet, or a Live choice: none is a new Keep");
   assert.deepEqual(describeDayChange(null, null).pinned, []);
+});
+
+// "Parranda chooses": the reader hands the interests to Parranda.
+function chosen(stops, km, intents, status = "chosen") {
+  const base = entry({ stops, km, selected: [] });
+  base.inputs.intentMode = "parranda_chooses";
+  base.safeResponse.agnostic_route_output_experiment = { parranda_chooses: {
+    mode: "parranda_chooses", status, auto_intents: intents.map((intent) => ({ intent, reasons: ["strong_local_supply"] })),
+  } };
+  return base;
+}
+const choiceLabels = (lang) => ({ ...labels(lang),
+  pickLabel: (key) => ({ food: lang === "sv" ? "Mat & dryck" : "Food & drink", culture: lang === "sv" ? "Kultur" : "Culture",
+    views: lang === "sv" ? "Utsikt" : "Views", fika: "Coffee" })[key] ?? key });
+
+test("handing the picks to Parranda says what it chose, never that the reader's picks were removed", () => {
+  // Audit 15 Dec (P2.13): "Changed: − Food & drink · − Culture · − Views · 4 stops swapped".
+  const previous = entry({ stops: [stop("a", "A"), stop("b", "B")], km: 4.7, selected: ["food", "culture", "views"] });
+  const next = chosen([stop("c", "C"), stop("d", "D")], 1.8, ["culture", "food", "fika"]);
+  const change = describeDayChange(previous, next);
+  assert.deepEqual(change.inputs.picksRemoved, []);
+  assert.deepEqual(change.inputs.parrandaChose, ["culture", "food", "fika"]);
+  assert.deepEqual(dayChangeSegments(change, choiceLabels("en")),
+    ["Parranda chose Culture, Food & drink and Coffee", "2 stops swapped", "4.7 → 1.8 km"]);
+  assert.deepEqual(dayChangeSegments(change, choiceLabels("sv")).slice(0, 1), ["Parranda valde Kultur, Mat & dryck och Coffee"]);
+  // The rhythm Parranda takes with the choice is not said a second time
+  // ("Balanced → Parranda chooses · Parranda chose …").
+  const handedOver = describeDayChange(previous, { ...next, inputs: { ...next.inputs, walkKey: "free" } });
+  assert.deepEqual(handedOver.inputs.walk, { from: "balanced", to: "free" }, "the change itself is still recorded");
+  assert.deepEqual(dayChangeSegments(handedOver, choiceLabels("en"))[0], "Parranda chose Culture, Food & drink and Coffee");
+  for (const lang of ["en", "sv"]) {
+    assert.ok(!dayChangeSegments(change, choiceLabels(lang)).some((segment) => segment.startsWith("−")), "no minus sign for a handed-over pick");
+  }
+});
+
+test("a choice with no direction is a mixed day; the same choice again is not said twice", () => {
+  const previous = entry({ stops: [stop("a", "A")], km: 1, selected: ["food"] });
+  const mixed = describeDayChange(previous, chosen([stop("b", "B")], 1, [], "thin_supply"));
+  assert.deepEqual(dayChangeSegments(mixed, choiceLabels("sv"))[0], "Parranda valde en blandad dag");
+  assert.deepEqual(dayChangeSegments(mixed, choiceLabels("en"))[0], "Parranda chose a mixed day");
+  // A rhythm change on a day Parranda already chose for: its choice is not news.
+  const again = describeDayChange(chosen([stop("b", "B")], 1, ["food"]), { ...chosen([stop("b", "B")], 1, ["food"]), inputs: { ...chosen([], 1, ["food"]).inputs, walkKey: "full" } });
+  assert.equal(again.inputs.parrandaChose, null);
+  assert.deepEqual(dayChangeSegments(again, choiceLabels("en")), ["Balanced → Full", "same stops and distance"]);
+  // Taking the picks back is the reader's own choice, said as picks added.
+  const back = describeDayChange(chosen([stop("b", "B")], 1, ["food"]), entry({ stops: [stop("b", "B")], km: 1, selected: ["views"] }));
+  assert.equal(back.inputs.parrandaChose, null);
+  assert.deepEqual(back.inputs.picksAdded, ["views"]);
+});
+
+test("a stop edit that moves the kept stops is told apart from one that only swaps a slot", () => {
+  // Audit 15 Dec (P2.6): Andrum → Honō moved Indian Bistro from stop 1 to 3.
+  const before = ["bistro", "utkiken", "maritiman", "andrum"];
+  assert.equal(stopEditReordered(before, ["utkiken", "maritiman", "bistro", "hono"], { edited: "andrum", replacement: "hono" }), true);
+  // The replacement in the edited stop's own slot, everything else in place.
+  assert.equal(stopEditReordered(before, ["bistro", "utkiken", "maritiman", "hono"], { edited: "andrum", replacement: "hono" }), false);
+  // Same kept order, but the replacement landed elsewhere: the numbers moved.
+  assert.equal(stopEditReordered(["a", "x", "b", "c"], ["a", "b", "c", "y"], { edited: "x", replacement: "y" }), true);
+  // Remove: the rest in order is no move; a re-walked rest is.
+  assert.equal(stopEditReordered(["a", "x", "b", "c"], ["a", "b", "c"], { edited: "x" }), false);
+  assert.equal(stopEditReordered(["a", "x", "b", "c"], ["b", "a", "c"], { edited: "x" }), true);
+  // An unknown replacement id compares the kept stops only.
+  assert.equal(stopEditReordered(["a", "x", "b"], ["a", "b", "z"], { edited: "x", replacement: null }), false);
+  assert.equal(stopEditReordered(["a", "x"], ["y"], { edited: "x", replacement: "y" }), false, "one stop has no order");
 });

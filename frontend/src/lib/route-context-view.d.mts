@@ -47,6 +47,9 @@ export declare function buildRouteContextSuggestions(
 
 export declare function walkingDistanceLabel(km: number | null | undefined, lang?: "sv" | "en"): string;
 
+/** A walk between stops: metres under a kilometre ("< 100 m" for a leg that rounds to nothing). */
+export declare function walkingLegDistanceLabel(km: number | null | undefined, lang?: "sv" | "en"): string;
+
 export interface RoutePreferenceCoverage {
   has_coverage_evidence: boolean;
   covered_preferences: string[];

@@ -49,7 +49,7 @@ const block = (extra = {}) => ({
 });
 
 test("each pick gets its label and its most telling server reason", () => {
-  const en = parrandaChoiceView(block(), "en");
+  const en = parrandaChoiceView(block(), "en", { day: "today" });
   assert.deepEqual(en.picks, [
     { key: "food", label: "Food & drink", reason: "Indoors while it rains" },
     { key: "green", label: "Green & walks", reason: "6+ places nearby" },
@@ -59,6 +59,20 @@ test("each pick gets its label and its most telling server reason", () => {
   const sv = parrandaChoiceView(block(), "sv");
   assert.equal(sv.picks[0].reason, "Inomhus när det regnar");
   assert.equal(sv.picks[1].reason, "6+ platser i närheten");
+});
+
+test("the event reason names the plan's own evening: tonight only on today's plan", () => {
+  // Audit 15 Dec (P2.13): "Fits tonight's event" on a plan for tomorrow.
+  const reason = (lang, day) => parrandaChoiceView(block(), lang, day === undefined ? undefined : { day }).picks[2].reason;
+  assert.equal(reason("en", "today"), "Fits tonight's event");
+  assert.equal(reason("sv", "today"), "Passar kvällens evenemang");
+  assert.equal(reason("en", "tomorrow"), "Fits tomorrow evening's event");
+  assert.equal(reason("sv", "tomorrow"), "Passar evenemanget i morgon kväll");
+  // A saved past day, a later date or no date: no day is named, never "tonight".
+  for (const day of [null, undefined]) {
+    assert.equal(reason("en", day), "Fits the evening's event");
+    assert.equal(reason("sv", day), "Passar evenemanget på kvällen");
+  }
 });
 
 test("thin, empty and fallen-back choices say so; other blocks show nothing", () => {

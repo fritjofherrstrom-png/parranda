@@ -143,6 +143,33 @@ for (const { lang, replace, undo, receipt } of [
   assert.match(button(h, undo).closest('[role="status"]').textContent, receipt);
 });
 
+// Audit 15 Dec (P2.6): "Bytt: Andrum → Honō" said nothing about the stops the
+// new day had moved. The receipt adds the move, and only when there was one.
+for (const { lang, replace, undo, moved } of [
+  { lang: 'en', replace: 'Replace', undo: 'Undo', moved: ' · order changed' },
+  { lang: 'sv', replace: 'Byt', undo: 'Ångra', moved: ' · ordningen ändrad' },
+]) test(`${lang} the replacement receipt says when the new day moved the kept stops`, async t => {
+  const archive = { ...initialStops[0], id: 'archive', label: 'Fixture Archive' };
+  const [museum, lunch, gallery, park, exhibit] = initialStops;
+  for (const { stops, reordered } of [
+    { stops: [archive, lunch, gallery, park, exhibit], reordered: false },
+    { stops: [gallery, lunch, archive, park, exhibit], reordered: true },
+  ]) {
+    const h = await completed(t, { url: PLANNER_URL.replace('lang=en', `lang=${lang}`), teardown: false });
+    try {
+      await expandMuseum(h);
+      await click(h, replace);
+      await h.clock.advance(400);
+      const request = routeCalls(h).at(-1);
+      await h.fetchMock.respond(request, response(stops, dayPolicy.dayEditOutcome(request.body.day_edit, stops)));
+      const receipt = button(h, undo).closest('[role="status"]').textContent;
+      assert.ok(receipt.includes(`${museum.label} → ${archive.label}`), receipt);
+      assert.equal(receipt.includes(moved), reordered, `${reordered ? 'a moved' : 'an in-place'} replacement: ${receipt}`);
+    } finally { await h.unmount(); }
+    t.mock.timers.reset();
+  }
+});
+
 test('reload carries the applied shorter day instead of regenerating the original Full extent', async t => {
   let h = await completed(t, { teardown: false });
   t.after(() => h?.unmount());

@@ -72,6 +72,36 @@ test("GET / serves the new landing unconditionally with lang + injected registry
   }
 });
 
+test("/?lang=sv serves the Swedish build with the registry injected, and a build without it still answers in Swedish", async () => {
+  // Audit 15 Dec (P2.5): `lang="sv"` on the tag, but "Next stop?" in the title and the h1.
+  const dist = makeDist();
+  try {
+    await withServer({ anywhereV2Dir: dist }, async (server) => {
+      const fallback = await get(server, "/?lang=sv");
+      assert.match(fallback.body, /NEW-LANDING/, "without a Swedish build the default page is served");
+      assert.match(fallback.body, /<html lang="sv">/);
+
+      fs.mkdirSync(path.join(dist, "sv"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dist, "sv", "index.html"),
+        '<!doctype html><html lang="sv"><head><title>Parranda — Nästa stopp?</title><script>window.__PARRANDA_CITIES__ = "__PARRANDA_LANDING_REGISTRY__";</script></head><body><h1>Nästa stopp?</h1></body></html>',
+      );
+      const swedish = await get(server, "/?lang=sv");
+      assert.equal(swedish.status, 200);
+      assert.match(swedish.body, /<html lang="sv">/);
+      assert.match(swedish.body, /<title>Parranda — Nästa stopp\?<\/title>/);
+      assert.match(swedish.body, /<h1>Nästa stopp\?<\/h1>/);
+      assert.equal(injectedRegistry(swedish.body).rome.label, "Rom", "the registry is injected into the Swedish page too");
+
+      const english = await get(server, "/?lang=en");
+      assert.match(english.body, /NEW-LANDING/);
+      assert.match(english.body, /<html lang="en">/);
+    });
+  } finally {
+    fs.rmSync(dist, { recursive: true, force: true });
+  }
+});
+
 function injectedRegistry(body) {
   const match = String(body).match(/window\.__PARRANDA_CITIES__ = (\{[\s\S]*?\});<\/script>/);
   assert.ok(match, "registry JSON is injected");
