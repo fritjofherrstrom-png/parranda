@@ -1194,6 +1194,22 @@ export default function RouteMap({
         </div>
       )}
       {locationChip(true)}
+      {/* Pins without a line read as a map that failed. When only the stops
+          are drawn, one quiet caption in the free corner says so (audit
+          15 Dec, P2.8: it was said only inside the closed "About this day
+          and map"). It sits in the controls' row, opposite them, and is a
+          keepout like them, so no station is set under it: it stands from the
+          map's creation (with the credit host), before the first fit. Taps
+          pass through. */}
+      {creditHost && hasPrimaryRoute && !hasWalkingPath && (
+        <div data-map-control="" data-map-path-note=""
+          className="pointer-events-none absolute left-2.5 z-(--p-z-map-control) flex min-h-11 max-w-[calc(100%_-_8.5rem)] items-center"
+          style={{ bottom: `${attribHeight + 8}px` }}>
+          <p className="rounded-parranda-btn bg-parranda-paper/90 px-2.5 py-1 text-13 font-semibold leading-snug text-parranda-ink-soft">
+            {t("Ingen gångväg ritad", "No walking path drawn")}
+          </p>
+        </div>
+      )}
       {/* The fit accounts for the whole control group, including the visible expand label. */}
       <div data-map-control="" className="absolute right-2.5 z-(--p-z-map-control) flex gap-2" style={{ bottom: `${attribHeight + 8}px` }}>
         {positionSession?.supported && onLocate && <button type="button" ref={locateButtonRef} {...busyButton(!mapDrawn, onLocate)}
@@ -1232,8 +1248,8 @@ export default function RouteMap({
     </span>, creditHost)}
     {/* Without a drawn map (no WebGL, or before it exists) the credit and
         whether a walking path was found stay as a line under the frame. On
-        a drawn map the credit is in the attribution, and "About this day and
-        map" says whether the path was confirmed. */}
+        a drawn map the credit is in the attribution, and a missing path is
+        said on the map itself (the caption above). */}
     {!creditHost && walkingLegend}
     {tilesFailed && (
       <p role="status" className="mt-1 text-13 text-parranda-ink-meta">
