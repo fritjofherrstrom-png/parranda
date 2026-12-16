@@ -235,6 +235,48 @@ for (const [confirmedWalking, visibleContent] of [[true, "rutten och stoppen"], 
   });
 }
 
+// Audit 15 Dec, P2.8: pins without a line read as a map that failed, and that
+// no path was drawn was said only inside the closed "About this day and map".
+for (const confirmedWalking of [false, true]) {
+  test(`a drawn map ${confirmedWalking ? "with a walking path shows no missing-path caption" : "without a walking path says so on the map, in the controls' row, over no stop"}`, { timeout: 120_000 }, async (t) => {
+    const current = await openRuntime(t);
+    if (!current) return;
+    const { context, map, pageErrors } = await openDay(current, { confirmedWalking });
+    try {
+      await visibleStopPins(map);
+      const note = map.locator("[data-map-path-note]");
+      if (confirmedWalking) {
+        assert.equal(await note.count(), 0, "a drawn walking line needs no caption");
+      } else {
+        assert.equal(await note.innerText(), "Ingen gångväg ritad");
+        const layout = await map.evaluate((root) => {
+          const frame = root.querySelector("[data-route-map]").getBoundingClientRect();
+          const pill = root.querySelector("[data-map-path-note] p").getBoundingClientRect();
+          const buttons = [...root.querySelectorAll("[data-map-control]:not([data-map-path-note]) button")].map((b) => b.getBoundingClientRect());
+          const markers = [...root.querySelectorAll(".route-map-marker")].map((m) => m.getBoundingClientRect());
+          return {
+            inside: pill.left >= frame.left && pill.right <= frame.right && pill.top >= frame.top && pill.bottom <= frame.bottom,
+            lines: root.querySelector("[data-map-path-note] p").getClientRects().length,
+            centreOffset: (pill.top + pill.bottom) / 2 - (buttons[0].top + buttons[0].bottom) / 2,
+            gapToButtons: Math.min(...buttons.map((b) => b.left)) - pill.right,
+            covered: markers.filter((m) => m.left < pill.right && m.right > pill.left && m.top < pill.bottom && m.bottom > pill.top).length,
+          };
+        });
+        assert.ok(layout.inside, "the caption is on the map, not a line between the map and the day");
+        assert.equal(layout.lines, 1, "one line at 390px");
+        assert.ok(Math.abs(layout.centreOffset) <= 1, `centred on the controls' row (${layout.centreOffset})`);
+        assert.ok(layout.gapToButtons >= 8, `clear of the controls (${layout.gapToButtons})`);
+        assert.equal(layout.covered, 0, "no stop is set under the caption");
+      }
+      // On a drawn map the line under the frame never returns.
+      assert.equal(await map.getByText("Stoppöversikt · gångväg saknas").count(), 0);
+      assert.deepEqual(pageErrors, []);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("without WebGL2 the map is one line and the day stays whole", { timeout: 120_000 }, async (t) => {
   const current = await openRuntime(t);
   if (!current) return;
