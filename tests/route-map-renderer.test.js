@@ -33,7 +33,13 @@ const STOPS = [
   { id: "c", label: "Stop c", lat: 55.601, lng: 13.004, type: "cafe" },
   { id: "d", label: "Stop d", lat: 55.603, lng: 13.01, type: "restaurant" },
 ];
-const PAPER = { day: [232, 226, 215], night: [17, 16, 18] };
+// The map's own paper, read from the basemap palette so a palette change
+// (the day map went from warm #E8E2D7 to neutral #F2F1EE) moves this with it.
+async function mapPaper() {
+  const { BASEMAP_PALETTES } = await import("../frontend/src/lib/route-map-style.mjs");
+  const rgb = (hex) => [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16));
+  return { day: rgb(BASEMAP_PALETTES.day.paper), night: rgb(BASEMAP_PALETTES.night.paper) };
+}
 
 function composedDay(confirmedWalking) {
   return {
@@ -183,6 +189,8 @@ async function visibleStopPins(map) {
 test("a theme switch recolours the drawn map without redrawing the day", { timeout: 120_000 }, async (t) => {
   const current = await openRuntime(t);
   if (!current) return;
+  const PAPER = await mapPaper();
+  assert.notDeepEqual(PAPER.day, PAPER.night, "day and night papers differ, so the switch is visible");
   const { context, page, map, pageErrors, composes } = await openDay(current, { theme: "day" });
   try {
     const before = await visibleStopPins(map);
