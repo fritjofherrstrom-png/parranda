@@ -67,6 +67,7 @@ const { toPlaceRef } = require('./place-candidates/place-ref');
 const { resolveDefaultPlaceSuggestions } = require('./place-candidates/place-suggestions');
 const { isPlaceSearchQueryEligible } = require('../shared/place-search-query.mjs');
 const { attributeToWithheldDay } = require("./planner/pin-refusal-reasons");
+const { reconcilePublishedRouteContext } = require("./planner/published-route-context-identity");
 const {
   markCommitmentEligibility,
   publishedEligibleIds,
@@ -2736,11 +2737,11 @@ function buildApp({
           // actually PUBLISHED. When the gate withholds the engine's day, the
           // baseline goes out instead and the engine's reservoir describes a day
           // nobody received — so nothing may be declared committable from it.
-          const publishedPlaceStructure = markCommitmentEligibility(
+          const publishedPlaceStructure = reconcilePublishedRouteContext(markCommitmentEligibility(
             engineWoven.placeStructure,
             publishedEligibleIds({ promotionPromote: promotion.promote, commitmentEligibleIds }),
             candidateHours,
-          );
+          ), engineWoven.result);
           if (liveEventChoices.length) {
             experiment.live_event_choices = require("./planner/live-occurrence-choice").summarizeLiveChoices(
               liveEventChoices, engineWoven.result?.days?.[0]?.primary_route?.main_stops,
@@ -2809,9 +2810,10 @@ function buildApp({
         woven: legacyWoven,
         walkingKmTarget: payload.walkingKmTarget,
       });
+      const legacyPlaceStructure = reconcilePublishedRouteContext(legacyWoven.placeStructure, legacyWoven.result);
       response.json({
         ...legacyWoven.result,
-        ...(legacyWoven.placeStructure ? { place_structure: legacyWoven.placeStructure } : {}),
+        ...(legacyPlaceStructure ? { place_structure: legacyPlaceStructure } : {}),
         ...(legacyWoven.interrupt ? { pulse_route_interrupt: legacyWoven.interrupt } : {}),
         ...liveEventsSidecar,
         agnostic_route_output_experiment: experiment,
