@@ -28,24 +28,26 @@ export const BASEMAP_PROVIDER = {
     'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
 };
 
-// One palette per theme. Paper and ink are the Linje tokens (tokens.css); the
-// rest are quiet tints of them, so the route's ember stays the loudest colour.
+// One palette per theme, in quiet tints so the route's ember stays the loudest
+// colour. At night the ground is the Linje paper (tokens.css). By day the page
+// is white, so the map's ground is a light neutral one step under it: the map
+// reads as its own area, and its streets are the white of the page.
 export const BASEMAP_PALETTES = {
   day: {
-    paper: "#E8E2D7",
-    water: "#C9D3D6",
-    waterLabel: "#5B727A",
-    park: "#DFE2D5",
-    wood: "#D9DDCD",
-    building: "#DED8CC",
-    buildingLine: "#C9C1B4",
-    path: "#EFEADF",
-    minor: "#F3EEE5",
-    major: "#F8F3EA",
-    casing: "#CAC2B5",
-    rail: "#CBC6BD",
-    label: "#57534C",
-    halo: "#E8E2D7",
+    paper: "#F2F1EE",
+    water: "#CBDDE5",
+    waterLabel: "#4F6F7B",
+    park: "#E1EAD9",
+    wood: "#D9E4D0",
+    building: "#E7E5E0",
+    buildingLine: "#D8D5CE",
+    path: "#FAF9F7",
+    minor: "#FFFFFF",
+    major: "#FFFFFF",
+    casing: "#D6D2CA",
+    rail: "#D0CCC5",
+    label: "#56534D",
+    halo: "#F2F1EE",
   },
   night: {
     paper: "#111012",

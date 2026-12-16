@@ -12,13 +12,13 @@
  * static build and the hydrated tree never disagree.
  *
  * Roles (contrast against the theme's paper):
- *   ink         text and strokes                       day 14.3:1 · night 16.7:1
+ *   ink         text and strokes                       day 18.4:1 · night 16.7:1
  *   paper       the ground
  *   terracotta  FILLED primary action, white text       5.2:1 in both themes
  *   ember       the route line, stations, live dot      graphic, ≥3:1
- *   clay        accent TEXT                             day 4.9:1 · night 8.9:1
- *   glow        eyebrows and honesty notes              day 4.8:1 · night 11.9:1
- *   live        Live: events, the Live card, transfers  day 6.1:1 · night 8.4:1
+ *   clay        accent TEXT                             day 6.2:1 · night 8.9:1
+ *   glow        eyebrows and honesty notes              day 6.2:1 · night 11.9:1
+ *   live        Live: events, the Live card, transfers  day 7.8:1 · night 8.4:1
  * Text on terracotta and on live has its own `on-` role. Ink's lighter
  * strengths are named below (--p-ink-*); secondary text never goes below
  * meta, 68 % ink (≥4.5:1 in the light theme on paper and on panels up to
@@ -27,7 +27,9 @@
 :root {
   color-scheme: light;
   --p-color-ink: 22 20 17; /* #161411 */
-  --p-color-paper: 232 226 215; /* #E8E2D7 — warm daylight paper */
+  /* Day paper is white (owner, 15 Dec 2026: the warm #E8E2D7 read as dull
+     beige). The day's colour comes from the route, not the ground. */
+  --p-color-paper: 255 255 255; /* #FFFFFF */
   --p-color-terracotta: 199 56 26; /* #C7381A */
   --p-color-ember: 232 67 29; /* #E8431D */
   --p-color-clay: 178 50 24; /* #B23218 */
@@ -35,11 +37,12 @@
   --p-color-live: 35 66 200; /* #2342C8 */
   --p-color-on-live: 255 255 255;
   --p-color-on-terracotta: 255 255 255;
-  /* A raised surface: cards, notices and the controls that float on the map
-     sit a step lighter than the ground, on a soft shadow. */
-  --p-color-surface: 244 240 231; /* #F4F0E7 */
+  /* A raised surface: cards, notices and the controls that float on the map.
+     By day it is as white as the ground and is lifted by its shadow, whose
+     faint outline holds its edge on white; at night it is a step lighter. */
+  --p-color-surface: 255 255 255; /* #FFFFFF */
   /* Ink at a named strength. A component never writes an ink percentage:
-     text is ink, soft, muted or meta (meta is the 65 % floor, 5.7:1 on day
+     text is ink, soft, muted or meta (meta is the 68 % floor, 6.4:1 on day
      paper); lines frame and divide; fills sit behind content. Theme-
      independent, like the ink they thin. */
   --p-ink-soft: 0.85;
@@ -73,7 +76,7 @@
      raised surface light: its top edge catches it and a faint ink hairline
      holds its outline. */
   --p-shadow-control: 0 1px 4px rgb(0 0 0 / 0.18);
-  --p-shadow-card: 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 28px -14px rgb(0 0 0 / 0.22);
+  --p-shadow-card: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 28px -14px rgb(0 0 0 / 0.22);
   --p-shadow-marker: 0 2px 8px rgb(0 0 0 / 0.28);
   --p-shadow-pop: 0 6px 20px rgb(0 0 0 / 0.25);
   --p-shadow-sheet: 0 25px 50px -12px rgb(0 0 0 / 0.25);
