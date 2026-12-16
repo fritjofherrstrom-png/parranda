@@ -8,6 +8,8 @@
  * never upgrade source confidence or claim that the place is open right now.
  */
 
+const { validSiteVisitStatus } = require('./site-visit-status');
+
 const OPERATIONAL_PLACE_TYPES = new Set([
   "restaurant",
   "street-food",
@@ -51,6 +53,10 @@ function evaluateOperationalViability({ candidate = {}, derived = {} } = {}) {
       ],
       operationalType,
     );
+  }
+
+  if (validSiteVisitStatus(candidate.operator_visit_evidence, candidate)) {
+    return result('non_visitable', false, ['operator_ordinary_visit_unavailable'], operationalType);
   }
 
   if (!operationalType) {

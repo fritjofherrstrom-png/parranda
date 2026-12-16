@@ -12,6 +12,7 @@ const { parseSelectedPlaceHours, selectedPlaceHoursKey, selectedPlaceHoursSource
 const { parseSelectedPlaceHoursCalendar, selectedPlaceHtmlHoursLink } = require('./selected-place-html-hours');
 const { CALENDAR_CONTRACT, selectedHoursCalendarKey, normalizeSelectedHoursCalendar } = require('./opening-hours-calendar');
 const { normalizeSchemaOrgOpeningHours } = require('./schema-org-opening-hours');
+const { SITE_VISIT_CONTRACT, SITE_VISIT_MAX_AGE_MS, SITE_VISIT_TYPES, siteVisitIdentityKey, parseSiteVisitStatus, validSiteVisitStatus } = require('./site-visit-status');
 const MAX_CANDIDATES = 4;
 const MAX_BYTES = 512 * 1024;
 const TOTAL_MS = 6000;
@@ -130,6 +131,7 @@ function operatorClosureForWindow(candidate, {weekday}={}) {
   return {status:'closed_for_window',eligible:false,reason:'operator_closed_for_query_day',selected_day_hours:{status:'closed',all_day:false,windows:[]}};
 }
 function parseOperatorVisitEvidence(html, record, url) {
+  if (SITE_VISIT_TYPES.has(record.type)) return parseSiteVisitStatus(html, record, url) || {status:'unresolved',source_url:url};
   const document=parse(String(html)); const units=[];walk(document,n=>{if(visible(n)&&n.tagName)units.push(n)});
   const descriptions=units.filter(n=>n.tagName==='meta' && ['description','og:description'].includes(attr(n,'name')||attr(n,'property'))).map(n=>attr(n,'content'));
   const categoryText=descriptions.join(' ');
@@ -204,7 +206,7 @@ function contactLink(html, root) {
 
 function createOperatorVisitEnricher({
   env=process.env,fetcher=pinnedHttpsFetch,resolveHost=dns.lookup,now=()=>Date.now(),
-  cache=createSourceCache({namespace:'operator-visit-evidence-v3',dir:env.PARRANDA_CACHE_DIR,ttlMs:6*60*60*1000}),
+  cache=createSourceCache({namespace:'operator-visit-evidence-v3',dir:env.PARRANDA_CACHE_DIR,ttlMs:6*60*60*1000,now}),
   hoursCache=createSourceCache({namespace:'selected-place-hours-v1',dir:env.PARRANDA_CACHE_DIR,ttlMs:6*60*60*1000,now}),
   maxMs=TOTAL_MS,
 }={}) {
@@ -247,6 +249,9 @@ function createOperatorVisitEnricher({
   }
   const factKey=record=>createHash('sha256').update(JSON.stringify([
     sourceUrl(record.website),record.name,record.source_address||null,
+    // Narrow migration: only newly supported cultural visit semantics change.
+    // Retail, selected-hours and provider supply cache keys remain untouched.
+    ...(SITE_VISIT_TYPES.has(record.type)?[SITE_VISIT_CONTRACT,record.type]:[]),
   ])).digest('hex');
   const newSession=()=>({deadline:null,identities:new Set(),hops:new Map(),targets:new Map(),facts:new Map(),selectedFacts:new Map(),pages:new Map(),outcomes:[]});
   const reserveHop=(record,url,session)=>{
@@ -270,7 +275,9 @@ function createOperatorVisitEnricher({
   };
   async function enrichOperatorVisits(records, context={}, session=newSession()) {
     if(!Array.isArray(records))return records;
-    for(const record of records.filter(r=>r.type==='vintage-shop'&&sourceUrl(r.website))) {
+    // A cultural site without a full physical binding cannot yield this fact;
+    // do not spend selected-hours' shared budget on an impossible negative read.
+    for(const record of records.filter(r=>(r.type==='vintage-shop'||siteVisitIdentityKey(r))&&sourceUrl(r.website))) {
       const key=factKey(record);
       if(!session.targets.has(key) && reserve(record,session))session.targets.set(key,record);
     }
@@ -292,8 +299,13 @@ function createOperatorVisitEnricher({
             const link=contactLink(initial.html,initial.url);
             if(link&&link!==initial.url&&reserveHop(record,link,session)){const next=await page(link);if(next)fact=parseOperatorVisitEvidence(next.html,record,next.url)}
           }
-          return {...fact,observed_at:new Date(now()).toISOString()};
-        },{signal:context.signal,shouldStore:v=>!!v && v.status!=='unresolved'}).catch(()=>null);
+          const observed=now();
+          return {...fact,observed_at:new Date(observed).toISOString(),
+            ...(fact.status==='ordinary_visit_unavailable'?{valid_until:new Date(observed+SITE_VISIT_MAX_AGE_MS).toISOString()}:{}),
+          };
+        },{signal:context.signal,shouldStore:v=>!!v && v.status!=='unresolved',
+          validateCached:v=>!SITE_VISIT_TYPES.has(record.type)||validSiteVisitStatus(v,record,now()),
+        }).catch(()=>null);
         facts.set(key,fact);
       }
     }));
@@ -303,7 +315,7 @@ function createOperatorVisitEnricher({
         .find(({record:other,fact:f})=>f?.status==='non_shopping_visit' && fold(other.name)===fold(record.name) &&
           sourceUrl(other.website)===sourceUrl(record.website))?.fact;
       if(!fact||fact.status==='unresolved')return record;
-      if(['non_shopping_visit','closed_weekdays'].includes(fact.status))return {...record,operator_visit_evidence:fact};
+      if(['non_shopping_visit','closed_weekdays','ordinary_visit_unavailable'].includes(fact.status))return {...record,operator_visit_evidence:fact};
       return {...record,opening_hours:fact.opening_hours,operator_visit_evidence:fact,
         sources:[...(record.sources||[]),{provider:'operator-website',family:'official',tier:'official',url:fact.source_url,observed_at:fact.observed_at}],
       };
@@ -311,7 +323,7 @@ function createOperatorVisitEnricher({
     for(const name of ['loader_status','loader_error'])if(records[name]!==undefined)Object.defineProperty(output,name,{value:records[name]});
     Object.defineProperty(output,'loader_metadata',{value:{...(records.loader_metadata||{}),operator_evidence:{
       attempted:targets.length,confirmed:[...facts.values()].filter(f=>f?.status==='confirmed_storefront').length,
-      excluded:[...facts.values()].filter(f=>['non_shopping_visit','closed_weekdays'].includes(f?.status)).length,
+      excluded:[...facts.values()].filter(f=>['non_shopping_visit','closed_weekdays','ordinary_visit_unavailable'].includes(f?.status)).length,
       outcomes, candidates:targets.map(t=>({id:t.id,status:facts.get(factKey(t))?.status||'not_observed'})),
     }}});
     return output;
