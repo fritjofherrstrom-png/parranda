@@ -23,8 +23,11 @@ function selectedDate(value) {
   const date = new Date(value + 'T12:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
 }
+// Parser semantics changed: persisted pre-season calendars must not be reused.
+// This revision affects only HTML interpretation, not weekly JSON-LD or supply.
+const HTML_HOURS_REVISION = 'html-hours-month-seasons-v2';
 function htmlHoursKey(record) {
-  return createHash('sha256').update(JSON.stringify([CALENDAR_CONTRACT, selectedHoursCalendarKey(record)])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([CALENDAR_CONTRACT, HTML_HOURS_REVISION, selectedHoursCalendarKey(record)])).digest('hex');
 }
 
 function sourceUrl(value) {

@@ -14,6 +14,7 @@ const DAY_NAMES = ["monday|mandag(?:ar)?", "tuesday|tisdag(?:ar)?", "wednesday|o
 const DAY_PATTERN = DAY_NAMES.map(value => `(?:${value})`).join("|");
 const MONTHS = ["january|januari", "february|februari", "march|mars", "april", "may|maj", "june|juni", "july|juli", "august|augusti", "september", "october|oktober", "november", "december"];
 const MONTH_PATTERN = MONTHS.map(value => `(?:${value})`).join("|");
+const monthCondition = value => new RegExp(`\\b(?:${MONTH_PATTERN})\\b`).test(value);
 const fold = value => String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[–—−]/g, "-").replace(/\s+/g, " ").trim();
 const name = value => fold(value).replace(/[^a-z0-9]+/g, " ").trim();
 const hoursHeading = value => /^(?:oppettider|opening hours)$/.test(fold(value));
@@ -128,7 +129,7 @@ function unscopedConditions(view, { serviceOnly = false } = {}) {
   }
   const value = fold(pieces.join(''));
   if (serviceOnly) return serviceHeading(value);
-  return /\b\d{4}\b/.test(value) || closureNotice(value) || exceptionText(value) || serviceHeading(value);
+  return /\b\d{4}\b/.test(value) || closureNotice(value) || exceptionText(value) || serviceHeading(value) || monthCondition(value);
 }
 
 function selectedPlaceHtmlHoursLink(html, record, sourceUrl) {
@@ -164,10 +165,16 @@ function monthDay(day, month) {
 }
 
 function seasonRange(value) {
-  const match = fold(value).match(new RegExp(`^(\\d{1,2}) (${MONTH_PATTERN})\\s*-\\s*(\\d{1,2}) (${MONTH_PATTERN})$`));
-  if (!match) return null;
   const month = value => MONTHS.findIndex(pattern => new RegExp(`^(?:${pattern})$`).test(value)) + 1;
-  const start = monthDay(Number(match[1]), month(match[2])), end = monthDay(Number(match[3]), month(match[4]));
+  const text = fold(value);
+  const numbered = text.match(new RegExp(`^(\\d{1,2}) (${MONTH_PATTERN})\\s*-\\s*(\\d{1,2}) (${MONTH_PATTERN})$`));
+  const months = !numbered && text.match(new RegExp(`^(${MONTH_PATTERN})\\s*-\\s*(${MONTH_PATTERN})$`));
+  if (!numbered && !months) return null;
+  const first = month(numbered ? numbered[2] : months[1]), last = month(numbered ? numbered[4] : months[2]);
+  // Annual month/day bounds use a leap reference year: February includes the
+  // 29th when it exists, without truncating another year's actual month end.
+  const start = monthDay(numbered ? Number(numbered[1]) : 1, first);
+  const end = monthDay(numbered ? Number(numbered[3]) : new Date(Date.UTC(2000, last, 0)).getUTCDate(), last);
   return start && end ? { start, end, week: new Map(), invalid: false, lateDays: new Set(), late: false } : null;
 }
 
@@ -286,6 +293,13 @@ function parseSelectedPlaceHoursCalendar(html, record, { sourceUrl, entryHtml, e
       if (!current) return null;
       current.late = true; current.lateDays = new Set(); continue;
     }
+    // Unsupported periods must not be swallowed as late-opening prose either.
+    // Existing day/month examples under late hours remain inside that unresolved
+    // weekday caveat; they do not establish dated opening windows.
+    if ((monthCondition(value) || (new RegExp(MONTH_PATTERN).test(value) && /\d/.test(value))) &&
+        !(current?.late && new RegExp(`^\\d{1,2} (?:${MONTH_PATTERN})$`).test(value))) {
+      unresolved.push({ reason: 'unsupported_schedule_condition' }); continue;
+    }
     if (current?.late) {
       for (let day = 0; day < 7; day++) if (new RegExp(DAY_NAMES[day]).test(value)) current.lateDays.add((day + 1) % 7);
       continue;
@@ -298,8 +312,7 @@ function parseSelectedPlaceHoursCalendar(html, record, { sourceUrl, entryHtml, e
         current.week[DAYS[day]] = rule.rule === 'off' ? [] : [{ opens: rule.rule.slice(0, 5), closes: rule.rule.slice(6) }];
       }
     } else if (closureNotice(value) || exceptionText(value) ||
-        new RegExp(`^(?:${DAY_PATTERN})\\b`).test(value) ||
-        (new RegExp(MONTH_PATTERN).test(value) && /\d/.test(value))) {
+        new RegExp(`^(?:${DAY_PATTERN})\\b`).test(value)) {
       unresolved.push({ reason: 'unsupported_schedule_condition' });
     }
   }
