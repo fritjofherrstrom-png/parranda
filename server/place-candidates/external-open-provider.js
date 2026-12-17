@@ -28,6 +28,7 @@
 const { normalizePlaceCandidate, validatePlaceCandidate } = require("./contract");
 const { normalizeOpeningHours, normalizeOpeningHoursSource } = require("./opening-hours");
 const { normalizeSelectedHoursCalendar } = require('./opening-hours-calendar');
+const { validSiteVisitStatus } = require('./site-visit-status');
 const { normalizeSourceNameAliases } = require("./source-name-aliases");
 const { createEvidence, SOURCE_FAMILIES } = require("../candidates/evidence");
 
@@ -204,7 +205,8 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
   const operationalReasons = normalizeOperationalReasons(record.operational_reasons);
   if (operationalReasons.length) base.operational_reasons = operationalReasons;
 
-  if (record.operator_visit_evidence && ['confirmed_storefront', 'non_shopping_visit', 'closed_weekdays'].includes(record.operator_visit_evidence.status)) {
+  if (record.operator_visit_evidence && (['confirmed_storefront', 'non_shopping_visit', 'closed_weekdays'].includes(record.operator_visit_evidence.status) ||
+      validSiteVisitStatus(record.operator_visit_evidence, base))) {
     base.operator_visit_evidence = record.operator_visit_evidence;
   }
   return validatePlaceCandidate(base, `externalOpenCandidate[${index}]`);
