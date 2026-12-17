@@ -1,32 +1,48 @@
-# Physical-site ordinary-visit evidence — bounded draft candidate
+# Physical-site visit evidence — bounded draft candidate
 
 ## Delivery boundary
 
-This is a generic backend capability candidate, **not resolution of F1** and not deployment acceptance. It contains no place-name, domain, coordinate, identifier or locality special cases. Existing UI and unknown-hours policy are unchanged.
+Generic backend safeguard, without locality, institution, domain, coordinate or identifier special cases. No UI, provider credentials or model runtime dependency. **Not a deployment or historical-route acceptance claim.** The current-operator location-conflict safeguard now has source-backed local HTTP replay; the separate questions of historical raw provider metadata and actual evening visitability remain unverified.
 
-## Supported evidence
+## Two different evidence contracts
 
-The existing bounded operator-site enricher can read a small current-state HTML contract for `museum` and `gallery` records with a complete mapped street and house number. A single visible leaf card must contain exactly the source-owned place heading, exact address, and one supported explicit present-tense ordinary-visit closure paragraph. English and Swedish phrases are intentionally limited; this is not a general natural-language relocation/lifecycle parser.
+### Explicit ordinary-visit closure
 
-A successful fact retains the entry/source URLs, exact normalized visible quote and its SHA-256, address/type/identity binding, observation time, and six-hour expiry. The gate returns `non_visitable`; it does not mark the institution permanently inactive. It does not relocate a stop, transfer a host's hours, add official corroboration, or infer the status of another physical branch.
+The existing small present-tense reader accepts one visible leaf card with the exact source-owned institution heading, full mapped street/house number, supported museum/gallery visit function and explicit current ordinary-visit closure. It returns `ordinary_visit_unavailable`, evaluated as temporary physical-site `non_visitable`, never permanent institution inactivity.
 
-Dates/publication context, explicit archive/invalidation text, hidden/footer cards, contradictory opening statements, incomplete/other-branch cards, historical/future closure prose, construction alone and cafe/reception/venue-hire statements are not enough. The reader conservatively declines dated visible prose, including unrelated year text; the narrow planned-reopening paragraph exception does not activate the site. Unsupported prose remains unresolved under the existing policy, not evidence that a site is active or closed. A fetch timestamp is not an announcement's event date.
+### Current visit-location conflict — explicit scoped policy change
 
-Acquisition reuses the existing four-identity/two-concurrent/six-second/512-KiB bounds and SSRF protections, including the limited same-origin contact hop and same-path apex/www redirect rule. Cultural records without a complete binding do not consume a negative-read target. Only cultural operator fact keys migrate; unrelated retail, provider and selected-hours caches remain intact. Duplicate reconciliation retains temporary evidence without converting it into permanent inactivity, and revalidates the surviving site's binding.
+The additional status is **not a closure finding**. A current operator page can contradict the mapped visit destination without proving that the former building is closed. `visit_location_conflict` evaluates as `visit_location_unresolved`, `route_eligible:false`, with reason `operator_current_visit_location_conflict`. Ordinary missing/unknown hours are still route-eligible under the existing policy; only positive, sufficiently bound contradictory evidence takes this branch.
+
+This deliberately high-precision/low-recall reader requires all of:
+
+- A complete trusted mapped institution name, museum/gallery function, entry website, street and house number.
+- Exactly one own primary-content region (`main`, `articleBody` or `entry-content`), with no enclosing list/card/sidebar/disclosure/archive provenance. Heading-only wrappers retain ownership; unrelated teaser collections do not become institutional prose.
+- One supported SV/EN present-tense paragraph explicitly naming the institution (including a grammatical genitive), its exhibition/educational activities elsewhere **while awaiting new premises**. Activities elsewhere without that temporary-premises statement are insufficient. This is bounded deterministic syntax, not general lifecycle NLP.
+- Exactly one own Address/Visitor address section, not another institution's, café's, reception's or postal section. The visitor address must have an explicit supported house number different from the mapped one. Street spelling alone cannot establish a different destination; equal/ambiguous/range numbers make this narrow lane abstain.
+- Exact source self-canonical URL and an admitted acquisition path. A canonical tag is not transport evidence.
+- No contradictory current own-site opening statement, publication/archive context or dated editorial document. Persistent `WebPage` creation timestamps are not editorial publication dates. Footer copyright and unrelated dated CMS teasers are outside the claim scope.
+
+Successful facts retain mapped identity/address/type, current address and quote, quote hashes, entry/source/self-canonical URLs, observed redirect edge when applicable, observation time and six-hour expiry. Normalization, deduplication and final eligibility revalidate that binding and expiry. It cannot transfer a host's hours, move a map stop, add official corroboration, create a replacement venue, spread to a different address, or turn a planned reopening into activation.
+
+## Acquisition boundary
+
+Existing four-identity/two-concurrent/six-second/512-KiB bounds and DNS validation/pinning remain. This revision makes one **explicit scoped acquisition exception**: a cultural conflict reader may spend its sole hop on an observed same-origin HTTPS **301/308** changed-path alias. It must then satisfy the complete conflict contract. Credentials, explicit ports (including normalized default-port forms), queries, fragments, other origins, private DNS and redirect chains are rejected.
+
+Alias HTML is not put in the shared selected-hours page cache. It cannot supply closure-card evidence or hours, authorize retail acquisition, trigger a contact crawl, or gain another hop. The previous same-path apex/www and bounded contact behavior remains otherwise unchanged. Cultural fact keys migrate to `physical-site-visit-v2`; unrelated retail/provider/selected-hours caches do not migrate.
 
 ## Verification
 
-- Regression assertions were run before implementation and corrective changes; their failures concerned missing exclusion or false exclusion, not missing imports.
-- `tests/site-visit-status-http.test.js`: 34 passing tests, including actual loopback HTTP through `buildApp`, trusted loader composition, source HTML extraction, normalization, duplicate reconciliation and publication; fixtures do not inject the completed negative fact into the successful source path.
-- Negative controls cover unknown hours, a separate host, another address under the same institution/domain, client-forged evidence, stale/invalid facts, dated/archive context and contradictory opening information.
-- 17 relevant files run sequentially under `no-live-network` and per-file deadlines: 194 tests passed, zero failed/cancelled/skipped.
-- Syntax checks and `git diff --check` passed.
-- These runs are fixture-based backend checks, not fresh provider acquisition, a new public route, UI QA, deployment or real-source F1 acceptance.
+- `tests/visit-location-conflict-http.test.js`: **66/66 PASS**, including actual loopback `buildApp` HTTP through trusted-loader enrichment, normalization, deduplication, selection and publication.
+- Replay uses the unchanged decompressed official HTML bytes, SHA-256 `9d9ee0f6ed8174908383048b7747a0698189599f73c16ca5167a19858d67514f`, plus a separately observed manual 301 edge. Fixture provenance/scope is in `tests/fixtures/visit-location-conflict/manifest.json`; gzip preserves every source byte.
+- Before/after controls show the mapped institution without enrichment and its absence with the current-location conflict, while the separate host and ordinary unknown-hours venue survive. Two fictional name/address/domain/coordinate variants have the same behavior; same-name/URL branches retain independent physical binding.
+- RED evidence includes the initially missing safeguard, misleading archive/card/address contexts, structured article dates, default-port normalization and wrapped address-owner bypasses. Corrective guards were exercised after failing assertions, not substituted with weaker expectations.
+- **19 relevant files, sequentially under `no-live-network` and per-file deadlines: 267 tests passed, zero failed/cancelled/skipped.** This includes the original 194 checks and distinct-visit-address regressions.
 
-## F1 remains open
+## What the real-source replay does and does not establish
 
-Independent offline probes of three hash-verified saved official HTML documents returned `unresolved`, including hypothetical corrected entry URLs. The historical closure/relocation prose does not satisfy this reader's exact current physical-card contract. The original acquisition path also differs from the current official page path; this candidate does not weaken redirect/path guards to make that one example work.
+The raw HTML is real and hash-verified; the request transport/DNS is deterministic injected replay, not fresh provider acquisition. The mapped row is explicitly reconstructed from the original published identity/address because the historical raw internal provider row was not retained. The local HTTP output is newly produced test output, **not replay of the exact old full route**. Source HTML and redirect observations have separate capture timestamps.
 
-Before F1 can close, a **generic** approved acquisition and identity/temporal binding contract must connect current relocation/lifecycle evidence to the old physical site's ordinary-visit function and demonstrate it through trusted-loader HTTP acceptance. It must not infer permanent institution closure, inherit a host's hours, invent an exact reopening date, create duplicate replacement stops, or use an institution/locality blocklist. More synthetic passing tests alone cannot establish that acceptance.
+This replaces the earlier capability-only reader limitation: the current page can now safely stop the contradicted mapped location without claiming historical physical closure. It does **not** close actual evening opening/visitability, recover missing historical metadata, verify ordinary production acquisition or qualify a deployed runtime. Keep those claims and release gates separate; this PR remains draft.
 
-External local evidence (not needed to run tests): `/Users/fritjof/Developer/parranda-evidence/site-visit-status/`, including RED logs, `GREEN-summary.json`, and `REAL-SOURCE-PROBE.json`. The latter explicitly records `F1_OPEN`; it is a reader limitation probe, not HTTP acceptance.
+External local evidence (not required to run tests): `/Users/fritjof/Developer/parranda-evidence/site-visit-status/location-conflict-v2/`, especially `source-replay.json`, `VERIFIED-summary.json`, `VERIFIED-*.log`, `RED-independent-review.log`, `RED-address-date-ambiguity.log` and `RED-wrapped-owner-expanded.log`. Earlier evidence remains intact.

@@ -12,7 +12,7 @@ const { parseSelectedPlaceHours, selectedPlaceHoursKey, selectedPlaceHoursSource
 const { parseSelectedPlaceHoursCalendar, selectedPlaceHtmlHoursLink } = require('./selected-place-html-hours');
 const { CALENDAR_CONTRACT, selectedHoursCalendarKey, normalizeSelectedHoursCalendar } = require('./opening-hours-calendar');
 const { normalizeSchemaOrgOpeningHours } = require('./schema-org-opening-hours');
-const { SITE_VISIT_CONTRACT, SITE_VISIT_MAX_AGE_MS, SITE_VISIT_TYPES, siteVisitIdentityKey, parseSiteVisitStatus, validSiteVisitStatus } = require('./site-visit-status');
+const { SITE_VISIT_CONTRACT, SITE_VISIT_MAX_AGE_MS, SITE_VISIT_TYPES, siteVisitIdentityKey, parseSiteVisitStatus, parseVisitLocationConflict, validSiteVisitStatus } = require('./site-visit-status');
 const MAX_CANDIDATES = 4;
 const MAX_BYTES = 512 * 1024;
 const TOTAL_MS = 6000;
@@ -235,6 +235,14 @@ function createOperatorVisitEnricher({
         // Only the operator's exact www/apex alias, same HTTPS path, no query,
         // credentials, port or second redirect. DNS is validated/pinned again.
         if(target && target.protocol==='https:' && !target.username && !target.password && !target.port && !target.search && !target.hash && target.pathname===original.pathname && target.hostname!==original.hostname && target.hostname.replace(/^www\./,'')===original.hostname.replace(/^www\./,''))return read(target.toString(),signal,deadline,outcomes,true);
+        // A descriptor, never a shared HTML page. Only the cultural conflict
+        // consumer may spend its sole hop on this permanent same-origin alias.
+        if(target && [301,308].includes(response.status) && target.protocol==='https:' &&
+          !/[?#]/.test(target.href) && !/^(?:https?:)?[/\\]{2,}[^/?#]*:\d+(?:[/?#]|$)/i.test((response.headers?.get?.('location') || '').trim()) &&
+          !target.username && !target.password && !target.port && !target.search && !target.hash &&
+          target.origin===original.origin && target.pathname!==original.pathname) {
+          return {conflict_alias:target.href,edge:{from:url,to:target.href,status:response.status}};
+        }
         return null;
       }
       if(response.status!==200 || (response.url&&response.url!==url) || !/^(text\/html|application\/xhtml\+xml)/i.test(response.headers?.get?.('content-type')||'')) {await response.body?.cancel?.();return null}
@@ -294,14 +302,22 @@ function createOperatorVisitEnricher({
         if(facts.has(key))continue; // Includes failed/unresolved attempts in this request.
         const fact=await cache.get(key,async()=>{
           const initial=await page(url);if(!initial)return null;
-          let fact=parseOperatorVisitEvidence(initial.html,record,initial.url);
-          if(fact.status==='unresolved') {
+          let fact;
+          if(initial.conflict_alias) {
+            if(!siteVisitIdentityKey(record) || !reserveHop(record,initial.conflict_alias,session))return null;
+            // No pageFor here: alias HTML must never leak to selected-hours.
+            // canonicalHop=true forbids ANY second redirect, including www.
+            const next=await read(initial.conflict_alias,context.signal,deadline,outcomes,true);
+            fact=next?.html ? parseVisitLocationConflict(next.html,record,next.url,initial.edge) : null;
+            if(!fact)return null;
+          } else fact=parseOperatorVisitEvidence(initial.html,record,initial.url);
+          if(fact.status==='unresolved' && !initial.conflict_alias) {
             const link=contactLink(initial.html,initial.url);
-            if(link&&link!==initial.url&&reserveHop(record,link,session)){const next=await page(link);if(next)fact=parseOperatorVisitEvidence(next.html,record,next.url)}
+            if(link&&link!==initial.url&&reserveHop(record,link,session)){const next=await page(link);if(next?.html)fact=parseOperatorVisitEvidence(next.html,record,next.url)}
           }
           const observed=now();
           return {...fact,observed_at:new Date(observed).toISOString(),
-            ...(fact.status==='ordinary_visit_unavailable'?{valid_until:new Date(observed+SITE_VISIT_MAX_AGE_MS).toISOString()}:{}),
+            ...(['ordinary_visit_unavailable','visit_location_conflict'].includes(fact.status)?{valid_until:new Date(observed+SITE_VISIT_MAX_AGE_MS).toISOString()}:{}),
           };
         },{signal:context.signal,shouldStore:v=>!!v && v.status!=='unresolved',
           validateCached:v=>!SITE_VISIT_TYPES.has(record.type)||validSiteVisitStatus(v,record,now()),
@@ -315,7 +331,7 @@ function createOperatorVisitEnricher({
         .find(({record:other,fact:f})=>f?.status==='non_shopping_visit' && fold(other.name)===fold(record.name) &&
           sourceUrl(other.website)===sourceUrl(record.website))?.fact;
       if(!fact||fact.status==='unresolved')return record;
-      if(['non_shopping_visit','closed_weekdays','ordinary_visit_unavailable'].includes(fact.status))return {...record,operator_visit_evidence:fact};
+      if(['non_shopping_visit','closed_weekdays','ordinary_visit_unavailable','visit_location_conflict'].includes(fact.status))return {...record,operator_visit_evidence:fact};
       return {...record,opening_hours:fact.opening_hours,operator_visit_evidence:fact,
         sources:[...(record.sources||[]),{provider:'operator-website',family:'official',tier:'official',url:fact.source_url,observed_at:fact.observed_at}],
       };
@@ -324,6 +340,7 @@ function createOperatorVisitEnricher({
     Object.defineProperty(output,'loader_metadata',{value:{...(records.loader_metadata||{}),operator_evidence:{
       attempted:targets.length,confirmed:[...facts.values()].filter(f=>f?.status==='confirmed_storefront').length,
       excluded:[...facts.values()].filter(f=>['non_shopping_visit','closed_weekdays','ordinary_visit_unavailable'].includes(f?.status)).length,
+      location_conflicts:[...facts.values()].filter(f=>f?.status==='visit_location_conflict').length,
       outcomes, candidates:targets.map(t=>({id:t.id,status:facts.get(factKey(t))?.status||'not_observed'})),
     }}});
     return output;
@@ -364,7 +381,7 @@ function createOperatorVisitEnricher({
         // a producer whose owning Planner can cancel it.
         const fact=await (async()=>{
           const page=await pageFor(session,sourceUrl(record.website),context,deadline);
-          if(!page || context.signal?.aborted || now()>=deadline)return null;
+          if(!page?.html || context.signal?.aborted || now()>=deadline)return null;
           const parsed=parseSelectedPlaceHours(page.html,record,page.url);
           if(parsed) {
             const weeklyKey=selectedPlaceHoursKey(record);
@@ -379,7 +396,7 @@ function createOperatorVisitEnricher({
           // hours section. It consumes this request's original deadline and
           // public-DNS-pinned transport; no contact or secondary crawl follows.
           const factPage=link?await pageFor(session,link,context,deadline):page;
-          if(!factPage || context.signal?.aborted || now()>=deadline)return null;
+          if(!factPage?.html || context.signal?.aborted || now()>=deadline)return null;
           const html=parseSelectedPlaceHoursCalendar(factPage.html,record,{sourceUrl:factPage.url,
             ...(link?{entryHtml:page.html,entrySourceUrl:page.url}:{})});
           const observed=html?calendarFact({...html,contract:CALENDAR_CONTRACT,identity_key:selectedHoursCalendarKey(record),

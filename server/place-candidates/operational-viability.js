@@ -29,6 +29,7 @@ const STATUS_RANK = Object.freeze({
   unknown: 2,
   inactive: 3,
   non_visitable: 3,
+  visit_location_unresolved: 3,
 });
 
 function evaluateOperationalViability({ candidate = {}, derived = {} } = {}) {
@@ -56,6 +57,9 @@ function evaluateOperationalViability({ candidate = {}, derived = {} } = {}) {
   }
 
   if (validSiteVisitStatus(candidate.operator_visit_evidence, candidate)) {
+    if (candidate.operator_visit_evidence.status === 'visit_location_conflict') {
+      return result('visit_location_unresolved', false, ['operator_current_visit_location_conflict'], operationalType);
+    }
     return result('non_visitable', false, ['operator_ordinary_visit_unavailable'], operationalType);
   }
 

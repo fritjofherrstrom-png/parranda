@@ -405,7 +405,7 @@ function reconcileFields(canonical, duplicate, museumKindDisputed) {
 
   // Corroboration cannot launder a source's explicit closure/lifecycle veto.
   const duplicateOperational = evaluateOperationalViability({ candidate: duplicate });
-  if (duplicateOperational.status === 'non_visitable' && validSiteVisitStatus(duplicate.operator_visit_evidence, duplicate)) {
+  if (['non_visitable', 'visit_location_unresolved'].includes(duplicateOperational.status) && validSiteVisitStatus(duplicate.operator_visit_evidence, duplicate)) {
     // Keep temporary physical-site evidence, never turn it into permanent
     // institution inactivity. The final gate rechecks the surviving site key.
     patch.operator_visit_evidence = duplicate.operator_visit_evidence;
