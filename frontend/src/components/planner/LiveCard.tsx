@@ -17,9 +17,9 @@ import { buttonClass, panelCard, pressable } from "../shared/ui";
 import { liveRelevanceSentence, type Lang, type Translate } from "./copy";
 import LiveEventSummary from "./LiveEventSummary";
 import EventOccurrences from "./EventOccurrences";
-import { liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
+import { liveEndedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
 import { suggestLiveRouteEnd, type LiveRouteSuggestionContext } from "../../lib/live-stop-choice.mjs";
-import { eventBoardClock, pulseBrowseBuckets, pulseRowsWithoutOccurrence } from "../../lib/pulse-view.mjs";
+import { currentPulseRows, eventBoardClock, pulseBrowseBuckets, pulseRowsWithoutOccurrence } from "../../lib/pulse-view.mjs";
 import type { LiveEvents, PulseEvent } from "./types";
 
 /** The aside row's pill: no scale on press, and a stretched ::after target. */
@@ -44,6 +44,7 @@ export default function LiveCard({
   liveFailure,
   liveFailureSentence,
   pulseBuckets,
+  wovenIds,
   showExplore,
   startsWithWeek = false,
   pulseSources,
@@ -66,6 +67,8 @@ export default function LiveCard({
   liveFailure: { selected: number; responding: number } | null;
   liveFailureSentence: (failure: { selected: number; responding: number }) => string;
   pulseBuckets: { tonight: PulseEvent[]; thisWeek: PulseEvent[] };
+  /** Events the route owns: never listed here a second time. */
+  wovenIds?: Set<string>;
   showExplore: boolean;
   startsWithWeek?: boolean;
   pulseSources: string | null;
@@ -73,7 +76,7 @@ export default function LiveCard({
   openLiveSheet: () => void;
   suggestion?: LiveRouteSuggestionContext & { onPlan: (event: PulseEvent, label: string) => void };
 }) {
-  const browse = pulseBrowseBuckets(liveEvents);
+  const browse = pulseBrowseBuckets(liveEvents, wovenIds);
   const now = useLiveClock([...pulseBuckets.tonight, ...pulseBuckets.thisWeek, ...browse.tonight]);
   // The board names the place, then says when on the right: "Tonight" or
   // "Today" only for the viewer's own today, any other day by its date.
@@ -89,9 +92,15 @@ export default function LiveCard({
     ? evening ? t("I kväll", "Tonight") : t("Idag", "Today")
     : liveDayLabel;
   const offer = suggestion ? suggestLiveRouteEnd({ ...suggestion, now }) : null;
-  const boardRows = pulseRowsWithoutOccurrence(pulseBuckets.tonight, offer?.event.live_occurrence_id).slice(0, 4);
-  const hasSelectedDayListings = offer || boardRows.length > 0 || wovenNames.length > 0 ||
-    browse.tonight.length > 0 || Boolean(liveEvents?.browse?.tonight?.hidden_count);
+  // Ended rows leave before the cut to four, so what is still ahead (also
+  // from below the server's highlights) takes their place.
+  const listedRows = pulseRowsWithoutOccurrence([...pulseBuckets.tonight, ...browse.tonight], offer?.event.live_occurrence_id);
+  const boardRows = currentPulseRows(listedRows, now, shownDate).slice(0, 4);
+  const allEnded = listedRows.length > 0 && boardRows.length === 0 && !offer && wovenNames.length === 0 &&
+    (pulseState === "ok" || pulseState === "partial");
+  // Ended rows were listings too: a day that is over is not a day without events.
+  const hasSelectedDayListings = offer || listedRows.length > 0 || wovenNames.length > 0 ||
+    Boolean(liveEvents?.browse?.tonight?.hidden_count);
   const hasWeekListings = pulseBuckets.thisWeek.length > 0 || browse.thisWeek.length > 0;
   const showSelectedDayStatus = shownDate && !hasSelectedDayListings && hasWeekListings &&
     (pulseState === "ok" || pulseState === "partial");
@@ -108,7 +117,7 @@ export default function LiveCard({
   const hasBody = boardRows.length > 0 || Boolean(offer && suggestion) || wovenNames.length > 0 ||
     Boolean(showDay && dayflow?.weather?.headline) || Boolean(clothing) ||
     ["uncovered", "pending", "soft_empty", "rejected_empty", "unavailable", "partial"].includes(pulseState) ||
-    Boolean(showSelectedDayStatus) || Boolean(pulseSources);
+    Boolean(showSelectedDayStatus) || allEnded || Boolean(pulseSources);
   // One control opens the sheet: a pill in the heading row, in Live's colour,
   // never a second filled button. The card's one filled action is "Plan with
   // this event", and only when that offer exists. Inside the aside row the
@@ -215,6 +224,7 @@ export default function LiveCard({
             : t("Parranda kunde inte verifiera händelser just nu — försök igen om en stund.", "Parranda couldn't verify events right now — try again shortly.")}
         </p>
       )}
+      {allEnded && <p className={stateCopy}>{liveEndedSentence(liveEvents, lang)}</p>}
       {showSelectedDayStatus && (
         <p className={stateCopy}>
           {t("Inga verifierade evenemang för den valda dagen.", "No verified events for the selected day.")}

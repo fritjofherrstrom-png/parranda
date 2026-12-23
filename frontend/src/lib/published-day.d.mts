@@ -6,4 +6,5 @@ export declare const MAX_PUBLISHED_DAY_BYTES:number;
 export declare function readyPublishedDay(value:unknown,now?:number):PublishedDayReference|null;
 export declare function publishedDayHref(ref:string,lang:string):string|null;
 export declare function parsePublishedDay(value:unknown,options:Options):PublishedDay|null;
+export declare class SharedDayUnreachable extends Error {}
 export declare function readPublishedDay(response:Response,options:Options):Promise<PublishedDay>;

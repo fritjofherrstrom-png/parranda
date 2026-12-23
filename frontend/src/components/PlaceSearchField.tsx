@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { LAST_KEY } from "../lib/anywhere-storage.mjs";
+import { isPlaceSuggestion, placeKindLabel } from "../lib/place-choice.mjs";
 import { isPlaceSearchQueryEligible } from "../../../shared/place-search-query.mjs";
 import { buttonClass, dataLine } from "./shared/ui";
 
@@ -25,10 +26,10 @@ function previousSelection(): string | undefined {
 /** How long a lookup may run before the field says it is still looking. */
 const WAIT_SHOWN_MS = 300;
 
-/** The visible wait from sm up: a one-line popover where the list will open.
-    Below sm the same live region stays sr-only and a short in-flow label
-    inside the box shows the wait instead (see phoneWait). */
-const waitLine = `max-sm:sr-only sm:pointer-events-none sm:absolute sm:inset-x-0 sm:z-(--p-z-popover) sm:block sm:rounded-parranda-btn sm:bg-parranda-surface sm:px-5 sm:py-2.5 sm:shadow-pop ${dataLine} motion-safe:sm:animate-panel-in`;
+/** The visible wait, or the answer that nothing matched, from sm up: a popover
+    line where the list would open. Below sm the same live region stays sr-only
+    and a short in-flow label inside the box shows it instead (see phoneWait). */
+const waitLine = `max-sm:sr-only sm:pointer-events-none sm:absolute sm:inset-x-0 sm:z-(--p-z-popover) sm:block sm:rounded-parranda-btn sm:bg-parranda-surface sm:px-5 sm:py-2.5 sm:shadow-pop sm:wrap-anywhere ${dataLine} motion-safe:sm:animate-panel-in`;
 
 /** The phone's visible wait: a flex sibling after the input, so the input
     narrows and the typed text is never painted over. */
@@ -74,9 +75,7 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
   // Set by the reader's own Try again; the server then asks its provider even if it is resting.
   const explicitRetry = useRef(false);
   const t = (sv: string, en: string) => lang === "sv" ? sv : en;
-  // A region and its city can share a name and country; settlements stay unmarked.
-  const kindLabel = (kind?: PlaceSuggestion["kind"]) =>
-    kind === "region" ? t("Region", "Region") : kind === "district" ? t("Stadsdel", "District") : "";
+  const kindLabel = (kind?: PlaceSuggestion["kind"]) => placeKindLabel(kind, t);
 
   useEffect(() => {
     const generation = ++sequence.current;
@@ -111,10 +110,8 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
           return;
         }
         if (!response.ok || data.status !== "ready") { setStatus("unavailable"); return; }
-        const rows: PlaceSuggestion[] = (Array.isArray(data.choices) ? data.choices : []).filter((row: PlaceSuggestion) =>
-          typeof row?.title === "string" && row.title.trim().length > 0 && typeof row?.context === "string" && typeof row?.query === "string" && row.query.trim().length > 0 && row.query.length <= 200 &&
-          typeof row?.selection_id === "string" && row.selection_id.length > 0 && row.selection_id.length <= 8192).slice(0, 5);
-        setChoices(rows); setStatus("ready"); setOpen(rows.length > 0 && !dismissed.current);
+        const rows: PlaceSuggestion[] = (Array.isArray(data.choices) ? data.choices : []).filter(isPlaceSuggestion).slice(0, 5);
+        setChoices(rows); setStatus("ready"); setOpen(!dismissed.current);
       } catch { if (current()) setStatus("unavailable"); }
       finally { clearTimeout(timeout); }
     }
@@ -137,24 +134,26 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
   function choose(choice: PlaceSuggestion) { dismiss(); onSelect(choice); }
   const shown = open && choices.length > 0;
   const waiting = waitShown && status === "loading" && !shown;
+  const noMatches = open && status === "ready" && choices.length === 0;
+  const noteShown = waiting || noMatches;
   // Measured again whenever either layer appears, including the wait line
   // handing over to the list, and before paint, so neither opens on a stale side.
   useLayoutEffect(() => {
-    if (!shown && !waiting) return;
+    if (!shown && !noteShown) return;
     const rect = inputRef.current?.getBoundingClientRect();
     const height = window.visualViewport?.height ?? window.innerHeight;
     const offset = window.visualViewport?.offsetTop ?? 0;
     if (rect) setAbove(height + offset - rect.bottom < 220 && rect.top - offset > 220);
-  }, [shown, waiting, inputRef]);
+  }, [shown, noteShown, inputRef]);
   // On a phone the wait narrows the input, which by itself leaves the caret
   // where it was, now behind the label. A caret at the end stays in view.
   // A caret moved back inside the text is left where the reader put it, even
   // if the narrowing hides it until the lookup answers (accepted, Nov 2026).
   useLayoutEffect(() => {
     const input = inputRef.current;
-    if (!waiting || !input || document.activeElement !== input) return;
+    if (!noteShown || !input || document.activeElement !== input) return;
     if (input.selectionStart === input.value.length && input.selectionEnd === input.value.length) input.scrollLeft = input.scrollWidth;
-  }, [waiting, inputRef]);
+  }, [noteShown, noMatches, inputRef]);
   // Typing a place is the landing's one task, so a reader with a mouse and
   // keyboard starts in the field. On touch an autofocused field raises the
   // on-screen keyboard over the page (it once caught a tap meant for
@@ -206,7 +205,7 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
         <input id="landingCity" ref={inputRef} value={value} onChange={onChange}
           role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={shown ? listId : undefined}
           aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
-          onFocus={() => { dismissed.current = false; setOpen(choices.length > 0); if (pendingLong.current && status === "loading") setWaitShown(true); }}
+          onFocus={() => { dismissed.current = false; setOpen(status === "ready"); if (pendingLong.current && status === "loading") setWaitShown(true); }}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
@@ -220,7 +219,7 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
           autoComplete="off"
           placeholder={t("Stad eller plats", "City or place")}
           className="min-w-0 flex-1 self-stretch bg-transparent text-17 text-parranda-ink outline-hidden placeholder:text-parranda-ink-meta focus-visible:outline-hidden sm:text-xl" />
-        {waiting && <span aria-hidden="true" data-place-wait="" className={phoneWait}>{t("Söker …", "Finding …")}</span>}
+        {noteShown && <span aria-hidden="true" data-place-wait="" className={phoneWait}>{waiting ? t("Söker …", "Finding …") : t("Inga träffar", "No matches")}</span>}
       </div>
       {selected && selectedOverflows && <span aria-hidden="true" className="mt-2 block text-15 leading-snug text-parranda-ink-muted [overflow-wrap:anywhere] sm:hidden">{value}</span>}
       {shown && <div className={"relative z-(--p-z-popover) mt-2 rounded-parranda bg-parranda-surface shadow-pop motion-safe:animate-panel-in sm:absolute sm:inset-x-0 " + (above ? "sm:bottom-full sm:mb-2 sm:mt-0" : "sm:top-full")}>
@@ -247,11 +246,15 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
           list arrives in flow above Build my day, and a floating line there
           would cover that button, so this region stays sr-only and the short
           aria-hidden label inside the box shows the wait, narrowing the input
-          rather than covering its text. An unavailable lookup's sentence wins. */}
+          rather than covering its text. A search that found nothing is shown
+          the same way, so the button never moves; rows that arrived are only
+          counted, since they are in view. An unavailable lookup's sentence wins. */}
       <span role="status" className={status === "unavailable" ? "mt-2 block text-13 text-parranda-ink-meta"
-        : waiting ? `${waitLine} ` + (above ? "sm:top-auto sm:bottom-full sm:mb-2 sm:mt-0" : "sm:top-full sm:mt-2")
+        : noteShown ? `${waitLine} ` + (above ? "sm:top-auto sm:bottom-full sm:mb-2 sm:mt-0" : "sm:top-full sm:mt-2")
         : "sr-only"}>
-        {status === "loading" ? t("Söker platser …", "Finding places …") : status === "unavailable" ? t("Förslag saknas just nu. Du kan ändå söka med Bygg min dag.", "Suggestions are unavailable. You can still search with Build my day.") : ""}
+        {status === "loading" ? t("Söker platser …", "Finding places …") : status === "unavailable" ? t("Förslag saknas just nu. Du kan ändå söka med Bygg min dag.", "Suggestions are unavailable. You can still search with Build my day.")
+          : noMatches ? t(`Inga förslag för ”${value.trim()}”. Kontrollera stavningen, eller sök med Bygg min dag.`, `No suggestions for “${value.trim()}”. Check the spelling, or search with Build my day.`)
+          : shown ? t(`${choices.length} förslag.`, `${choices.length} ${choices.length === 1 ? "suggestion" : "suggestions"}.`) : ""}
       </span>
       {status === "unavailable" && <button type="button"
         onClick={() => { explicitRetry.current = true; setRetryGeneration(generation => generation + 1); inputRef.current?.focus(); }}

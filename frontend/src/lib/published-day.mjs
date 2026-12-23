@@ -121,8 +121,12 @@ export function parsePublishedDay(value, { ref, decision, now = Date.now() } = {
   } catch { return null; }
 }
 
+/** The answer never came, so nothing is known about the link: ask again later. */
+export class SharedDayUnreachable extends Error {}
+
 /** Bound the actual stream, not an optional/untrusted Content-Length. */
 export async function readPublishedDay(response, options) {
+  if (response.status === 429 || response.status >= 500) throw new SharedDayUnreachable();
   requireValue(response.ok);
   const length = response.headers?.get?.('content-length');
   requireValue(length == null || (/^\d+$/.test(length) && Number(length) <= MAX_PUBLISHED_DAY_BYTES));
@@ -135,7 +139,9 @@ export async function readPublishedDay(response, options) {
     signal?.addEventListener('abort',abort,{once:true});
     try {
       for (;;) {
-        check(); const {done,value} = await reader.read(); check();
+        check();
+        const {done,value} = await reader.read().catch(() => { throw new SharedDayUnreachable(); });
+        check();
         if (done) break;
         size += value.byteLength;
         requireValue(size <= MAX_PUBLISHED_DAY_BYTES); chunks.push(value);

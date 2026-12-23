@@ -708,7 +708,8 @@ test("the Live sheet explores events only — it never touches the day's anchor 
   // The sheet renders the active bucket in full (the card keeps its capped
   // preview).
   assert.match(anywherePlannerSource, /\[liveSheetTime, setLiveSheetTime\] = useState/);
-  assert.match(anywherePlannerSource, /liveSheetTime === "tonight" \? sheetBuckets\.tonight : sheetBuckets\.thisWeek/);
+  assert.match(anywherePlannerSource, /liveSheetTime === "tonight" \? currentToday\.slice\(0, highlightCount\) : sheetBuckets\.thisWeek/);
+  assert.match(anywherePlannerSource, /liveSheetTime === "tonight" \? currentToday\.slice\(highlightCount\) : sheetBrowseBuckets\.thisWeek/, "no current row is left out");
   assert.match(anywherePlannerSource, /pulseBrowseBuckets\(sheetLiveEvents, wovenEventIds\(routeStops\)\)/);
   assert.match(anywherePlannerSource, /Höjdpunkter för dina val/);
   assert.match(anywherePlannerSource, /Show \$\{sheetMoreEvents\.length\} more events/);

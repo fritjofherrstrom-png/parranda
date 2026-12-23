@@ -247,7 +247,7 @@ test('malformed public intent beats old LAST/history; incompatible reads never a
       if(mutation==='unknown') copy.version=2;
       if(mutation==='transport') await h.act(()=>call.rejectResponse(new Error('offline')));
       else await h.fetchMock.respond(call,copy,mutation==='missing'?404:200);
-      await h.clock.advance(6000);assert.equal(h.fetchMock.calls.length,1);assert.match(h.text(),/shared day is unavailable/i);
+      await h.clock.advance(6000);assert.equal(h.fetchMock.calls.length,1);assert.match(h.text(),mutation==='transport'?/shared day couldn't be read right now/:/shared day is unavailable/i);
       assert.deepEqual(h.readStorage(LAST_KEY),old);assert.doesNotMatch(h.text(),/Saved day/);
     } finally {await h.unmount();}
   }
@@ -355,14 +355,14 @@ test('mock unsupported Live revision withdraws sharing; a later real original ow
   }finally{await h.unmount();}
 });
 
-test('interrupted public read returns from bfcache as unavailable, not an inert source-rebuild action',async t=>{
+test('interrupted public read returns from bfcache as unread, not an inert source-rebuild action',async t=>{
   const {envelope}=await actualEnvelope(t);
   const h=await mountPlanner({url:`http://localhost/anywhere?snapshot=${envelope.ref}&lang=en`});
   try{
     await h.act(()=>h.window.dispatchEvent(new h.window.Event('pagehide')));
     const event=new h.window.Event('pageshow');Object.defineProperty(event,'persisted',{value:true});
     await h.act(()=>h.window.dispatchEvent(event));
-    assert.match(h.text(),/shared day is unavailable/i);
+    assert.match(h.text(),/shared day couldn't be read right now/);
     assert.ok(!button(h,/Continue planning/),'there is no acquisition request to resume');
     assert.equal(h.fetchMock.calls.length,1);
   }finally{await h.unmount();}

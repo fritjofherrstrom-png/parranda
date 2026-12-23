@@ -246,6 +246,30 @@ test('opening Adjust keeps which day and the picks in view, with Done in Adjust\
   assert.equal(card.querySelectorAll('button[aria-expanded]').length, 1, "one Done, not two");
 });
 
+test('the high is named for the rest of the day only when the forecast covers just that', async t => {
+  for (const [lang, fromHour, name, title, words] of [
+    ['en', 18, 'Forecast high for the rest of the day, from 18:00: 12°C. Clear', 'Clear', ', 12° and clear.'],
+    ['sv', 18, 'Prognosens högsta temperatur resten av dagen, från kl. 18: 12°C. Klart', 'Klart', ', 12° och klart.'],
+    ['en', undefined, 'Forecast high: 12°C. Sun', 'Sun', ', 12° and sun.'],
+    ['sv', undefined, 'Prognosens högsta temperatur: 12°C. Sol', 'Sol', ', 12° och sol.'],
+    ['en', '18', 'Forecast high: 12°C. Sun', 'Sun', ', 12° and sun.'],
+  ]) {
+    const body = withWeather(false);
+    Object.assign(body.days[0].weather_summary, { condition: 'sun', from_hour: fromHour });
+    const h = await mountPlanner({ url: PLACE_URL.replace('lang=en', `lang=${lang}`) });
+    try {
+      await h.clock.advance(500);
+      await h.fetchMock.respond(h.fetchMock.pending()[0], body);
+      await h.clock.advance(50);
+      const chip = header(h).querySelector('[data-day-facts] [role="img"]');
+      assert.equal(chip.getAttribute('aria-label'), name);
+      assert.equal(chip.title, title);
+      assert.equal(chip.textContent, '12°', 'the visible reading and its place are unchanged');
+      assert.ok(chip.parentElement.textContent.includes(words), chip.parentElement.textContent);
+    } finally { await h.unmount(); }
+  }
+});
+
 test('a weather summary for another day is not shown beside the selected date', async t => {
   const body = withWeather(false);
   body.days[0].weather_summary.date = '2026-09-26';

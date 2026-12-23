@@ -1,5 +1,7 @@
 const MAX_WAIT_MS = 90000;
 const MAX_POLLS = 30;
+// Optional in the pending frame: an older server states none.
+const STAGES = ['finding_places', 'composing_day'];
 
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -67,7 +69,7 @@ export async function fetchPlannerLifecycle(url, {
       // Reserve a short final status read rather than abandoning the last
       // partial polling interval while a completed day may already exist.
       const delay = Math.min(Math.max(1000, Math.min(5000, pending.retry_after_ms)), remaining - 500);
-      onPending();
+      onPending({ stage: STAGES.includes(pending.stage) ? pending.stage : null });
       await wait(delay, controller.signal);
       controller.signal.throwIfAborted();
       if (now() >= deadline) throw new Error('supply_wait_expired');

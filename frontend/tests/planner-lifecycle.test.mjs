@@ -109,3 +109,15 @@ test('a real server job may complete past60s inside the bounded90s window withou
   assert.equal(result.response.status,200);assert.equal(posts,1);assert.ok(polls>20);
   assert.deepEqual(result.body.days,['actual job result']);
 });
+
+test('each pending frame hands on the stage the server states, and no stage it does not know', async () => {
+  const frames = ['finding_places', 'finding_places', 'composing_day', 'almost_there', 7, undefined];
+  const seen = [];
+  await fetchPlannerLifecycle('/api/route-recommendations', {
+    payload: {}, signal: new AbortController().signal, wait: async () => {}, onPending: frame => seen.push(frame),
+    fetcher: async () => frames.length
+      ? response({ planner_lifecycle: { ...pending.planner_lifecycle, stage: frames.shift() } }, 202)
+      : response({ days: ['ready'] }),
+  });
+  assert.deepEqual(seen.map(frame => frame.stage), ['finding_places', 'finding_places', 'composing_day', null, null, null]);
+});

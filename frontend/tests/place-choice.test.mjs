@@ -169,3 +169,25 @@ test('an offered place reads as a short name over its context; the full label st
  const sent=h.fetchMock.pending().find(x=>x.url.startsWith('/api/route-recommendations'));
  assert.equal(sent.body.place_selection,'short-token');
 });
+
+test('the choices are one plain list: rows with separators, never boxes inside the card',async t=>{
+ const h=await mountPlanner({url:'http://localhost/anywhere?place=Harbour&lang=en'});t.after(()=>h.unmount());
+ await h.clock.advance(500);
+ const intake={...ambiguous.agnostic_route_output_experiment.intake,candidates:[
+  {label:'Harbour, First City, Country',title:'Harbour',context:'First City · Country',selection_id:'first-token'},
+  {label:'Harbour, Second City, Country',title:'Harbour',context:'Second City · Country',selection_id:'second-token'}]};
+ await h.fetchMock.respond(h.fetchMock.pending()[0],{...ambiguous,agnostic_route_output_experiment:{...ambiguous.agnostic_route_output_experiment,intake}});await h.clock.advance(30);
+ const section=h.container.querySelector('section[aria-label="Choose place"]');
+ assert.doesNotMatch(section.className,/border|shadow|\bbg-/,'the card around it is the one frame');
+ const rows=[...section.querySelectorAll('ul > li')];
+ assert.equal(rows.length,2);
+ for(const row of rows) assert.match(row.className,/border-t-line border-parranda-line-faint/);
+ for(const control of section.querySelectorAll('button')){
+  assert.doesNotMatch(control.className,/\bborder-line\b/,'no control draws its own frame');
+  assert.match(control.className,/min-h-(11|14)/);assert.match(control.className,/\bw-\[calc\(100%\+1rem\)\]/);
+ }
+ const [name,context]=rows[1].querySelectorAll('button > span');
+ assert.equal(name.textContent,'Harbour');assert.match(name.className,/block .*font-bold/);
+ assert.equal(context.textContent,'Second City · Country');assert.match(context.className,/block .*text-13/);
+ assert.ok(button(h,'Use my location to narrow'));
+});

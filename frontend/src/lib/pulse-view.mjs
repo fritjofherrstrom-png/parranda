@@ -84,18 +84,55 @@ function withoutPulseRows(list, excluded) {
       kept.push(event);
       continue;
     }
-    // Keep even a one-member container so the parent cannot duplicate its
-    // occurrence action. Never lend the old representative's optional facts.
-    const group = { ...remaining[0], occurrences: remaining };
-    // Group-level display fit is assigned by the server after source-series
-    // grouping, so individual slots need not carry it.
-    for (const key of ["display_group_kind", "source_series_id", "highlight_reason", "preference_match", "preference_score",
-      "requested_preferences", "matched_preferences", "partial_preferences", "missing_preferences", "preference_reasons"]) {
-      if (Object.hasOwn(event, key)) group[key] = event[key];
-    }
-    kept.push(group);
+    kept.push(regroupedRow(event, remaining));
   }
   return kept;
+}
+
+function regroupedRow(event, remaining) {
+  // Keep even a one-member container so the parent cannot duplicate its
+  // occurrence action. Never lend the old representative's optional facts.
+  const group = { ...remaining[0], occurrences: remaining };
+  // Group-level display fit is assigned by the server after source-series
+  // grouping, so individual slots need not carry it.
+  for (const key of ["display_group_kind", "source_series_id", "highlight_reason", "preference_match", "preference_score",
+    "requested_preferences", "matched_preferences", "partial_preferences", "missing_preferences", "preference_reasons"]) {
+    if (Object.hasOwn(event, key)) group[key] = event[key];
+  }
+  return group;
+}
+
+/**
+ * The shown day's rows as they stand right now: ended rows and slots are gone,
+ * and what started without a stated end comes last, since nobody has said
+ * whether it is still on. Everything else keeps the server's order. A day that
+ * is not the venue's today (a saved or shared one) is returned as it is.
+ */
+export function currentPulseRows(rows, now, selectedDate) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  if (!selectedDate) return list;
+  const split = (events) => {
+    const ahead = [];
+    const started = [];
+    for (const event of events) {
+      const progress = eventProgress(event, now, selectedDate);
+      if (progress === "started_end_unknown") started.push(event);
+      else if (progress !== "ended") ahead.push(event);
+    }
+    return { ahead, started };
+  };
+  const ahead = [];
+  const started = [];
+  for (const event of list) {
+    const slots = Array.isArray(event.occurrences) ? event.occurrences.filter(Boolean) : [];
+    const kept = split(slots.length ? slots : [event]);
+    const remaining = [...kept.ahead, ...kept.started];
+    if (!remaining.length) continue;
+    const unchanged = !slots.length ||
+      (remaining.length === event.occurrences.length && remaining.every((slot, i) => slot === event.occurrences[i]));
+    (kept.ahead.length ? ahead : started).push(unchanged ? event : regroupedRow(event, remaining));
+  }
+  return [...ahead, ...started];
 }
 
 // Server intents in the Planner's chip vocabulary (the same aliases route
@@ -222,7 +259,8 @@ export function clothingAdvice(observed, lang) {
  *                UTC so a date-only value never shifts across midnight
  *   unresolved → "" (timing copy is omitted, never invented)
  *
- * `now` is injectable so tests never depend on the real clock.
+ * On the venue's own today, a start that has passed with no stated end says
+ * exactly that. `now` is injectable so tests never depend on the real clock.
  */
 export function eventTiming(ev, lang, now = new Date(), selectedDate = null) {
   if (!ev || typeof ev !== "object") return "";
@@ -237,7 +275,16 @@ export function eventTiming(ev, lang, now = new Date(), selectedDate = null) {
     // can never slide into the neighbouring day for any viewer.
     return d.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   };
+  const startedOpenEnded = Boolean(selectedDate) && eventProgress(ev, now, selectedDate) === "started_end_unknown";
+  const startedLabel = (start) => {
+    const began = ev.recurrence?.occurrence_status === "unconfirmed"
+      ? en ? "Scheduled from" : "Enligt schema från"
+      : en ? "Started" : "Började";
+    return `${began} ${start} · ${en ? "end time not stated" : "sluttid saknas"}`;
+  };
   const clockRange = win && win.local_start && win.local_end ? `${win.local_start}–${win.local_end}` : (win && (win.local_start || win.local_end)) || "";
+
+  if (startedOpenEnded && (kind === "occurrences" || kind === "daily")) return startedLabel(win.local_start);
 
   if (kind === "occurrences") {
     const nowDate = now instanceof Date ? now : new Date(now);
@@ -323,6 +370,10 @@ export function eventTiming(ev, lang, now = new Date(), selectedDate = null) {
   const nowDate = now instanceof Date ? now : new Date(now);
   const nowValid = !Number.isNaN(nowDate.getTime());
   const endValid = endsAt && !Number.isNaN(endsAt.getTime());
+  if (startedOpenEnded) {
+    const sameDay = venueLocalNow(date, timezone)?.date === selectedDate;
+    return startedLabel(sameDay ? clockOf(date) : `${dateOf(date)} ${clockOf(date)}`);
+  }
   if (selectedDate && timezone && nowValid) {
     try {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(nowDate);
@@ -417,6 +468,67 @@ function venueLocalNow(nowDate, timezone) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Where an event stands on the shown day, by the venue's own clock: "upcoming",
+ * "running", "started_end_unknown" (it began, and the source states no end) or
+ * "ended". Null when that cannot be said: the shown day is not the venue's
+ * today, or the source gives no clock, no session days or no usable timezone.
+ * No duration is ever guessed.
+ */
+export function eventProgress(ev, now = new Date(), selectedDate = null) {
+  if (!ev || typeof ev !== "object" || ev.calendar_fact?.kind === "public_holiday") return null;
+  const win = ev.time_window && typeof ev.time_window === "object" ? ev.time_window : null;
+  const instant = now instanceof Date ? now : new Date(now);
+  const local = venueLocalNow(instant, ev.timezone || win?.timezone || null);
+  if (!local || (selectedDate && selectedDate !== local.date)) return null;
+  if (win?.kind === "daily" || win?.kind === "occurrences") return sessionProgress(ev, win, local);
+  if (win?.kind && win.kind !== "continuous") return null;
+  const start = attestedInstant(win?.starts_at || ev.starts_at);
+  const end = attestedInstant(win?.ends_at || ev.ends_at);
+  if (!start) return null;
+  if (instant < start) return "upcoming";
+  if (!end || end <= start) return "started_end_unknown";
+  return instant < end ? "running" : "ended";
+}
+
+function sessionProgress(ev, win, local) {
+  const start = wallClock(win.local_start);
+  const end = wallClock(win.local_end);
+  if (!start) return null;
+  const dates = win.kind === "occurrences" ? listedDates(win.dates) : null;
+  const from = win.starts_on || ev.starts_on || null;
+  const to = win.ends_on || ev.ends_on || from;
+  const held = (date) => dates ? dates.includes(date) : (!from || date >= from) && (!to || date <= to);
+  // An end at or before the start is the next morning: last night's session
+  // can still be on after midnight.
+  const overnight = Boolean(end) && end <= start;
+  const lastNight = overnight && held(previousDate(local.date));
+  if (lastNight && local.clock < end) return "running";
+  if (!held(local.date)) return lastNight ? "ended" : null;
+  if (local.clock < start) return "upcoming";
+  if (!end) return "started_end_unknown";
+  return overnight || local.clock < end ? "running" : "ended";
+}
+
+function wallClock(value) {
+  if (typeof value !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value)) return null;
+  return value.length === 5 ? `${value}:00` : value;
+}
+
+function previousDate(date) {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
+// Only a stated offset makes a clock an instant; without one the browser would
+// read it in the viewer's timezone.
+function attestedInstant(value) {
+  if (typeof value !== "string" || !/(?:Z|[+-]\d\d:\d\d)$/.test(value)) return null;
+  const instant = new Date(value);
+  return Number.isNaN(instant.getTime()) ? null : instant;
 }
 
 // The caller already has a server-approved occurrence on the selected date.

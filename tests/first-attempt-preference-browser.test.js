@@ -20,7 +20,9 @@ const NOW = '2026-10-16T08:00:00Z';
 const DATE = '2026-10-17';
 const ANCHOR = { lat: 48.5, lng: 8.5 };
 const COMPOSE_PATHS = new Set(['/api/route-recommendations', '/api/planner-status']);
-const pendingCopy = 'Finding places and building your day …';
+// The server names the stage of the wait; while places are being found the page
+// says so with the place's own name.
+const pendingCopy = 'Finding places in Regressionhaven …';
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((done, fail) => { resolve = done; reject = fail; });

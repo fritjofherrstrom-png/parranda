@@ -294,11 +294,11 @@ test('native LiveSheet clock updates exact and listed time status without parent
   assert.match(await row('Exact workshop').innerText(),/on now · until 21:00/);
   assert.match(await row('Listed workshop').innerText(),/on now · until 21:00:15/);
   await page.clock.runFor(10100);
-  assert.doesNotMatch(await row('Exact workshop').innerText(),/on now/,'exact end boundary refreshes without any user input');
-  assert.match(await row('Exact workshop').innerText(),/20:00–21:00/,'known end remains visible after expiry');
+  await page.getByText('Exact workshop',{exact:true}).waitFor({state:'detached'}); // exact end boundary refreshes without any user input
   assert.match(await row('Listed workshop').innerText(),/on now/);
   await page.clock.runFor(15000);
-  assert.doesNotMatch(await row('Listed workshop').innerText(),/on now/,'source second precision is honored too');
+  await page.getByText('Listed workshop',{exact:true}).waitFor({state:'detached'}); // source second precision is honored too
+  assert.match(await page.getByRole('dialog').innerText(),/The events listed here for today have ended\./);
  }
  const allDay={id:'all-day',title:'Source whole day',time_window:{kind:'all_day',all_day_explicit:true,starts_on:'2026-10-22',ends_on:'2026-10-22'}};
  await render({coverage:'covered',selected_date:'2026-10-22',tonight:[allDay]},'en','tonight',{liveSheetSort:'by_time'});
@@ -319,10 +319,12 @@ test('native LiveCard and expanded source occurrences expire together and resync
  assert.match(await row('Exact workshop').innerText(),/\bNow\b/,'the card board says Now in its time column');
  assert.match(await page.locator('details').innerText(),/on now · until 21:00:15/);
  await page.clock.runFor(10100);
- assert.doesNotMatch(await row('Exact workshop').innerText(),/\bNow\b|on now/);
+ await page.getByText('Exact workshop',{exact:true}).waitFor({state:'detached'});
  assert.match(await page.locator('details').innerText(),/on now/);
  await page.clock.runFor(15000);
- assert.doesNotMatch(await page.locator('details').innerText(),/on now/);
+ await page.locator('details').waitFor({state:'detached'}); // the ended slot leaves its group; one is left
+ assert.match(await row('Listed workshop').innerText(),/Thu 22 Oct/);
+ assert.doesNotMatch(await page.locator('section').innerText(),/on now/);
  // Simulate a tab waking after a system-clock adjustment, without a parent render.
  await page.clock.setSystemTime(new Date('2026-10-15T18:59:30Z'));
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));

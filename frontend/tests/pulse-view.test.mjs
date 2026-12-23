@@ -560,3 +560,100 @@ test('continuous sessions retain a known end before starting and after ending on
  assert.equal(eventTiming(ev,'en',new Date('2026-10-15T19:00:00Z'),'2026-10-15'),'Thu 15 Oct 22:00–23:00');
  assert.equal(eventTiming(ev,'en',new Date('2026-10-15T21:00:00Z'),'2026-10-15'),'Thu 15 Oct 22:00–23:00');
 });
+
+// ── Where an event stands on the venue's own clock (Dec 2026: the evening card
+// listed 09:00 and 10:00 rows with nothing saying they had started, and kept a
+// concert that had already ended). ──────────────────────────────────────────
+const STHLM = "Europe/Stockholm";
+const DAY = "2026-12-23";
+const at1825 = new Date("2026-12-23T17:25:00Z"); // 18:25 in Stockholm
+const at2130 = new Date("2026-12-23T20:30:00Z");
+const timed = (starts_at, ends_at = null, extra = {}) => ({ timezone: STHLM, starts_at, ends_at, time_window: { kind: "continuous", starts_at, ends_at }, ...extra });
+const listed = (dates, local_start, local_end = null, extra = {}) => ({ timezone: STHLM, time_window: { kind: "occurrences", dates, local_start, local_end }, ...extra });
+const progress = (...args) => pulseView.eventProgress(...args);
+const current = (...args) => pulseView.currentPulseRows(...args);
+
+test("eventProgress reads a timed event against the venue's clock", () => {
+  const morning = timed("2026-12-23T08:00:00Z");
+  const concert = timed("2026-12-23T18:00:00Z", "2026-12-23T20:00:00Z");
+  assert.equal(progress(morning, at1825, DAY), "started_end_unknown");
+  assert.equal(progress(concert, at1825, DAY), "upcoming");
+  assert.equal(progress(concert, new Date("2026-12-23T19:00:00Z"), DAY), "running");
+  assert.equal(progress(concert, new Date("2026-12-23T20:00:00Z"), DAY), "ended", "the stated end is exclusive");
+  assert.equal(progress(concert, at2130, DAY), "ended");
+});
+
+test("eventProgress handles stated sessions, also when they run past midnight", () => {
+  const club = listed([DAY], "22:00", "02:00");
+  assert.equal(progress(club, at1825, DAY), "upcoming");
+  assert.equal(progress(club, new Date("2026-12-23T22:30:00Z"), DAY), "running", "23:30, ends 02:00 tomorrow");
+  // 00:30 on the 24th: last night's session is still on, and over at 02:00.
+  assert.equal(progress(club, new Date("2026-12-23T23:30:00Z"), "2026-12-24"), "running");
+  assert.equal(progress(club, new Date("2026-12-24T01:00:00Z"), "2026-12-24"), "ended");
+  const both = listed([DAY, "2026-12-24"], "22:00", "02:00");
+  assert.equal(progress(both, new Date("2026-12-24T01:00:00Z"), "2026-12-24"), "upcoming", "tonight's own session is next");
+  assert.equal(progress(listed([DAY], "09:00"), at1825, DAY), "started_end_unknown");
+  assert.equal(progress(listed(["2026-12-24"], "09:00", "10:00"), at1825, DAY), null, "not listed on the shown day");
+  const daily = (from, to) => ({ timezone: STHLM, time_window: { kind: "daily", starts_on: from, ends_on: to, local_start: "11:00", local_end: "17:00" } });
+  assert.equal(progress(daily("2026-12-01", "2026-12-31"), at1825, DAY), "ended");
+  assert.equal(progress(daily("2026-12-01", "2026-12-20"), at1825, DAY), null);
+  const night = timed("2026-12-23T21:00:00Z", "2026-12-24T01:00:00Z");
+  assert.equal(progress(night, new Date("2026-12-23T23:30:00Z"), "2026-12-24"), "running", "a timed night across midnight");
+});
+
+test("eventProgress says nothing where the facts or the shown day do not", () => {
+  const morning = timed("2026-12-23T08:00:00Z", "2026-12-23T09:00:00Z");
+  assert.equal(progress(morning, at1825, "2026-12-22"), null, "a saved day is not judged by today's clock");
+  assert.equal(progress(morning, at1825, "2026-12-24"), null);
+  assert.equal(progress({ ...morning, timezone: undefined }, at1825, DAY), null, "no venue timezone, no viewer substitute");
+  assert.equal(progress(timed("2026-12-23T09:00:00"), at1825, DAY), null, "a clock without an offset is not an instant");
+  assert.equal(progress({ timezone: STHLM, time_window: { kind: "all_day", starts_on: DAY, ends_on: DAY } }, at1825, DAY), null);
+  assert.equal(progress({ timezone: STHLM, time_window: { kind: "period", starts_on: "2026-12-01", ends_on: DAY, local_start: "10:00", local_end: "12:00" } }, at1825, DAY), null);
+  assert.equal(progress(null, at1825, DAY), null);
+  // Tokyo is already on the 24th: its day, not the viewer's, is "today".
+  const tokyo = { timezone: "Asia/Tokyo", time_window: { kind: "occurrences", dates: ["2026-12-24"], local_start: "01:00", local_end: "02:00" } };
+  assert.equal(progress(tokyo, at1825, DAY), null);
+  assert.equal(progress(tokyo, at1825, "2026-12-24"), "ended", "02:25 in Tokyo");
+});
+
+test("a started event without an end says so instead of only its start", () => {
+  const morning = timed("2026-12-23T08:00:00Z");
+  assert.equal(eventTiming(morning, "en", at1825, DAY), "Started 09:00 · end time not stated");
+  assert.equal(eventTiming(morning, "sv", at1825, DAY), "Började 09:00 · sluttid saknas");
+  assert.equal(eventTiming(listed([DAY], "09:00"), "en", at1825, DAY), "Started 09:00 · end time not stated");
+  assert.equal(pulseView.eventBoardClock(morning, "en", at1825, DAY), null, "the sentence stands under the title");
+  // A slot that is only scheduled is not said to have started.
+  const scheduled = listed([DAY], "09:00", null, { recurrence: { occurrence_status: "unconfirmed" } });
+  assert.equal(eventTiming(scheduled, "en", at1825, DAY), "Scheduled from 09:00 · end time not stated");
+  assert.equal(eventTiming(scheduled, "sv", at1825, DAY), "Enligt schema från 09:00 · sluttid saknas");
+  assert.equal(eventTiming(morning, "en", at1825, "2026-12-22"), "Wed 23 Dec 09:00", "another day keeps the plain date");
+  assert.equal(eventTiming(morning, "en", at1825), "Wed 23 Dec 09:00", "no shown day, no claim about it");
+});
+
+test("currentPulseRows drops ended rows, keeps rank, and puts started rows without an end last", () => {
+  const rows = [
+    timed("2026-12-23T08:00:00Z", null, { id: "09" }),
+    timed("2026-12-23T18:00:00Z", "2026-12-23T20:00:00Z", { id: "19" }),
+    timed("2026-12-23T15:00:00Z", "2026-12-23T16:00:00Z", { id: "over" }),
+    { id: "all-day", timezone: STHLM, time_window: { kind: "all_day", starts_on: DAY, ends_on: DAY } },
+    timed("2026-12-23T17:00:00Z", "2026-12-23T19:00:00Z", { id: "18" }),
+  ];
+  assert.deepEqual(current(rows, at1825, DAY).map(e => e.id), ["19", "all-day", "18", "09"]);
+  assert.deepEqual(current(rows, at2130, DAY).map(e => e.id), ["all-day", "09"]);
+  for (const other of ["2026-12-22", null]) assert.deepEqual(current(rows, at2130, other), rows, "another day is untouched");
+  assert.deepEqual(current(null, at1825, DAY), []);
+});
+
+test("currentPulseRows judges a grouped row slot by slot", () => {
+  const slot = (id, from, to) => timed(`2026-12-23T${from}:00Z`, to && `2026-12-23T${to}:00Z`, { id, title: `Show ${id}` });
+  const early = slot("a", "09:00", "10:00"), open = slot("b", "10:00"), late = slot("c", "18:00", "20:00");
+  const group = { ...early, display_group_kind: "source_program", occurrences: [early, open, late] };
+  const [row] = current([group], at1825, DAY);
+  assert.deepEqual(row.occurrences.map(s => s.id), ["c", "b"]);
+  assert.equal(row.id, "c", "the row leads with a slot that is still ahead");
+  assert.equal(row.display_group_kind, "source_program");
+  assert.deepEqual(group.occurrences.map(s => s.id), ["a", "b", "c"], "the supplied evidence is not changed");
+  assert.deepEqual(current([{ ...early, occurrences: [early] }], at1825, DAY), [], "every slot over: no row");
+  const untouched = { ...late, occurrences: [late] };
+  assert.equal(current([untouched], at1825, DAY)[0], untouched);
+});

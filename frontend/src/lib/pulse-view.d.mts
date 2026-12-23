@@ -89,6 +89,22 @@ export declare function eventTiming(
   selectedDate?: string | null,
 ): string;
 
+export type EventProgress = "upcoming" | "running" | "started_end_unknown" | "ended";
+
+/** Null when the shown day is not the venue's today, or the facts do not say. */
+export declare function eventProgress(
+  ev: Parameters<typeof eventTiming>[0],
+  now?: Date,
+  selectedDate?: string | null,
+): EventProgress | null;
+
+/** The shown day's rows without ended ones; started rows without an end last. */
+export declare function currentPulseRows<E extends object>(
+  rows: readonly E[] | null | undefined,
+  now: Date,
+  selectedDate: string | null | undefined,
+): E[];
+
 /** A departures-board time column, or null when the timing is not one clock. */
 export declare function eventBoardClock(
   ev: Parameters<typeof eventTiming>[0],

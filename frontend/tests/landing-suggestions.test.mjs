@@ -291,12 +291,12 @@ test('a slow lookup becomes visible after 300ms and gives way to its rows', asyn
   assert.equal(h.document.querySelectorAll('[role=status]').length, 1, 'one live region, never two announcements');
   await h.fetchMock.respond(h.fetchMock.calls[0], {status:'ready', choices:[choice()]});
   assert.equal(visible(), false, 'the rows replace the wait');
-  assert.equal(status().textContent, '');
+  assert.equal(status().textContent, '1 suggestion.', 'and are counted for a screen reader');
   assert.equal(h.document.querySelectorAll('[role=option]').length, 1);
 
   // A fast answer never shows the line.
   await type(h, 'fast'); await h.clock.advance(200); await h.clock.advance(150);
-  await h.fetchMock.respond(h.fetchMock.calls[1], {status:'ready', choices:[]});
+  await h.fetchMock.respond(h.fetchMock.calls[1], {status:'ready', choices:[choice()]});
   await h.clock.advance(1000);
   assert.equal(visible(), false);
  } finally { await h.unmount(); }
@@ -426,7 +426,7 @@ test('focusing the field during a lookup pending 300ms or more shows the wait', 
   await h.clock.advance(200);
   assert.ok(input.parentElement.querySelector('[data-place-wait]'));
   // An answered lookup does not leave the flag behind.
-  await h.fetchMock.respond(h.fetchMock.calls[1], {status:'ready', choices:[]});
+  await h.fetchMock.respond(h.fetchMock.calls[1], {status:'ready', choices:[choice()]});
   await h.act(() => input.blur());
   await h.act(() => input.focus());
   assert.equal(input.parentElement.querySelector('[data-place-wait]'), null);
@@ -451,5 +451,47 @@ test('the list measures its side again when the wait hands over to it', async ()
   const popover = h.document.querySelector('[role=listbox]').parentElement;
   assert.match(popover.className, /(^|\s)sm:bottom-full(\s|$)/, 'the list opens on the side that has room now');
   assert.doesNotMatch(popover.className, /(^|\s)sm:top-full(\s|$)/);
+ } finally { await h.unmount(); }
+});
+
+// A finished search used to end in silence: "Finding places …" vanished and
+// nothing said whether it found anything. The one live region now does.
+for (const [lang, none, short, count] of [
+ ['en', 'No suggestions for “Qzxv”. Check the spelling, or search with Build my day.', 'No matches', '2 suggestions.'],
+ ['sv', 'Inga förslag för ”Qzxv”. Kontrollera stavningen, eller sök med Bygg min dag.', 'Inga träffar', '2 förslag.'],
+]) test(`${lang}: a finished search says that it found nothing, or how many rows arrived`, async () => {
+ const h = await mount({url:`http://localhost/?lang=${lang}`});
+ try {
+  const input = h.document.querySelector('#landingCity');
+  const status = () => h.document.querySelector('[role=status]');
+  const label = () => input.parentElement.querySelector('[data-place-wait]');
+  await h.act(() => input.focus());
+  await type(h, 'Qzxv'); await h.clock.advance(200);
+  await h.fetchMock.respond(h.fetchMock.calls[0], {status:'ready', choices:[]});
+  assert.equal(status().textContent, none);
+  assert.equal(h.document.querySelectorAll('[role=status]').length, 1, 'still one live region');
+  // Seen without moving the button: from sm up it floats where the rows would
+  // open; on a phone the short label stands inside the field's own box.
+  assert.match(status().className, /(^|\s)sm:absolute(\s|$)/);
+  assert.match(status().className, /(^|\s)max-sm:sr-only(\s|$)/);
+  assert.equal(label().textContent, short);
+  assert.equal(label().getAttribute('aria-hidden'), 'true', 'the short label is not a second announcement');
+
+  // Escape, blur and a new query clear it; returning to the field shows it again.
+  await key(h, 'Escape');
+  assert.equal(status().textContent, ''); assert.equal(label(), null);
+  await h.act(() => input.blur()); await h.act(() => input.focus());
+  assert.equal(status().textContent, none);
+  await h.act(() => input.blur());
+  assert.equal(status().textContent, ''); assert.equal(label(), null);
+  await h.act(() => input.focus());
+  await type(h, 'Harbour');
+  assert.equal(label(), null);
+  await h.clock.advance(200);
+  await h.fetchMock.respond(h.fetchMock.calls[1], {status:'ready', choices:[choice(), choice('Harbour Quarter', 'Second City · Country')]});
+  assert.equal(status().textContent, count);
+  assert.match(status().className, /(^|\s)sr-only(\s|$)/, 'the rows are visible; only the count is spoken');
+  await key(h, 'ArrowDown'); await key(h, 'Enter');
+  assert.equal(status().textContent, '', 'a choice ends the search');
  } finally { await h.unmount(); }
 });
