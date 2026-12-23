@@ -63,6 +63,7 @@ import { planComposeFollowup } from "../lib/compose-followup.mjs";
 import { LIVE_COMPLETION_QUERY, followLiveCompletion, takeLiveCompletion, type LiveCompletionCapability, type LiveDaySnapshot } from "../lib/live-completion.mjs";
 import { composeServiceRefusal, type ComposeServiceRefusal } from "../lib/compose-service-refusal.mjs";
 import plannerEntry from "../../../planner-entry.js";
+import { holidayName } from "../lib/holiday-note.mjs";
 import { keepSharedDay, publishedDayHref, readPublishedDay, readyPublishedDay, SharedDayUnreachable, type PublishedDayReference } from "../lib/published-day.mjs";
 import { decodeShareParams, encodeShareParams, validPlaceRef } from "../lib/anywhere-share.mjs";
 import {
@@ -3557,6 +3558,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           primaryRoute={primaryRoute}
           date={shownDate}
           eveningIsTonight={eveningIsTonight}
+          holiday={holidayName(shownDate, liveEvents, lang)}
           weatherSummary={safeResponse?.days?.[0]?.weather_summary ?? null}
           titleAction={<ChangePlaceLink t={t} lang={lang} onChangePlace={cancelActivePlannerForNavigation} />}
           controls={anchorCard}

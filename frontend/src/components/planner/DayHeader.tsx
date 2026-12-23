@@ -181,6 +181,7 @@ export default function DayHeader({
   primaryRoute,
   date,
   eveningIsTonight = false,
+  holiday = null,
   weatherSummary,
   titleAction = null,
   controls = null,
@@ -214,6 +215,8 @@ export default function DayHeader({
   date: string | null | undefined;
   /** The evening is tonight on the place's own trusted calendar day (routeEveningIsTonight). */
   eveningIsTonight?: boolean;
+  /** The shown date's name when places may keep other hours (holidayName). */
+  holiday?: string | null;
   /** A trusted selected-day forecast; absence never gets a weather guess. */
   weatherSummary: any;
   /** Beside the title: Change. */
@@ -346,6 +349,13 @@ export default function DayHeader({
                   `Your first choice ${pickLabel(priorityShortfall.key, lang)} is only partly represented in this day.`)
               : t(`Ditt förstaval ${pickLabel(priorityShortfall.key, lang)} finns inte med i den här dagen.`,
                   `Your first choice ${pickLabel(priorityShortfall.key, lang)} is not represented in this day.`)}
+          </p>
+        )}
+        {holiday && (
+          <p className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink-meta">
+            <ClockIcon className="mt-px h-3.5 w-3.5 text-parranda-glow" />
+            <span className="min-w-0">{t(`${holiday}: platser kan ha andra öppettider eller stängt. Kontrollera innan du går.`,
+              `${holiday}: places may keep other hours or be closed. Check before you go.`)}</span>
           </p>
         )}
         {unconfirmedTonight.length > 0 && (
