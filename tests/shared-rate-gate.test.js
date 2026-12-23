@@ -32,7 +32,7 @@ test("a provider cooldown learned by one process holds the other too", async () 
   assert.equal(await worker.reserve(0), 70_000);
 });
 
-test("an old lock fails closed because age alone cannot prove its owner died", async () => {
+test("a lock silent for less than two minutes may still have an owner and is left alone", async () => {
   const dir = tempDir();
   const clock = { value: 0 };
   fs.mkdirSync(path.join(dir, "nominatim.lock"));
@@ -207,6 +207,33 @@ test("a returned Retry-After is committed before another resolver can send", asy
   } });
   await worker("Fixture worker");
   assert.deepEqual(calls, [0, 30000]);
+});
+
+test("a lock whose owner died does not switch the search off for good", async t => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lock = path.join(dir, "nominatim.lock"), owner = path.join(lock, "1-dead.owner");
+  fs.mkdirSync(lock); fs.writeFileSync(owner, "");
+  const old = new Date(Date.now() - 3 * 60_000);
+  fs.utimesSync(owner, old, old); fs.utimesSync(lock, old, old);
+  let calls = 0;
+  const resolver = createNominatimPlaceResolver({ sharedGateDir: dir,
+    fetcher: async () => { calls += 1; return { ok: true, status: 200, json: async () => [] }; } });
+  await Promise.all([resolver("Fixture one"), resolver("Fixture two")]);
+  assert.equal(calls, 2);
+  assert.deepEqual(fs.readdirSync(dir).filter(name => name.includes("lock")), [], "nothing is left behind");
+});
+
+test("an old lock with a fresh sign of life keeps its owner", async t => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lock = path.join(dir, "nominatim.lock");
+  fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, "7-alive.owner"), "");
+  const old = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(lock, old, old);
+  const gate = createSharedRateGate({ dir, name: "nominatim", intervalMs: 1100, maxLockWaitMs: 30 });
+  await assert.rejects(gate.reserve(0), /shared_rate_gate_busy/);
+  assert.deepEqual(fs.readdirSync(lock), ["7-alive.owner"]);
 });
 
 test("a lock that stays busy fails closed instead of skipping the shared limit", async () => {
