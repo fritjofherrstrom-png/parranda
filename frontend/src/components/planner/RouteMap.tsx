@@ -70,6 +70,19 @@ type Tip = { name: string; x: number; y: number; direction: "left" | "right" } |
 
 let maplibreModule: Promise<MapLibre> | null = null;
 let mapWorkerUrl = "";
+let failedDownloads = 0;
+/** Browsers may remember a module that failed to download, by its address,
+ *  until the page is reloaded. After a failure the same file is therefore asked
+ *  for under a new query, or "Try again" would answer from that memory. */
+async function importAgain<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    const address = /https?:\/\/[^\s?'"]+\.m?js/.exec(String((error as Error)?.message))?.[0];
+    if (!failedDownloads || !address || new URL(address).origin !== window.location.origin) throw error;
+    return import(/* @vite-ignore */ `${address}?retry=${failedDownloads}`);
+  }
+}
 /** MapLibre and its worker, loaded once and only when a map is drawn. */
 // The entire 44px square is the touch target. One look with MapLibre's zoom
 // bar (tailwind.css `map-control`): a raised surface on the control shadow
@@ -115,15 +128,15 @@ function land(disc: Element | null | undefined, delay: number): void {
 
 function loadMapLibre(): Promise<MapLibre> {
   maplibreModule ??= Promise.all([
-    import("maplibre-gl"),
-    import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"),
+    importAgain(() => import("maplibre-gl")),
+    importAgain(() => import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url")),
   ]).then(([mod, worker]) => {
     mod.setWorkerUrl(worker.default);
     mapWorkerUrl = worker.default;
     return mod;
   });
   // A dropped download is not remembered: the next attempt asks again.
-  maplibreModule.catch(() => { maplibreModule = null; });
+  maplibreModule.catch(() => { maplibreModule = null; failedDownloads += 1; });
   return maplibreModule;
 }
 
