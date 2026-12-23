@@ -113,8 +113,10 @@ function bestSetWithin(pool, count, preferences, context, maxKm = Infinity) {
   if (best && sets.some(({ diagnostics }) => diagnostics.sight_quality > 0)) {
     const plainKm = best.diagnostics.estimated_km;
     for (const rank of [3, 2, 1]) {
-      const limit = Math.max(best.diagnostics.estimated_km, plainKm + Math.max(SIGHT_DETOUR_KM[rank] * Math.min(1, count / 5), plainKm * 0.25));
-      best = bestOf(rank, limit) || best;
+      const limit = Math.max(best.diagnostics.estimated_km, plainKm + Math.max(SIGHT_DETOUR_KM[rank] * Math.min(1, Math.max(0, count - 2) / 3), plainKm * 0.25));
+      // Three stops are one evening walk: no sight makes it a hike.
+      const cap = count <= 3 ? Math.max(plainKm, SHORT_OUTING_KM) : Infinity;
+      best = bestOf(rank, Math.min(limit, cap)) || best;
     }
   }
   return best || { subset: [], diagnostics: emptyDiagnostics() };
@@ -213,8 +215,10 @@ const MAX_SIGHT_QUALITY = 6;
 // carry the meal, and a kitchen of the place itself does.
 const carriesSpine = item => (item.reservoirSpine === true && item.tableRank !== EVERYDAY_RANK) || item.tableRank === 0;
 
-// Extra walking a sight may add to the day that would do without it, by rank.
+// Extra walking a sight may add to the day that would do without it, by rank:
+// all of it from five stops, a third of it on an evening of three.
 const SIGHT_DETOUR_KM = { 1: 0.5, 2: 2, 3: 4 };
+const SHORT_OUTING_KM = 4;
 const sightQualityFrom = (entries, rank) => Math.min(MAX_SIGHT_QUALITY, entries.reduce((sum, { item }) => {
   const own = significanceRank(item.significance);
   return sum + (own >= rank ? own : 0);
@@ -335,6 +339,7 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     over_budget_km: round(overBudgetKm),
     under_target_km: round(underTargetKm),
     target_distance_km: round(targetDistanceKm),
+    long_walk_km: target === null ? round(targetDistanceKm) : 0,
     estimated_km: geometry.estimated_km,
     longest_leg_km: geometry.longest_leg_km,
     long_leg_km: round(longLegKm),
@@ -368,6 +373,9 @@ function scoreSet(diagnostics) {
     diagnostics.daypart_count,
     diagnostics.within_target_band ? 1 : 0,
     diagnostics.sight_quality,
+    // Three stops are an evening or an errand: one more hit for an interest that
+    // is already served is not worth half a kilometre of it.
+    diagnostics.candidate_count <= 3 ? -Math.round((diagnostics.long_walk_km || 0) * 2) : 0,
     diagnostics.bounded_exact_hits,
     diagnostics.role_count,
     diagnostics.unique_family_count,

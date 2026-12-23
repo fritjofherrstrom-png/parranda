@@ -390,7 +390,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const undoEchoRef = useRef<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   // What the last Share did, for exactly the day it was pressed on.
-  const [shareOutcome, setShareOutcome] = useState<{ entry: SavedEntry; kind: "kept" | "unkept" | "gone"; omitted: number } | null>(null);
+  const [shareOutcome, setShareOutcome] = useState<{ entry: SavedEntry; kind: "kept" | "unkept" | "gone"; omitted: number; url?: string } | null>(null);
   // Adjustments are collapsed into a one-line summary by default (design
   // handoff §2): past the landing there is no second form and no submit — the
   // day re-composes on its own when an adjustment settles.
@@ -1878,13 +1878,20 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     // once, while the press still permits it, and let the answer follow.
     const keeping = keepSharedDay(publication.ref, { signal: AbortSignal.timeout(8000) });
     let copied = true;
-    try {
+    // A phone has its own way of sending a link to somebody; elsewhere it is copied.
+    const sheet = typeof navigator.share === "function" && window.matchMedia?.("(pointer: coarse)").matches === true;
+    let handed = false;
+    if (sheet) try {
+      await navigator.share({ title: document.title.replace(" · Parranda", ""), url });
+      handed = true;
+    } catch (error) { handed = (error as Error)?.name === "AbortError"; }
+    if (!handed) try {
       await navigator.clipboard.writeText(url);
       setShareCopied(true);
       window.setTimeout(() => setShareCopied(false), 2500);
     } catch { copied = false; }
     const kept = await keeping;
-    setShareOutcome({ entry, kind: kept.kind, omitted: publication.omitted_live_event_count ?? 0 });
+    setShareOutcome({ entry, kind: kept.kind, omitted: publication.omitted_live_event_count ?? 0, ...(copied ? {} : { url }) });
     if (kept.kind === "gone") {
       setShareCopied(false);
       setSharePublication(current => current?.publication.ref === publication.ref ? null : current);
@@ -1892,7 +1899,6 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     }
     if (kept.kind === "kept") setSharePublication(current => current?.publication.ref === publication.ref
       ? { ...current, publication: { ...current.publication, expires_at: kept.expires_at } } : current);
-    if (!copied) window.prompt(t("Kopiera länken:", "Copy the link:"), url);
   }
   // A finished day that nobody shared is stored for a shorter time than a page can stay open.
   const shareExpired = Boolean(sharePublication && sharePublication.entry === lastEntryRef.current && !readyPublishedDay(sharePublication.publication));
@@ -3316,10 +3322,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     : shareAnswer ? [
       shareAnswer.kind === "unkept" && t("Länken fungerar just nu, men kunde inte sparas i sju dagar. Dela igen om en stund.", "The link works for now, but could not be kept for seven days. Share again in a while."),
       shareAnswer.omitted > 0 && t(
-        `Den delade dagen saknar ${shareAnswer.omitted} Live-evenemang, eftersom ${shareAnswer.omitted === 1 ? "dess länk" : "deras länkar"} inte kunde kontrolleras för delning.`,
-        `The shared day leaves out ${shareAnswer.omitted} Live ${shareAnswer.omitted === 1 ? "event, because its link" : "events, because their links"} could not be checked for sharing.`),
+        `Hela dagen följer med. ${shareAnswer.omitted} Live-tips gör det inte, eftersom ${shareAnswer.omitted === 1 ? "dess länk" : "deras länkar"} inte kunde kontrolleras.`,
+        `The whole day is included. ${shareAnswer.omitted} Live ${shareAnswer.omitted === 1 ? "tip is not, because its link" : "tips are not, because their links"} could not be checked.`),
     ].filter(Boolean).join(" ") || undefined
     : undefined;
+  // Neither handed over nor copied: the link itself, ready to select.
+  const shareLinkField = shareAnswer?.url && shareAnswer.kind !== "gone" ? (
+    <input data-share-link="" type="text" readOnly value={shareAnswer.url} aria-label={t("Länk till dagen", "Link to the day")}
+      onFocus={event => event.currentTarget.select()}
+      className="mb-2 block min-h-11 w-full rounded-xl border border-parranda-line bg-transparent px-3 text-15 text-parranda-ink" />
+  ) : null;
+  const sharingAnswer = shareLinkField ? <>{shareLinkField}{sharingNote}</> : sharingNote;
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
@@ -3769,7 +3782,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           {canShare && <button type="button" onClick={shareDay} className={buttonClass("secondary", "min-h-11 px-3 text-13")}>
             {shareCopied ? t("Kopierad", "Copied") : t("Dela dagen", "Share this day")}
           </button>}
-          {(sharePending || sharingNote) && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharePending ? sharingPendingNote : sharingNote}</p>}
+          {(sharePending || sharingAnswer) && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharePending ? sharingPendingNote : sharingAnswer}</p>}
           <button type="button" onClick={clearCommitments} className={buttonClass("secondary", "mt-3 min-h-11 px-4 text-13")}>
             {t("Börja om", "Start over")}
           </button>
@@ -3886,7 +3899,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               publishedStart={publishedStart}
               publishedEnd={publishedEnd}
               stale={staleNotice === "updating"}
-              sharingNote={sharingNote}
+              sharingNote={sharingAnswer}
               sharePendingNote={sharePending ? sharingPendingNote : undefined}
               saveError={saveFailed ? t("Dagen kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring och försök igen.", "Couldn't save this day on this device. Free up space or allow storage, then try again.") : undefined}
             />

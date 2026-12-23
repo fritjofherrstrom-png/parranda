@@ -30,7 +30,7 @@ Rank decides after requested coverage, never before it, and never against pins, 
 checks. The sum over a day is capped, so a day is not a list of the most famous places.
 
 A sight buys a detour in proportion to how far people travel for it, measured against the day that would do without it:
-about 0.5 km for rank 1, 2 km for rank 2 and 4 km for rank 3, less on a day of few stops (`SIGHT_DETOUR_KM` in
+about 0.5 km for rank 1, 2 km for rank 2 and 4 km for rank 3, less on a day of few stops, and never more than about 4 km in all for three (`SIGHT_DETOUR_KM` in
 `server/planner/agnostic-candidate-set.js`). The best known are placed first, so three lesser sights never add up to
 the one everybody comes for. The published stop carries
 `significance: { languages, source: 'wikipedia' }`; the page says "Described in 31 languages on Wikipedia".
