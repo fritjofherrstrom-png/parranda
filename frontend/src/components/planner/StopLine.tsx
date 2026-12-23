@@ -15,7 +15,8 @@ import { stopIdentity as changeStopIdentity } from "../../lib/day-change.mjs";
  * Grammar kept from the September tidy-up (docs/APP_ARCHITECTURE_AND_HIERARCHY.md):
  *   - the route's evidence (what the line is, what the numbers are, how the day
  *     was assembled) is stated once, in this section's About line;
- *   - daypart headings come from stop.daypart only, never by reordering;
+ *   - daypart headings come from stop.daypart, or from the clock where the two
+ *     disagree (stopDayparts), never by reordering;
  *   - detours are collapsed, dashed, and explicitly not the route.
  */
 import { lineProgress } from "../../lib/line-progress.mjs";
@@ -64,7 +65,7 @@ import type { PositionSession } from "./useFollowPosition";
 import WalkingContinuation from "./WalkingContinuation";
 import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, rowTeaser } from "../../lib/place-media.mjs";
 import { StopPhotoBand, StopPhotoFigure } from "./StopPhoto";
-import { dayClock, dayClockNote } from "../../lib/day-clock.mjs";
+import { dayClock, dayClockNote, stopDayparts } from "../../lib/day-clock.mjs";
 import StopAbout from "./StopAbout";
 import DayCredits from "./DayCredits";
 
@@ -284,9 +285,6 @@ export default function StopLine({
   aboutHost?: HTMLElement | null;
   setDetoursOpen: (update: (cur: boolean) => boolean) => void;
 }) {
-  // Read as each station reads its heading below: the first one always opens its daypart.
-  const firstDaypart = String((split.core[0] as any)?.daypart || "");
-  const opensWithDaypart = Boolean(firstDaypart && label(DAYPART_LABELS, firstDaypart, lang));
   const legLabel = (leg: Leg) =>
     `${leg.minutes != null ? `${leg.minutes} min` : ""}${leg.minutes != null && leg.km != null ? " · " : ""}${leg.km != null ? walkingLegDistanceLabel(leg.km, lang) : ""}`;
   // About when the day reaches each stop, or null (lib/day-clock.mjs). The
@@ -297,6 +295,9 @@ export default function StopLine({
     date: dayDate,
     now: placeNow,
   });
+  // Read as each station reads its heading below: the first one always opens its daypart.
+  const dayparts = stopDayparts(split.core, clock);
+  const opensWithDaypart = Boolean(dayparts[0] && label(DAYPART_LABELS, dayparts[0], lang));
 
   // SCROLL STABILITY. Opening a stop closes the one that was open; when that
   // one sat above, its panel (photo, words, actions: easily 650px) left the
@@ -581,7 +582,7 @@ export default function StopLine({
                   an ink bar laid over it. Only the part over the line shows. */}
               {opensWithDaypart && <h3 className="type-eyebrow relative min-h-9 text-parranda-glow">
                 <span aria-hidden="true" className="stop-line-daypart-crossing absolute top-1/2 h-1 w-3 translate-x-0.5 -translate-y-1/2 bg-parranda-paper" />
-                {label(DAYPART_LABELS, split.core[0].daypart, lang)}
+                {label(DAYPART_LABELS, dayparts[0], lang)}
               </h3>}
               {canFollow && (
                 <button
@@ -621,7 +622,7 @@ export default function StopLine({
         </div>
       )}
       {/* Core stops only, grouped under daypart headings taken from
-          stop.daypart — only groups that exist render, and the engine's
+          stopDayparts — only groups that exist render, and the engine's
           order is never changed to force a grouping. The walk INTO a stop
           comes before its daypart heading, so a heading always opens the
           part of the day it names. A woven live event is NOT an ordinary
@@ -648,9 +649,9 @@ export default function StopLine({
           const leg = routeNumber === 1 ? null : legForStop(stop);
           const prevName = routeNumber > 1 ? String((split.core[i - 1] as any)?.label || (split.core[i - 1] as any)?.name || "").trim() : "";
           const pin = mapsPlaceUrl(stop, mapsPlaceContext);
-          const daypart = String(stop?.daypart || "");
-          const previousDaypart = i > 0 ? String((split.core[i - 1] as any)?.daypart || "") : "";
-          const daypartHeading = daypart && daypart !== previousDaypart ? label(DAYPART_LABELS, stop.daypart, lang) : null;
+          const daypart = dayparts[i];
+          const previousDaypart = i > 0 ? dayparts[i - 1] : "";
+          const daypartHeading = daypart && daypart !== previousDaypart ? label(DAYPART_LABELS, daypart, lang) : null;
           const realId = String(stop?.id ?? stop?.place_id ?? stop?.candidate_id ?? "").trim();
           const hasRealId = realId.length > 0;
           const stopIdentity = hasRealId ? realId : String(i);

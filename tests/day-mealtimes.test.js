@@ -58,3 +58,13 @@ test('through the engine: a day built in the afternoon ends at the table, one bu
   assert.ok(meal(noon) <= 1, `lunch, not an afternoon table: ${noon.stops.map(s => s.id)}`);
   assert.equal(afternoon.route.estimated_km, noon.route.estimated_km);
 });
+
+const tables = () => [record('table-a', 'restaurant', 0), record('table-b', 'restaurant', 0.4), ...rows('museum', 'museum', 4, 1), record('park', 'park', 6)];
+const meals = output => output.stops.map(stop => stop.type === 'restaurant');
+const at27 = clock => ({ date: '2026-10-27', todayIsoDate: '2026-10-27', clock: () => new Date(clock) });
+
+test('a day with only dinner ahead has one table', async () => {
+  const output = await compose(tables(), ['food', 'culture'], at27('2026-10-27T14:20:00Z'));
+  assert.equal(meals(output).filter(Boolean).length, 1, output.stops.map(s => s.id).join());
+  assert.ok(output.stops.length >= 4, 'the second table gives way to another place, not to a shorter day');
+});

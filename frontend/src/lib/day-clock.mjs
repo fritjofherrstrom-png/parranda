@@ -109,6 +109,20 @@ export function dayClock({ stops, walks, date = null, now = null }) {
     stay: [Math.min(...stays), Math.max(...stays)] };
 }
 
+/**
+ * The daypart each stop is listed under. The day's own, unless its clock says
+ * another: a day begun late reaches a planned "afternoon" table at 19:50, and a
+ * heading above that time must not call it afternoon. Then every heading is
+ * read off the clock, so they still follow one another down the page.
+ */
+export function stopDayparts(stops, clock) {
+  const own = stops.map((stop) => String(stop?.daypart || ""));
+  if (clock?.times?.length !== stops.length) return own;
+  const times = clock.times.map(minutes);
+  if (own.every((part, index) => !BANDS[part] || within(times[index], BANDS[part]))) return own;
+  return times.map((at) => at < 11 * 60 ? "morning" : at < 14 * 60 ? "midday" : at < 17 * 60 + 30 ? "afternoon" : "evening");
+}
+
 /** The assumption, said once where the times begin. */
 export function dayClockNote(clock, lang = "en") {
   if (!clock) return "";

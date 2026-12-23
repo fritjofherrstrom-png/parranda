@@ -175,7 +175,7 @@ test("the surface renders the engine's TRUSTWORTHY richness — and never the co
   // visible. The mounted planner-stop-hours tests and real HTTP browser test
   // exercise that behavior, instead of locking the old duplicated badge/banner
   // implementation with source-text patterns here.
-  assert.match(anywherePlannerSource, /DAYPART_LABELS, stop\.daypart/);
+  assert.match(anywherePlannerSource, /label\(DAYPART_LABELS, daypart, lang\)/);
   // NEVER rendered: fields that can carry baseline-city phrasing or placeholder
   // labels on the agnostic path (verified live: date_signals said "i Rom" for a
   // Malmö day; title/summary said "Nearby loop").
@@ -237,7 +237,8 @@ test("route result has one authoritative route and keeps broader candidates seco
   assert.match(anywherePlannerSource, /<time dateTime=\{date!\}/);
   assert.match(anywherePlannerSource, /t\("till fots", "on foot"\)/);
   assert.match(anywherePlannerSource, /t\("Öppna rutten i Maps", "Open route in Maps"\)/);
-  // Daypart group headings come from stop.daypart and render only when the
+  // Daypart group headings come from stopDayparts (stop.daypart, or the clock
+  // where the two disagree) and render only when the
   // engine emitted one — grouping never reorders the route.
   assert.match(anywherePlannerSource, /daypart && daypart !== previousDaypart/);
   // Detours are collapsed by default with the caption always visible.

@@ -41,4 +41,10 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
   };
 }
 
-module.exports = { createMealtimePolicy };
+/** true when a day that starts today has only dinner ahead of it. */
+function onlyDinnerLeft(mealContext) {
+  const startMinute = dayStartMinute(mealContext);
+  return startMinute !== null && startMinute > MEALTIMES[0][1];
+}
+
+module.exports = { createMealtimePolicy, onlyDinnerLeft };

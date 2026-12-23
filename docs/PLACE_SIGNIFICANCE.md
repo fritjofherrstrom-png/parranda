@@ -42,6 +42,9 @@ gives to another country comes after one that says nothing. Unknown stays
 unknown. Without a trusted time zone no national kitchen is called local; the city context's default zone is never used.
 
 A day with food and another interest may walk up to 0.6 km further, and never a quarter more, to keep two meals apart.
+With a street router that walk is measured on the streets: one extra route, only when two meals ended up side by side,
+and the first day stands if it does not hold. When only dinner is left of today, one table is enough and the second gives
+way to another place.
 A day that starts today is ordered so that its table falls at lunch (11:15–14:30) or dinner (17:30–21:15) and museums
 with unknown hours before evening, when the walk is no longer for it (`server/planner/mealtimes.js`). Known hours, source
 windows and the order of an edited day come first.
@@ -52,4 +55,5 @@ windows and the order of an edited day come first.
 assumption is written once above the stops. Today starts at the place's own time when the day was built. For another day
 the page suggests the earliest start that puts meals at mealtimes and indoor sights in the daytime and keeps every hour
 a source states. When no start does, there are no times. The server's own planning line (`arrival-estimate.js`) still
-decides order and closures; the clock never changes a day.
+decides order and closures; the clock never changes a day. Its times decide the headings only where the planned daypart and the time
+would contradict each other: 19:50 is never listed under Afternoon.

@@ -2175,17 +2175,16 @@ async function composeAgnosticRouteViaEngine({
   // same Live weave and the same final walking validation. The alternative
   // replaces the held day whole only when acceptMealSpacedFinal confirms it;
   // any refusal or failure keeps the held day, never the baseline fallback.
-  // Attempted only where that whole final chain is local (no injected walking
-  // router, no OSRM provider), so it spends no provider call. A user edit is
+  // With a street router the alternative is measured on real streets too: one
+  // more route, asked for only when two meals ended up side by side. The held
+  // day has its own validated walk and survives any refusal. A user edit is
   // its own atomic answer and is never recomposed here.
-  const mealFinalChainIsLocal = typeof walkingRouter !== "function" &&
-    (walkingConfig?.defaultProvider || "heuristic") !== "osrm";
   async function finalWalkingOf(result) {
     return result.weave?.finalWalkingValidation ??
       (validateFinalWalking ? await validateFinalWalking(result.route.map_route_points) : null);
   }
   async function chooseMealSpacedFinal(original) {
-    if (dayEdit || !mealFinalChainIsLocal || !original?.route || !original.held) return original;
+    if (dayEdit || !original?.route || !original.held) return original;
     const core = { ...original.route, main_stops: (original.route.main_stops || []).filter(stop => stop.is_live_event !== true) };
     if (!routeNeedsMealSpacing(core, preferences)) return original;
     try {

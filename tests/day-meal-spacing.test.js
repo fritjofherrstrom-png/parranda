@@ -152,7 +152,8 @@ test('a recomposed day is accepted only as a confirmed whole-route improvement',
 // and the final walking validation, so a day that only looked better could be
 // published, or fail and fall back to no day at all. The decision is now made
 // on comparable final results, and the meal change is attempted only where
-// that final chain needs no walking provider; otherwise nothing changes.
+// every requirement holds; otherwise nothing changes. Since 23 Dec it is also
+// tried with a street router, which had left the rule off wherever one is used.
 const CLUSTERED_MAIN = ['museum', 'gallery-a', 'gallery-c', 'garden', 'rest-a', 'rest-c'];
 function clusteredPool() {
   return [
@@ -190,8 +191,15 @@ test('an alternative that looks shorter but walks further once validated never r
   const calls = [];
   const day = await compose(clusteredPool(), ['culture', 'views', 'food'], { ...FINAL_WALK, walkingRouter: walkingRouter('longer', calls) });
   assert.deepEqual(day.stops.map(stop => stop.id), CLUSTERED_MAIN, 'the original day is published');
-  assert.ok(calls.length > 0 && calls.every(labels => !labels.includes('gallery-b')),
-    'no walking-provider call is spent on the alternative');
+  assert.ok(calls.filter(labels => labels.includes('gallery-b')).length <= 1, 'the alternative costs at most one route');
+});
+
+test('on real streets too, the alternative wins when its measured walk holds', async () => {
+  const calls = [];
+  const day = await compose(clusteredPool(), ['culture', 'views', 'food'], { ...FINAL_WALK, walkingRouter: walkingRouter('same', calls) });
+  const meals = day.stops.map(stop => stop.type === 'restaurant');
+  assert.equal(meals.some((meal, i) => meal && meals[i - 1]), false, day.stops.map(stop => stop.id).join());
+  assert.equal(day.stops.length, CLUSTERED_MAIN.length);
 });
 
 test('when the alternative would fail its final validation, the original day survives whole', async () => {

@@ -9,7 +9,7 @@ const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustR
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
-const { createMealtimePolicy } = require('./mealtimes');
+const { createMealtimePolicy, onlyDinnerLeft } = require('./mealtimes');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
   coffee: 'fika', bars: 'nightlife', green: 'green', second_hand: 'second_hand' });
@@ -133,6 +133,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     for (let hit = 0; hit < hitsOf(intent, entries); hit += 1) utility += weightOf(intent) / (hit + 1);
     return utility;
   }, 0);
+  const oneTable = onlyDinnerLeft(mealContext);
   const evaluate = entries => {
     if (required.some(id => !entries.some(({ item }) => item.id === id))) return null;
     const diagnostics = describe(entries);
@@ -140,11 +141,13 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // existing final engine/walking checks remain authoritative after this.
     if (!isComparableWalk(diagnostics, baseline)) return null;
     const meals = entries.filter(({ item }) => isMeal(item)).length;
-    // Only in the meal-spacing recomposition (see acceptMealSpacing): two meals
-    // rank lower when the set cannot give the second its own place. Coverage
+    // Two meals rank lower when only dinner is left of the day, and in a
+    // meal-spacing composition (see acceptMealSpacing) also when the set cannot
+    // give the second its own place. Coverage
     // and the day's stop count are never traded for it; the evening role is,
     // because a second dinner next door to the first fills it only on paper.
-    const crowded = mealSpacing === true && meals >= 2 && !mealsSeparable(entries.map(({ item }) => item)) ? 1 : 0;
+    const crowded = requested.length > 1 && meals >= 2 && (oneTable ||
+      (mealSpacing === true && !mealsSeparable(entries.map(({ item }) => item)))) ? 1 : 0;
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.
     const lead = [diagnostics.exact_preference_count, diagnostics.partial_preference_count,

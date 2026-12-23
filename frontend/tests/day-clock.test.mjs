@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayClock, dayClockNote } from "../src/lib/day-clock.mjs";
+import { dayClock, dayClockNote, stopDayparts } from "../src/lib/day-clock.mjs";
 
 const stop = (type, extra = {}) => ({ type, ...extra });
 const open = (opens, closes) => ({ selected_day_hours: { status: "known", all_day: false, windows: [{ opens, closes }] } });
@@ -49,4 +49,15 @@ test("the note says what the times assume", () => {
   assert.equal(dayClockNote({ start: "14:50", suggested: false, times: [], stay: [30, 30] }, "en"),
     "Times are approximate from 14:50 and allow 30 min per stop.");
   assert.equal(dayClockNote(null, "sv"), "");
+});
+
+test("a heading never calls 19:50 afternoon", () => {
+  const stops = [stop("monument", { daypart: "midday" }), stop("museum", { daypart: "midday" }), stop("restaurant", { daypart: "afternoon" })];
+  const late = dayClock({ date: "2027-01-09", now: "2027-01-09T16:35:00", stops, walks: [0, 12, 13] });
+  assert.deepEqual(late.times, ["16:35", "17:00", "18:30"]);
+  assert.deepEqual(stopDayparts(stops, { ...late, times: ["16:35", "17:00", "19:50"] }), ["afternoon", "afternoon", "evening"]);
+  // Where the two agree, and where there is no clock, the day's own words stand.
+  assert.deepEqual(stopDayparts(stops, { ...late, times: ["11:30", "12:00", "14:20"] }), ["midday", "midday", "afternoon"]);
+  assert.deepEqual(stopDayparts(stops, null), ["midday", "midday", "afternoon"]);
+  assert.deepEqual(stopDayparts([stop("park"), stop("cafe")], null), ["", ""]);
 });
