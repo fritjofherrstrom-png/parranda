@@ -5563,6 +5563,7 @@ function buildRouteFromTemplate(
       end,
       shape,
       targetKm: selectionTargetKm,
+      nearOrigin: getActiveCityConfig().__nearOrigin === true,
       allowExpansion: (!dayEdit || dayEdit.release_extent) && !reservedLiveStopCount,
     });
     selectedStops = selectBalancedDay({
@@ -5570,6 +5571,7 @@ function buildRouteFromTemplate(
       preferencePriority: options.preferencePriority || getActiveCityConfig().__preferencePriority || [],
       preferFirstChoice: getActiveCityConfig().__preferFirstChoice === true,
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,
+      nearOrigin: getActiveCityConfig().__nearOrigin === true,
       mealContext: getActiveCityConfig().__mealContext || null,
       mealSpacing: getActiveCityConfig().__mealSpacing === true,
     });

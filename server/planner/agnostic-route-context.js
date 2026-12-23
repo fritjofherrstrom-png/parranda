@@ -105,8 +105,8 @@ function summarizeWeatherRead(signal) {
  * deterministic provider instead. Returns the single date's weather object (the
  * camelCase shape `interpretWeatherForDayflow` / the fit-scorer already read) or null.
  */
-function defaultWeatherProvider({ lat, lng, date, timezone } = {}) {
-  const options = timezone ? { timezone } : {};
+function defaultWeatherProvider({ lat, lng, date, timezone, clock } = {}) {
+  const options = { clock, ...(timezone ? { timezone } : {}) };
   return fetchWeatherForDates([date], { lat, lng }, options)
     .then((byDate) => (byDate && byDate[date]) || null)
     .catch(() => null);
@@ -181,6 +181,9 @@ async function resolveAgnosticContext({
         lng,
         date,
         ...(explicitTimezone ? { timezone: explicitTimezone } : {}),
+        // Today's weather starts at the hour the day starts. A function, so the
+        // request's weather memo (keyed by JSON) still sees one and the same read.
+        ...(clock == null ? {} : { clock: () => readClockInstant(clock) }),
       });
       if (resolved && typeof resolved === "object") {
         weather = resolved;

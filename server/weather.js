@@ -1,3 +1,6 @@
+const { readClockInstant } = require("./lib/clock");
+const { datePartsInTimezone } = require("./pulse-sources/source-event-time");
+
 const FETCH_TIMEOUT_MS = 5000;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const STALE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -111,6 +114,8 @@ function buildWeatherUrl(dates, anchor, options = {}) {
     ].join(","),
   );
   url.searchParams.set("current", "temperature_2m,weather_code,is_day");
+  // Same call: lets a request made during the day read only what is left of it.
+  url.searchParams.set("hourly", "weather_code,precipitation_probability,temperature_2m,apparent_temperature,wind_speed_10m");
   url.searchParams.set("timezone", timezone);
   url.searchParams.set("start_date", dateWindow.startDate);
   url.searchParams.set("end_date", dateWindow.endDate);
@@ -141,7 +146,8 @@ async function fetchJsonWithTimeout(url, options = {}) {
       throw new Error(`Weather failed with status ${response.status}`);
     }
 
-    return response.json();
+    // Await here: the time limit must also cover reading the answer.
+    return await response.json();
   } finally {
     clearTimeout(timeout);
   }
@@ -199,6 +205,110 @@ function normalizeTimezoneResolution(payload, request) {
   return resolution;
 }
 
+function describeSkyAndWarmth(code, maxTemp) {
+  return {
+    condition: summarizeWeather(code),
+    maxTemp,
+    hot: typeof maxTemp === "number" && maxTemp >= 30,
+    pleasant: typeof maxTemp === "number" && maxTemp >= 18 && maxTemp < 30,
+    rawCode: code,
+  };
+}
+
+const HOURS_PER_DAY = 24;
+const HOURLY_COLUMNS = {
+  weather_code: (value) => Number.isInteger(value) && value >= 0 && value <= 99,
+  precipitation_probability: (value) => Number.isFinite(value) && value >= 0 && value <= 100,
+  temperature_2m: (value) => Number.isFinite(value),
+};
+
+const finiteOrNull = (value) => (Number.isFinite(value) ? value : null);
+
+// One list per requested date, indexed by local hour. An hour with any bad
+// value is left out, so nobody can read half of it. Feels-like and wind may be
+// unknown on their own: they only sharpen the reading.
+function readHourlyRows(payload, requestedDates) {
+  const hourly = payload?.hourly;
+  const rows = Object.fromEntries(requestedDates.map((date) => [date, []]));
+  if (!Array.isArray(hourly?.time)) return rows;
+
+  hourly.time.forEach((time, index) => {
+    const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):00$/.exec(typeof time === "string" ? time : "");
+    if (!match || !Object.hasOwn(rows, match[1])) return;
+    const values = Object.entries(HOURLY_COLUMNS).map(([column, isValid]) => {
+      const value = hourly[column]?.[index];
+      return isValid(value) ? value : null;
+    });
+    if (values.includes(null)) return;
+    const [code, rainChance, temp] = values;
+    rows[match[1]][Number(match[2])] = {
+      code,
+      rainChance,
+      temp,
+      feelsLike: finiteOrNull(hourly.apparent_temperature?.[index]),
+      wind: finiteOrNull(hourly.wind_speed_10m?.[index]),
+    };
+  });
+  return rows;
+}
+
+function toLocalMs(instant, timezone) {
+  const parts = datePartsInTimezone(instant, timezone);
+  return parts ? Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) : null;
+}
+
+/**
+ * The date and hour at the place, or null when the local time is not certain.
+ * The provider labels its rows with its own offset, so that offset picks the
+ * row; the timezone must agree with it (within a clock change).
+ */
+function resolveLocalHour({ timezone, utcOffsetSeconds }, clock) {
+  if (!isValidIanaTimezone(timezone)) return null;
+  const instant = readClockInstant(clock);
+  const zoneMs = instant ? toLocalMs(instant, timezone) : null;
+  if (zoneMs === null) return null;
+  const rowMs = Number.isFinite(utcOffsetSeconds) ? instant.getTime() + utcOffsetSeconds * 1000 : zoneMs;
+  if (Math.abs(rowMs - zoneMs) > 61 * 60 * 1000) return null;
+  const date = new Date(rowMs).toISOString().slice(0, 10);
+  if (date !== new Date(zoneMs).toISOString().slice(0, 10)) return null;
+  return { date, hour: new Date(rowMs).getUTCHours() };
+}
+
+// Drizzle, rain, snow, showers and thunder.
+const isWetCode = (code) => code >= 51;
+
+/**
+ * The same weather object for the hours that are left of today. Null when the
+ * whole day is left or any remaining hour is unknown: then the daily values stand.
+ */
+function weatherForRestOfDay(weather, rows, hour) {
+  if (!weather || hour < 1) return null;
+  const wholeDay = Array.from({ length: HOURS_PER_DAY }, (_, index) => rows?.[index]);
+  const passed = wholeDay.slice(0, hour);
+  const left = wholeDay.slice(hour);
+  if (!left.every(Boolean)) return null;
+
+  const passedKnown = passed.every(Boolean);
+  const maxTemp = Math.max(...left.map((row) => row.temp));
+  const warmestIsAhead = passedKnown && passed.every((row) => row.temp <= maxTemp);
+  const dryUntilNow = passedKnown && !passed.some((row) => isWetCode(row.code));
+  // Null when any hour ahead is unknown.
+  const highestAhead = (key) => (left.some((row) => row[key] === null) ? null : Math.max(...left.map((row) => row[key])));
+  return {
+    ...weather,
+    // The most severe hour, as the provider's own daily code.
+    ...describeSkyAndWarmth(Math.max(...left.map((row) => row.code)), maxTemp),
+    minTemp: Math.min(...left.map((row) => row.temp)),
+    precipitationProbabilityMax: Math.max(...left.map((row) => row.rainChance)),
+    // Whole-day figures stay only when they still describe the hours ahead.
+    precipitationSum: dryUntilNow ? weather.precipitationSum : null,
+    apparentTempMax: highestAhead("feelsLike") ?? (warmestIsAhead ? weather.apparentTempMax : null),
+    windSpeedMax: highestAhead("wind") ?? weather.windSpeedMax,
+    uvIndexMax: null,
+    remainingFromHour: hour,
+  };
+}
+
 function normalizeWeatherPayload(payload, requestedDates, fetchedAt, options = {}) {
   const result = {};
   const daily = payload?.daily || {};
@@ -229,12 +339,8 @@ function normalizeWeatherPayload(payload, requestedDates, fetchedAt, options = {
     const uvIndexMax = uvMax[index];
 
     result[date] = {
-      condition: summarizeWeather(code),
-      maxTemp: temp,
+      ...describeSkyAndWarmth(code, temp),
       minTemp,
-      hot: typeof temp === "number" && temp >= 30,
-      pleasant: typeof temp === "number" && temp >= 18 && temp < 30,
-      rawCode: code,
       currentTemp: typeof current.temperature_2m === "number" ? current.temperature_2m : null,
       currentCode: typeof current.weather_code === "number" ? current.weather_code : null,
       isDay: typeof current.is_day === "number" ? current.is_day === 1 : null,
@@ -255,20 +361,27 @@ function normalizeWeatherPayload(payload, requestedDates, fetchedAt, options = {
   return result;
 }
 
-async function fetchWeatherForDates(dates, anchor, options = {}) {
-  const request = buildWeatherUrl(dates, anchor, options);
-  if (!request) {
-    return {};
-  }
+// After the cache read, never before: one cached answer serves many hours.
+function presentWeather({ entry, stale }, request, clock) {
+  const result = cloneWeatherResult(entry.items, {
+    fetchedAt: entry.fetchedAtIso,
+    stale,
+    confidence: stale ? "stale" : "medium",
+  });
+  const local = resolveLocalHour({
+    timezone: request.timezoneMode === "explicit" ? request.timezone : entry.timezone,
+    utcOffsetSeconds: entry.utcOffsetSeconds,
+  }, clock);
+  const remaining = local ? weatherForRestOfDay(result[local.date], entry.hourly[local.date], local.hour) : null;
+  if (remaining) result[local.date] = remaining;
+  return result;
+}
 
+async function readWeatherEntry(request, options) {
   const now = Date.now();
   const cached = cache.get(request.cacheKey);
   if (cached && now - cached.fetchedAt < CACHE_TTL_MS) {
-    return cloneWeatherResult(cached.items, {
-      fetchedAt: cached.fetchedAtIso,
-      stale: false,
-      confidence: "medium",
-    });
+    return { entry: cached, stale: false };
   }
 
   if (inFlight.has(request.cacheKey)) {
@@ -280,23 +393,18 @@ async function fetchWeatherForDates(dates, anchor, options = {}) {
     try {
       const payload = await fetcher(request.url, { timeoutMs: options.timeoutMs });
       const fetchedAt = new Date().toISOString();
-      const items = normalizeWeatherPayload(payload, request.dates, fetchedAt, { request });
-      cache.set(request.cacheKey, {
+      const entry = {
         fetchedAt: Date.now(),
         fetchedAtIso: fetchedAt,
-        items,
-      });
-      return cloneWeatherResult(items, { fetchedAt, stale: false, confidence: "medium" });
+        items: normalizeWeatherPayload(payload, request.dates, fetchedAt, { request }),
+        hourly: readHourlyRows(payload, request.dates),
+        timezone: typeof payload?.timezone === "string" ? payload.timezone.trim() : null,
+        utcOffsetSeconds: payload?.utc_offset_seconds,
+      };
+      cache.set(request.cacheKey, entry);
+      return { entry, stale: false };
     } catch (_error) {
-      if (cached && now - cached.fetchedAt < STALE_TTL_MS) {
-        return cloneWeatherResult(cached.items, {
-          fetchedAt: cached.fetchedAtIso,
-          stale: true,
-          confidence: "stale",
-        });
-      }
-
-      return emptyWeatherForDates(request.dates);
+      return cached && now - cached.fetchedAt < STALE_TTL_MS ? { entry: cached, stale: true } : null;
     } finally {
       inFlight.delete(request.cacheKey);
     }
@@ -304,6 +412,21 @@ async function fetchWeatherForDates(dates, anchor, options = {}) {
 
   inFlight.set(request.cacheKey, promise);
   return promise;
+}
+
+/**
+ * Weather by date. For today at the place the values cover the hours that are
+ * left (`remainingFromHour`); every other date keeps the provider's daily values.
+ * `options.clock` is the server's injected clock; without one, wall time.
+ */
+async function fetchWeatherForDates(dates, anchor, options = {}) {
+  const request = buildWeatherUrl(dates, anchor, options);
+  if (!request) {
+    return {};
+  }
+
+  const reading = await readWeatherEntry(request, options);
+  return reading ? presentWeather(reading, request, options.clock) : emptyWeatherForDates(request.dates);
 }
 
 function resetWeatherCache() {

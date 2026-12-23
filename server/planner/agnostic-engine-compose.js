@@ -101,6 +101,9 @@ function buildAgnosticEngineCityConfig({
   // A typed place: the anchor is a search centre the published day leaves out,
   // so stops are ordered for the stop chain alone.
   orderOnStopChain = false,
+  // The visitor's own position: a far stop must add something (see
+  // countFarRepeats in agnostic-candidate-set).
+  nearOrigin = false,
   // Reserve material for the same-role rescue only (mapSameRoleReserve).
   sameRoleReserve = [],
 } = {}) {
@@ -152,6 +155,7 @@ function buildAgnosticEngineCityConfig({
       fullDay: mealContext.fullDay === true } : null,
     __mealSpacing: mealSpacing === true,
     __orderOnStopChain: orderOnStopChain === true,
+    __nearOrigin: nearOrigin === true,
     // Never part of the pool the engine selects from: only the same-role
     // rescue in orderBalancedDay may swap one in for a later opening.
     __sameRoleReserve: (Array.isArray(sameRoleReserve) ? sameRoleReserve : []).filter(

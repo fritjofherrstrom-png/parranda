@@ -248,6 +248,10 @@ function interpretWeatherForDayflow(weather, { date, cityConfig, lang }) {
 function buildSignalCopy(kind, { isEnglish, weather }) {
   const maxTemp = numberOrNull(weather.maxTemp);
   const apparent = numberOrNull(weather.apparentTempMax);
+  // Part of the day has passed: say nothing about the hours that are gone.
+  const restOfDay = Number.isInteger(weather.remainingFromHour);
+  // The heat advice speaks of midday, which is over in the afternoon.
+  const middayPassed = restOfDay && weather.remainingFromHour >= 14;
   const tempLabel = maxTemp !== null ? `${Math.round(maxTemp)}°` : null;
 
   switch (kind) {
@@ -256,8 +260,8 @@ function buildSignalCopy(kind, { isEnglish, weather }) {
         kindLabel: isEnglish ? "Rain" : "Regn",
         title: isEnglish ? "Rain is likely — plan a more indoor route" : "Regn troligt – planera en mer inomhusrutt",
         blurb: isEnglish
-          ? "Today leans wet. Favour covered stops, markets, and short hops between indoor places over long open-air stretches."
-          : "Dagen lutar åt blött. Välj skyddade stopp, marknader och korta hopp mellan inomhusplatser framför långa sträckor ute.",
+          ? `${restOfDay ? "The rest of the day" : "Today"} leans wet. Favour covered stops, markets, and short hops between indoor places over long open-air stretches.`
+          : `${restOfDay ? "Resten av dagen" : "Dagen"} lutar åt blött. Välj skyddade stopp, marknader och korta hopp mellan inomhusplatser framför långa sträckor ute.`,
         reason: isEnglish
           ? "Rain changes which route reads best — an indoor-leaning plan holds up better than an open-air one today."
           : "Regn ändrar vilken rutt som funkar bäst – en mer inomhusinriktad plan håller bättre än en utomhus idag.",
@@ -272,11 +276,11 @@ function buildSignalCopy(kind, { isEnglish, weather }) {
           ? `Strong heat${apparent !== null ? ` — feels like ${Math.round(apparent)}°` : ""}`
           : `Stark värme${apparent !== null ? ` – känns som ${Math.round(apparent)}°` : ""}`,
         blurb: isEnglish
-          ? "Midday will be intense. Front-load shade, indoor stops, and water; push open-air walking toward the cooler evening."
-          : "Mitt på dagen blir intensivt. Tidigarelägg skugga, inomhusstopp och vatten; skjut utomhuspromenader mot den svalare kvällen.",
+          ? `${middayPassed ? "It stays hot. Choose" : "Midday will be intense. Front-load"} shade, indoor stops, and water; push open-air walking toward the cooler evening.`
+          : `${middayPassed ? "Det förblir varmt. Välj" : "Mitt på dagen blir intensivt. Tidigarelägg"} skugga, inomhusstopp och vatten; skjut utomhuspromenader mot den svalare kvällen.`,
         reason: isEnglish
-          ? "Strong heat changes comfort and timing — the plan works better shifted around the midday peak."
-          : "Stark värme ändrar komfort och timing – planen fungerar bättre förskjuten runt middagstoppen.",
+          ? `Strong heat changes comfort and timing — the plan works better ${middayPassed ? "with shade first" : "shifted around the midday peak"}.`
+          : `Stark värme ändrar komfort och timing – planen fungerar bättre ${middayPassed ? "med skugga först" : "förskjuten runt middagstoppen"}.`,
         pitch: isEnglish
           ? "Shift the open-air parts toward the cooler evening."
           : "Förskjut utomhusdelarna mot den svalare kvällen.",
@@ -285,8 +289,8 @@ function buildSignalCopy(kind, { isEnglish, weather }) {
       return {
         kindLabel: isEnglish ? "Cold" : "Kyla",
         title: isEnglish
-          ? `Cold day${tempLabel ? ` — around ${tempLabel}` : ""}`
-          : `Kall dag${tempLabel ? ` – runt ${tempLabel}` : ""}`,
+          ? `${restOfDay ? "Cold for the rest of the day" : "Cold day"}${tempLabel ? ` — around ${tempLabel}` : ""}`
+          : `${restOfDay ? "Kallt resten av dagen" : "Kall dag"}${tempLabel ? ` – runt ${tempLabel}` : ""}`,
         blurb: isEnglish
           ? "It stays cold. Build the day around warm indoor anchors and shorter outdoor legs between them."
           : "Det förblir kallt. Bygg dagen runt varma inomhusankare och kortare utomhusben mellan dem.",
@@ -316,8 +320,8 @@ function buildSignalCopy(kind, { isEnglish, weather }) {
       return {
         kindLabel: isEnglish ? "Clear" : "Klart",
         title: isEnglish
-          ? `Unusually good outdoor day${tempLabel ? ` — ${tempLabel} and clear` : ""}`
-          : `Ovanligt bra utedag${tempLabel ? ` – ${tempLabel} och klart` : ""}`,
+          ? `Unusually good outdoor ${restOfDay ? "weather for the rest of the day" : "day"}${tempLabel ? ` — ${tempLabel} and clear` : ""}`
+          : `Ovanligt bra ${restOfDay ? "uteväder resten av dagen" : "utedag"}${tempLabel ? ` – ${tempLabel} och klart` : ""}`,
         blurb: isEnglish
           ? "Clear and comfortable. This is a day to lean into views, coast, terraces, and open-air stops while it lasts."
           : "Klart och behagligt. Det här är en dag att satsa på utsikter, kust, terrasser och utomhusstopp medan det varar.",

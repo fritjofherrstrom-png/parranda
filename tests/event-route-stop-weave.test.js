@@ -11,7 +11,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { weaveEveningEvent } = require("../server/candidates/evening-event-weave");
+const { MUSIC_ROUTE_ALTERNATIVES, weaveEveningEvent } = require("../server/candidates/evening-event-weave");
 const { weaveEveningEventRouteStop, MAX_EVENT_LEG_KM } = require("../server/candidates/event-route-stop-weave");
 
 // ~0.9 km east of stop C (at 41.9,12.51): a genuine evening hop.
@@ -295,4 +295,90 @@ test("the same event already in the route is not woven twice", async () => {
   });
   assert.equal(woven.applied, false);
   assert.ok(woven.blockers.includes("event_already_in_route"));
+});
+
+// Review, 23 Dec 2026: at 18:28 a five-stop day ended with a 28-minute walk to
+// a concert that had finished an hour and a half earlier.
+const START = { lat: 41.904, lng: 12.489 };
+const clockAt = (now, extra = {}) => ({ timezone: "Europe/Stockholm", timezone_known: true,
+  requested_date_is_today: true, now: `2026-07-12T${now}:00`, ...extra });
+const weaveAt = (event, time) => weaveEveningEventRouteStop({
+  result: agnosticResult(), placeStructure: structureWith(event), time, start: START });
+
+test("an event that ends before the day can be there for half an hour is not woven", async () => {
+  // The three stops are left about two hours after the start; the event ends at 23:00.
+  const late = await weaveAt(NEAR_EVENT, clockAt("21:00"));
+  assert.equal(late.applied, false);
+  assert.deepEqual(late.blockers, ["event_over_before_arrival"]);
+  assert.equal(late.placeStructure.district_day.evening_event, NEAR_EVENT, "it stays a Live suggestion");
+  assert.equal(late.result.days[0].primary_route.main_stops.length, 3);
+
+  const early = await weaveAt(NEAR_EVENT, clockAt("19:00"));
+  assert.equal(early.applied, true, `blockers: ${early.blockers}`);
+  assert.equal(early.result.days[0].primary_route.main_stops.at(-1).arrival_hours, undefined);
+
+  const pastMidnight = await weaveAt({ ...NEAR_EVENT, ends_at: "2026-07-12T23:30:00Z" }, clockAt("21:00"));
+  assert.equal(pastMidnight.applied, true, "01:30 the next morning is after the arrival, not before it");
+});
+
+test("without a published end, a trusted clock or a day that is today, no arrival is judged", async () => {
+  for (const [label, event, time] of [
+    ["no end", { ...NEAR_EVENT, ends_at: null }, clockAt("21:00")],
+    ["an end that is only a date", { ...NEAR_EVENT, ends_at: "2026-07-12" }, clockAt("21:00")],
+    ["another date", NEAR_EVENT, clockAt("21:00", { requested_date_is_today: false, now: "2026-07-11T21:00:00" })],
+    ["untrusted timezone", NEAR_EVENT, clockAt("21:00", { timezone_known: false, requested_date_is_today: null })],
+    ["no clock", NEAR_EVENT, undefined],
+  ]) {
+    const woven = await weaveAt(event, time);
+    assert.equal(woven.applied, true, `${label}: ${woven.blockers}`);
+  }
+});
+
+test("an explicit Live choice stays in the day and says that the visit does not fit", async () => {
+  const chosen = { ...NEAR_EVENT, explicit_live_choice: true };
+  const late = await weaveAt(chosen, clockAt("21:00"));
+  assert.equal(late.applied, true, `blockers: ${late.blockers}`);
+  assert.deepEqual(late.result.days[0].primary_route.main_stops.at(-1).arrival_hours,
+    { status: "ended", opens: null, basis: "planning_estimate" });
+  const early = await weaveAt(chosen, clockAt("19:00"));
+  assert.equal(early.result.days[0].primary_route.main_stops.at(-1).arrival_hours, undefined);
+});
+
+test("a later concert is tried when the first one is over before the day gets there", async () => {
+  const later = { ...NEAR_EVENT, id: "ev-late", title: "Late set", starts_at: "2026-07-12T21:00:00Z", ends_at: "2026-07-12T23:30:00Z" };
+  const placeStructure = structureWith(NEAR_EVENT);
+  Object.defineProperty(placeStructure, MUSIC_ROUTE_ALTERNATIVES, { value: [later] });
+  const woven = await weaveEveningEventRouteStop({ result: agnosticResult(), placeStructure,
+    time: clockAt("21:00"), start: START });
+  assert.equal(woven.applied, true, `blockers: ${woven.blockers}`);
+  assert.equal(woven.result.days[0].primary_route.main_stops.at(-1).event_id, "ev-late");
+});
+
+test("an end that is not after the start states no closing time", async () => {
+  for (const ends_at of [NEAR_EVENT.starts_at, "2026-07-12T18:00:00Z"]) {
+    for (const explicit_live_choice of [false, true]) {
+      const woven = await weaveAt({ ...NEAR_EVENT, ends_at, explicit_live_choice }, clockAt("21:00"));
+      assert.equal(woven.applied, true, `${ends_at}: ${woven.blockers}`);
+      assert.equal(woven.result.days[0].primary_route.main_stops.at(-1).arrival_hours, undefined);
+    }
+  }
+});
+
+test("a dinner the day has placed in the evening is waited for before the event", async () => {
+  const result = agnosticResult();
+  const dinner = result.days[0].primary_route.main_stops.at(-1);
+  Object.assign(dinner, { covered_preferences: ["food"], selected_day_hours: { status: "known", all_day: false,
+    windows: [{ opens: "18:00", closes: "23:00" }] } });
+  const short = { ...NEAR_EVENT, starts_at: "2026-07-12T15:00:00Z", ends_at: "2026-07-12T16:45:00Z" };
+  const weave = () => weaveEveningEventRouteStop({ result, placeStructure: structureWith(short), time: clockAt("14:00"), start: START });
+  assert.equal((await weave()).applied, true, "nothing says the day waits for the dinner");
+  dinner.arrival_hours = { status: "planned_later", opens: "18:00", basis: "planning_estimate" };
+  assert.deepEqual((await weave()).blockers, ["event_over_before_arrival"], "dinner ends at 18:30 at the earliest");
+});
+
+test("an event kept through a manual edit stays and says that the visit does not fit", async () => {
+  const woven = await weaveEveningEventRouteStop({ result: agnosticResult(), placeStructure: structureWith(NEAR_EVENT),
+    time: clockAt("21:00"), start: START, keepEvent: true });
+  assert.equal(woven.applied, true, `blockers: ${woven.blockers}`);
+  assert.equal(woven.result.days[0].primary_route.main_stops.at(-1).arrival_hours.status, "ended");
 });

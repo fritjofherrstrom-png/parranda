@@ -21,6 +21,19 @@ const MIN_WALKING_GAIN_KM = 0.2;
 const WALKING_DISTANCE_FACTOR = 1.22;
 const DAYPART_STOP_CHAIN_TOLERANCE = 1.08;
 const DAYPART_STOP_CHAIN_SLACK_KM = 0.25;
+// Without a walking target a shorter day is better only while the walk is long
+// enough to be felt. Below this (approximate loop, straight line x 1.22) every
+// set is an easy walk, so distance stops deciding and the places do. Always
+// preferring the shortest set put five stops on one corner wherever a dense
+// centre offered them: a 0.3 km "day" in Copenhagen, 0.5 km in Lisbon.
+const EASY_LOOP_KM = 3;
+const EASY_LEG_KM = 0.9;
+// Two stops this close are one address to a walker: the same building, or next
+// door, whatever kinds they are. A preference between sets, never a filter.
+const SAME_SPOT_KM = 0.06;
+// Straight-line walk from the visitor's own position beyond which a stop needs
+// an interest of its own: not one more of what a nearer stop already serves.
+const FAR_REPEAT_KM = 1.5;
 // A walking preset is a product target, not only a ceiling. Below 60% the
 // selected day is honestly under-filled unless stronger request coverage wins.
 
@@ -33,6 +46,8 @@ function selectAgnosticCandidateSet({
   shape = "loop",
   targetKm = null,
   poolLimit = DEFAULT_POOL_LIMIT,
+  // The start is where the visitor stands, not the centre of a typed place.
+  nearOrigin = false,
   allowExpansion = false,
 } = {}) {
   const preferences = normalizePreferences(requestedPreferences);
@@ -40,7 +55,7 @@ function selectAgnosticCandidateSet({
   const count = Math.min(pool.length, clampInteger(desiredCount, pool.length, MAX_SET_SIZE));
   if (!count) return { selected: [], diagnostics: withRepairDiagnostics(emptyDiagnostics()) };
 
-  const base = selectBestSet(pool, count, preferences, { start, end, shape, targetKm });
+  const base = selectBestSet(pool, count, preferences, { start, end, shape, targetKm, nearOrigin });
   if (!allowExpansion || pool.length <= count) {
     return withSelectedItems(base, count);
   }
@@ -48,7 +63,7 @@ function selectAgnosticCandidateSet({
   let repaired = null;
   const maxRepairSize = Math.min(pool.length, MAX_SET_SIZE, count + MAX_REPAIR_ADDITIONS);
   for (let size = count + 1; size <= maxRepairSize; size += 1) {
-    const candidate = selectBestSet(pool, size, preferences, { start, end, shape, targetKm });
+    const candidate = selectBestSet(pool, size, preferences, { start, end, shape, targetKm, nearOrigin });
     if (!isSafeDayValueRepair(base.diagnostics, candidate.diagnostics)) continue;
     if (!repaired || compareTuple(scoreRepair(candidate.diagnostics), scoreRepair(repaired.diagnostics)) > 0) {
       repaired = candidate;
@@ -60,6 +75,14 @@ function selectAgnosticCandidateSet({
 }
 
 function selectBestSet(pool, count, preferences, context) {
+  if (!context.nearOrigin) return bestSetWithin(pool, count, preferences, context);
+  // Leaving out a far repeat is worth it only when the day gets no longer:
+  // several shops together may be the far part the day needs anyway.
+  const plain = bestSetWithin(pool, count, preferences, { ...context, nearOrigin: false });
+  return bestSetWithin(pool, count, preferences, context, plain.diagnostics.estimated_km);
+}
+
+function bestSetWithin(pool, count, preferences, context, maxKm = Infinity) {
   if (pool.length <= count) {
     return {
       subset: pool,
@@ -69,6 +92,7 @@ function selectBestSet(pool, count, preferences, context) {
   let best = null;
   for (const subset of combinations(pool, count)) {
     const diagnostics = describeSet(subset, preferences, context);
+    if (diagnostics.estimated_km > maxKm) continue;
     const score = scoreSet(diagnostics);
     const idKey = subset.map(({ item }) => stableId(item)).sort().join("|");
     if (!best || compareTuple(score, best.score) > 0 || (compareTuple(score, best.score) === 0 && idKey < best.idKey)) {
@@ -163,7 +187,7 @@ function repairReasons(base, repaired) {
   return reasons;
 }
 
-function describeSet(entries, preferences, { start, end, shape, targetKm }) {
+function describeSet(entries, preferences, { start, end, shape, targetKm, nearOrigin = false }) {
   const exactByPreference = new Map(preferences.map((preference) => [preference, 0]));
   const partialByPreference = new Map(preferences.map((preference) => [preference, 0]));
   const spineRoles = new Set();
@@ -226,9 +250,12 @@ function describeSet(entries, preferences, { start, end, shape, targetKm }) {
     targetFloor === null || (geometry.estimated_km >= targetFloor && geometry.estimated_km <= budgetLimit);
   const overBudgetKm = budgetLimit === null ? 0 : Math.max(0, geometry.estimated_km - budgetLimit);
   const underTargetKm = targetFloor === null ? 0 : Math.max(0, targetFloor - geometry.estimated_km);
-  // Preserve compactness when no target exists; with a target, prefer the
-  // closest coherent set rather than automatically collapsing to the shortest.
-  const targetDistanceKm = target === null ? geometry.estimated_km : Math.abs(target - geometry.estimated_km);
+  // Without a target, only the walking beyond an easy day counts against a set;
+  // with one, prefer the closest coherent set rather than the shortest.
+  const targetDistanceKm = target === null
+    ? Math.max(0, geometry.estimated_km - EASY_LOOP_KM) : Math.abs(target - geometry.estimated_km);
+  const longLegKm = target === null
+    ? Math.max(0, geometry.longest_leg_km - EASY_LEG_KM) : geometry.longest_leg_km;
   const duplicateFamilyCount = [...families.values()].reduce((sum, count) => sum + Math.max(0, count - 1), 0);
   const coveredPreferences = preferences.filter((preference) => exactByPreference.get(preference) > 0);
   const partialPreferences = preferences.filter(
@@ -263,6 +290,9 @@ function describeSet(entries, preferences, { start, end, shape, targetKm }) {
     target_distance_km: round(targetDistanceKm),
     estimated_km: geometry.estimated_km,
     longest_leg_km: geometry.longest_leg_km,
+    long_leg_km: round(longLegKm),
+    same_spot_pairs: countSameSpotPairs(items),
+    far_repeat_count: nearOrigin && target === null ? countFarRepeats(items, preferences, start) : 0,
     individual_score: round(individualScore),
     ordered_candidate_ids: geometry.ordered_candidate_ids,
     covered_preferences: coveredPreferences,
@@ -281,12 +311,14 @@ function scoreSet(diagnostics) {
     diagnostics.spine_role_count,
     diagnostics.partial_preference_count,
     diagnostics.within_budget ? 1 : 0,
+    -diagnostics.far_repeat_count,
     diagnostics.daypart_walkable ? 1 : 0,
     diagnostics.daypart_count,
     diagnostics.within_target_band ? 1 : 0,
     diagnostics.bounded_exact_hits,
     diagnostics.role_count,
     diagnostics.unique_family_count,
+    -diagnostics.same_spot_pairs,
     diagnostics.local_quality,
     diagnostics.operational_quality,
     diagnostics.trust_quality,
@@ -295,10 +327,35 @@ function scoreSet(diagnostics) {
     -diagnostics.over_budget_km,
     -diagnostics.under_target_km,
     -diagnostics.target_distance_km,
-    -diagnostics.longest_leg_km,
+    -diagnostics.long_leg_km,
     diagnostics.individual_score,
     diagnostics.spine_candidate_count,
   ];
+}
+
+function countSameSpotPairs(items) {
+  let pairs = 0;
+  for (let left = 0; left < items.length; left += 1) {
+    for (let right = left + 1; right < items.length; right += 1) {
+      if (haversineKm(items[left], items[right]) < SAME_SPOT_KM) pairs += 1;
+    }
+  }
+  return pairs;
+}
+
+// Far stops whose every requested interest a nearer stop in the set serves at
+// least as exactly, so the only place for an interest is never counted.
+function countFarRepeats(items, preferences, start) {
+  if (!preferences.length || !finitePoint(start)) return 0;
+  const places = items.map((item) => {
+    const exact = candidatePreferences(item, "coveredPreferences", "covered_preferences");
+    const partial = candidatePreferences(item, "partialPreferences", "partial_preferences");
+    return { km: haversineKm(start, item), exact, any: [...exact, ...partial] };
+  });
+  return places.filter((far) => far.km > FAR_REPEAT_KM && preferences.every((preference) => {
+    const key = far.exact.includes(preference) ? "exact" : "any";
+    return !far[key].includes(preference) || places.some((near) => near.km < far.km && near[key].includes(preference));
+  })).length;
 }
 
 function approximateDayGeometry(items, { start, end, shape }) {
@@ -590,6 +647,9 @@ function emptyDiagnostics() {
     target_distance_km: 0,
     estimated_km: 0,
     longest_leg_km: 0,
+    long_leg_km: 0,
+    same_spot_pairs: 0,
+    far_repeat_count: 0,
     individual_score: 0,
     ordered_candidate_ids: [],
     covered_preferences: [],

@@ -86,6 +86,21 @@ test('the trusted selected-day forecast survives exact public-day projection wit
   assert.deepEqual(projected.result.days[0].weather_summary, published.days[0].weather_summary);
 });
 
+test('a shared day keeps from which hour its forecast holds, and refuses an impossible hour', async () => {
+  // A forecast for the rest of the day must not read as the whole day's in a share.
+  const published = await publication({}, {
+    weatherProvider: async () => ({ maxTemp: 21, rawCode: 3, condition: 'clouds', source: 'controlled-provider', stale: false,
+      fetched_at: '2026-05-25T09:00:00Z', remainingFromHour: 12, timezone_resolution: { timezone: 'Europe/Rome', timezone_source: 'weather_provider_auto' } }),
+  });
+  const project = () => projectPublishedDay({ published, intent: intent(), privacy: privacy(), language: 'en' });
+  assert.equal(published.days[0].weather_summary.from_hour, 12);
+  assert.equal(project()?.result.days[0].weather_summary.from_hour, 12);
+  for (const hour of [0, 24, 12.5, '12', null]) {
+    published.days[0].weather_summary.from_hour = hour;
+    assert.equal(project(), null, String(hour));
+  }
+});
+
 test('exact day projection preserves the closed pedestrian geometry and attribution contract', async () => {
   const published=await publication();
   const route=published.days[0].primary_route;
