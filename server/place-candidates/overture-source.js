@@ -37,6 +37,7 @@ const { validSample, validAssets, digest } = require('./overture-sample-cache');
 const { normalizeUserIntents, matchCandidateToIntent, STABLE_PLACE_INTEREST_ROLES,
   exactInterestRepresentatives } = require("../candidates/intent-vocabulary");
 const { mapRecordToCandidate } = require('./external-open-provider');
+const { overtureTable } = require("./table-character");
 const { normalizePlaceDetails, OVERTURE_KINDS } = require('./place-details');
 const { hasGreenspaceCareFacilityConflict } = require('./overture-greenspace-consistency');
 const { resolveCandidateIdentity, matchIdentity, mayMatch, createWikidataCache } = require('../candidates/entity-resolution');
@@ -333,6 +334,7 @@ function mapOvertureRow(row, { minConfidence = DEFAULT_MIN_CONFIDENCE } = {}) {
     operational_reasons: operational.reasons,
     ...(website ? { website } : {}),
     ...(details ? { place_details: details } : {}),
+    ...(["restaurant", "street-food"].includes(mapping.type) && overtureTable(row.category) ? { table: overtureTable(row.category) } : {}),
   };
   return hasGreenspaceCareFacilityConflict(record) ? null : record;
 }

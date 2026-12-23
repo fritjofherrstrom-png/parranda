@@ -948,6 +948,33 @@ function composePlaceResolvers(primaryResolver, fallbackResolver) {
   return resolveAcrossSources;
 }
 
+// The same service's identity lookup for other readers in this app: one queue,
+// one cooldown, the configured endpoint. Null without a shared queue; a call
+// that would wait longer than a few seconds is given up instead.
+function createSharedMapLookup({ env = {}, fetcher = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null,
+  timeoutMs = 4000, maxWaitMs = 3000 } = {}) {
+  const dir = env?.PARRANDA_CACHE_DIR;
+  if (!dir || typeof fetcher !== "function") return null;
+  const endpoint = String(env.PARRANDA_PLACE_LOOKUP_ENDPOINT || "").trim() || NOMINATIM_LOOKUP_ENDPOINT;
+  const userAgent = String(env.PARRANDA_PLACE_RESOLVER_USER_AGENT || "").trim() || DEFAULT_USER_AGENT;
+  const gate = createSharedRateGate({ dir, name: "nominatim", intervalMs: DEFAULT_MIN_INTERVAL_MS, maxLockWaitMs: maxWaitMs,
+    sleep: ms => ms > maxWaitMs ? Promise.reject(new Error("shared_rate_gate_busy")) : new Promise(resolve => setTimeout(resolve, ms)) });
+  return async (ids, { signal } = {}) => gate.run(async turn => {
+    if (signal?.aborted) return null;
+    const url = `${endpoint}?${new URLSearchParams({ format: "jsonv2", extratags: "1", namedetails: "1", osm_ids: ids.join(",") })}`;
+    const timeout = AbortSignal.timeout(timeoutMs);
+    try {
+      turn.noteStarted(Date.now());
+      const response = await fetcher(url, { headers: { "User-Agent": userAgent, Accept: "application/json" },
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (response?.ok === true) return await response.json();
+      const cooldown = providerCooldownMs(response, Date.now(), DEFAULT_PROVIDER_COOLDOWN_MS, MAX_PROVIDER_COOLDOWN_MS);
+      if (cooldown > 0) turn.noteCooldown(Date.now() + cooldown);
+      return null;
+    } catch { return null; }
+  });
+}
+
 function hasAnchorConfidence(candidate) {
   return ["high", "medium"].includes(String(candidate?.confidence || "").toLowerCase());
 }
@@ -955,6 +982,7 @@ function hasAnchorConfidence(candidate) {
 module.exports = {
   createNominatimPlaceResolver,
   composePlaceResolvers,
+  createSharedMapLookup,
   resolveDefaultPlaceResolver,
   DEFAULT_USER_AGENT,
   DEFAULT_MAX_PENDING_REQUESTS,

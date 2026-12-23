@@ -8,9 +8,11 @@
  * remains authoritative for order, walking geometry and public route truth.
  */
 
+const { EVERYDAY_RANK } = require('../place-candidates/table-character');
 const { daypartSlotForRole } = require("./agnostic-route-ordering");
 const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target");
 const { normalizeUserIntents } = require("../candidates/intent-vocabulary");
+const { significanceRank } = require("../place-candidates/place-significance");
 
 const { matchesPreferenceFocus } = require("./preference-focus");
 
@@ -49,13 +51,15 @@ function selectAgnosticCandidateSet({
   // The start is where the visitor stands, not the centre of a typed place.
   nearOrigin = false,
   allowExpansion = false,
+  openSpineRoles = spineRolesHeldByFame(rankedCandidates),
 } = {}) {
   const preferences = normalizePreferences(requestedPreferences);
   const pool = buildAgnosticEvaluationPool({ rankedCandidates, requestedPreferences: preferences, poolLimit });
   const count = Math.min(pool.length, clampInteger(desiredCount, pool.length, MAX_SET_SIZE));
   if (!count) return { selected: [], diagnostics: withRepairDiagnostics(emptyDiagnostics()) };
 
-  const base = selectBestSet(pool, count, preferences, { start, end, shape, targetKm, nearOrigin });
+  const context = { start, end, shape, targetKm, nearOrigin, openSpineRoles };
+  const base = selectBestSet(pool, count, preferences, context);
   if (!allowExpansion || pool.length <= count) {
     return withSelectedItems(base, count);
   }
@@ -63,7 +67,7 @@ function selectAgnosticCandidateSet({
   let repaired = null;
   const maxRepairSize = Math.min(pool.length, MAX_SET_SIZE, count + MAX_REPAIR_ADDITIONS);
   for (let size = count + 1; size <= maxRepairSize; size += 1) {
-    const candidate = selectBestSet(pool, size, preferences, { start, end, shape, targetKm, nearOrigin });
+    const candidate = selectBestSet(pool, size, preferences, context);
     if (!isSafeDayValueRepair(base.diagnostics, candidate.diagnostics)) continue;
     if (!repaired || compareTuple(scoreRepair(candidate.diagnostics), scoreRepair(repaired.diagnostics)) > 0) {
       repaired = candidate;
@@ -89,17 +93,32 @@ function bestSetWithin(pool, count, preferences, context, maxKm = Infinity) {
       diagnostics: describeSet(pool, preferences, context),
     };
   }
-  let best = null;
+  const sets = [];
   for (const subset of combinations(pool, count)) {
     const diagnostics = describeSet(subset, preferences, context);
     if (diagnostics.estimated_km > maxKm) continue;
-    const score = scoreSet(diagnostics);
-    const idKey = subset.map(({ item }) => stableId(item)).sort().join("|");
-    if (!best || compareTuple(score, best.score) > 0 || (compareTuple(score, best.score) === 0 && idKey < best.idKey)) {
-      best = { subset, diagnostics, score, idKey };
+    sets.push({ subset, diagnostics, idKey: subset.map(({ item }) => stableId(item)).sort().join("|") });
+  }
+  const bestOf = (sightsFrom, limitKm) => sets.reduce((best, entry) => {
+    if (entry.diagnostics.estimated_km > limitKm) return best;
+    const score = scoreSet({ ...entry.diagnostics, sight_quality: sightQualityFrom(entry.subset, sightsFrom),
+      world_sight_quality: sightQualityFrom(entry.subset, Math.max(3, sightsFrom)),
+      major_sight_quality: sightQualityFrom(entry.subset, Math.max(2, sightsFrom)) });
+    const order = best ? compareTuple(score, best.score) : 1;
+    return order > 0 || (order === 0 && entry.idKey < best.idKey) ? { ...entry, score } : best;
+  }, null);
+  // The day without fame says how long this walk is. A sight then buys a
+  // detour in proportion to how far people travel for it, best known first.
+  let best = bestOf(Infinity, Infinity);
+  if (best && sets.some(({ diagnostics }) => diagnostics.sight_quality > 0)) {
+    const plainKm = best.diagnostics.estimated_km;
+    for (const rank of [3, 2, 1]) {
+      const limit = Math.max(best.diagnostics.estimated_km, plainKm + Math.max(SIGHT_DETOUR_KM[rank] * Math.min(1, Math.max(0, count - 2) / 3), plainKm * 0.25));
+      // Three stops are one evening walk: no sight makes it a hike.
+      const cap = count <= 3 ? Math.max(plainKm, SHORT_OUTING_KM) : Infinity;
+      best = bestOf(rank, Math.min(limit, cap)) || best;
     }
   }
-
   return best || { subset: [], diagnostics: emptyDiagnostics() };
 }
 
@@ -187,7 +206,33 @@ function repairReasons(base, repaired) {
   return reasons;
 }
 
-function describeSet(entries, preferences, { start, end, shape, targetKm, nearOrigin = false }) {
+// Two major sights carry a day on foot. Past that, more fame is a checklist,
+// so it stops counting and everyday quality decides.
+const MAX_SIGHT_QUALITY = 6;
+
+// The reservoir's first pick carries its role. For a table that pick is often
+// the one whose hours happen to be stated, so a format every city has does not
+// carry the meal, and a kitchen of the place itself does.
+const carriesSpine = item => (item.reservoirSpine === true && item.tableRank !== EVERYDAY_RANK) || item.tableRank === 0;
+
+// Extra walking a sight may add to the day that would do without it, by rank:
+// all of it from five stops, a third of it on an evening of three.
+const SIGHT_DETOUR_KM = { 1: 0.5, 2: 2, 3: 4 };
+const SHORT_OUTING_KM = 4;
+const sightQualityFrom = (entries, rank) => Math.min(MAX_SIGHT_QUALITY, entries.reduce((sum, { item }) => {
+  const own = significanceRank(item.significance);
+  return sum + (own >= rank ? own : 0);
+}, 0));
+
+// Roles whose first pick leads because it is widely known, not because it is
+// better documented. There any admitted place of the role can carry the role;
+// how known it is counts as a sight, within its detour.
+function spineRolesHeldByFame(ranked) {
+  return new Set((Array.isArray(ranked) ? ranked : []).filter(({ item }) => item?.reservoirSpine === true && significanceRank(item.significance) > 0)
+    .flatMap(({ item }) => routeRoles(item)));
+}
+
+function describeSet(entries, preferences, { start, end, shape, targetKm, nearOrigin = false, openSpineRoles = new Set() }) {
   const exactByPreference = new Map(preferences.map((preference) => [preference, 0]));
   const partialByPreference = new Map(preferences.map((preference) => [preference, 0]));
   const spineRoles = new Set();
@@ -200,6 +245,8 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
   let trustQuality = 0;
   let operationalQuality = 0;
   let individualScore = 0;
+  let sightQuality = 0;
+  let tableQuality = 0;
 
   for (const { item, score } of entries) {
     const covered = candidatePreferences(item, "coveredPreferences", "covered_preferences");
@@ -213,7 +260,7 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     for (const role of candidateRoles) {
       roles.add(role);
       dayparts.add(daypartSlotForRole(role));
-      if (item.reservoirSpine === true) spineRoles.add(role);
+      if (carriesSpine(item) || openSpineRoles.has(role)) spineRoles.add(role);
     }
     if (item.reservoirSpine === true) spineCount += 1;
     if (item.chain === true) chainCount += 1;
@@ -222,6 +269,8 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     const feelRank = Number.isFinite(item.localFeelRank) ? item.localFeelRank : item.chain === true ? 2 : 0;
     localQuality += Math.max(0, 3 - feelRank);
     trustQuality += candidateTrustRank(item);
+    sightQuality += significanceRank(item.significance);
+    if (Number.isFinite(item.tableRank)) tableQuality += [1, 0, -0.5, -1][item.tableRank] ?? 0;
     operationalQuality += operationalRank(item);
     individualScore += Number.isFinite(score) ? score : 0;
   }
@@ -277,7 +326,9 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     unique_family_count: families.size,
     duplicate_family_count: duplicateFamilyCount,
     chain_count: chainCount,
-    local_quality: localQuality,
+    world_sight_quality: sightQualityFrom(entries, 3),
+    sight_quality: Math.min(MAX_SIGHT_QUALITY, sightQuality),
+    local_quality: localQuality + tableQuality,
     trust_quality: trustQuality,
     operational_quality: operationalQuality,
     within_budget: withinBudget,
@@ -288,6 +339,7 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     over_budget_km: round(overBudgetKm),
     under_target_km: round(underTargetKm),
     target_distance_km: round(targetDistanceKm),
+    long_walk_km: target === null ? round(targetDistanceKm) : 0,
     estimated_km: geometry.estimated_km,
     longest_leg_km: geometry.longest_leg_km,
     long_leg_km: round(longLegKm),
@@ -312,9 +364,18 @@ function scoreSet(diagnostics) {
     diagnostics.partial_preference_count,
     diagnostics.within_budget ? 1 : 0,
     -diagnostics.far_repeat_count,
+    // Its detour is already bounded (SIGHT_DETOUR_KM), so a major sight is not
+    // lost to a tidier order of lesser places, nor the one everybody comes for
+    // to several lesser sights.
+    diagnostics.world_sight_quality,
+    diagnostics.major_sight_quality || 0,
     diagnostics.daypart_walkable ? 1 : 0,
     diagnostics.daypart_count,
     diagnostics.within_target_band ? 1 : 0,
+    diagnostics.sight_quality,
+    // Three stops are an evening or an errand: one more hit for an interest that
+    // is already served is not worth half a kilometre of it.
+    diagnostics.candidate_count <= 3 ? -Math.round((diagnostics.long_walk_km || 0) * 2) : 0,
     diagnostics.bounded_exact_hits,
     diagnostics.role_count,
     diagnostics.unique_family_count,
@@ -660,6 +721,7 @@ function emptyDiagnostics() {
 
 module.exports = {
   selectAgnosticCandidateSet,
+  spineRolesHeldByFame,
   buildAgnosticEvaluationPool,
   candidateTrustRank,
 };

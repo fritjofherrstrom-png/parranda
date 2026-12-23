@@ -410,6 +410,34 @@ test('Share says when the link could not be kept, and withdraws a link the serve
   }finally{await h.unmount();}
 });
 
+test('Share hands the link to the phone, and shows it when it can be neither handed over nor copied',async t=>{
+  const {backend}=await actualEnvelope(t);
+  const h=await mountPlanner({url:'http://localhost/anywhere?place=Roma&prefs=culture&lang=en'});
+  try{
+    const {day_snapshot:{ref,created_at,expires_at}}=await relay(h,backend.server,h.fetchMock.calls[0]);
+    const href=`http://localhost/anywhere?snapshot=${ref}&lang=en`,copied=[],handed=[];
+    h.window.matchMedia=query=>({matches:query==='(pointer: coarse)',addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}});
+    let sheet=async data=>{handed.push(data.url);},copy=async s=>{copied.push(s);};
+    Object.defineProperty(h.window.navigator,'share',{configurable:true,value:data=>sheet(data)});
+    Object.defineProperty(h.window.navigator,'clipboard',{configurable:true,value:{writeText:s=>copy(s)}});
+    const press=async()=>{
+      await click(h,button(h,/^Share/));
+      await h.act(()=>h.fetchMock.calls.at(-1).resolveResponse(new Response(JSON.stringify({version:1,state:'ready',ref,created_at,expires_at}),{status:200})));
+    };
+    const field=()=>h.container.querySelector('[data-share-link]');
+    await press();
+    assert.deepEqual([handed,copied],[[href],[]]);assert.equal(field(),null);
+    // Closing the sheet is a choice, not a failure to be made up for.
+    sheet=async()=>{throw Object.assign(new Error('closed'),{name:'AbortError'});};
+    await press();
+    assert.deepEqual(copied,[]);assert.equal(field(),null);
+    sheet=async()=>{throw new Error('no app');};copy=async()=>{throw new Error('refused');};
+    await press();
+    assert.equal(field()?.value,href);assert.equal(field().readOnly,true);
+    assert.doesNotMatch(h.text(),/Link copied/);
+  }finally{await h.unmount();}
+});
+
 test('expired Share on a real intentional-empty publication explains unavailability without replacing the day',async t=>{
   const {backend,envelope}=await actualEnvelope(t,{day_edit:{version:1,action:'remove',
     candidate_id:'mercato-monti',retained_candidate_ids:[],target_stop_count:0,slot_index:0,

@@ -190,6 +190,8 @@ function toComposeStops(candidates) {
       source: candidate.source || null,
       website: normalizeSourceWebsite(candidate.website),
       placeDetails: require('./place-candidates/place-details').normalizePlaceDetails(candidate.place_details, candidate.type),
+      ...(candidate.significance ? { significance: candidate.significance } : {}),
+      ...(Number.isFinite(candidate.table_rank) ? { tableRank: candidate.table_rank } : {}),
       trust: candidate.trust || null,
       provenance: candidate.provenance || null,
       role: candidate.role || null,
@@ -5130,6 +5132,8 @@ function formatMainStop(stop) {
     const website = normalizeSourceWebsite(stop.website);
     if (website) formatted.website = website;
     if (stop.placeDetails) formatted.place_details = stop.placeDetails;
+    if (stop.significance) formatted.significance = stop.significance;
+    if (stop.tableRank === 0) formatted.local_kitchen = true;
     const selectedDayHours = normalizeSelectedDayHoursFact(stop.selectedDayHours);
     if (selectedDayHours && ["known", "unknown"].includes(selectedDayHours.status)) {
       formatted.selected_day_hours = selectedDayHours;
@@ -5392,7 +5396,8 @@ function buildRouteFromTemplate(
   const reservedLiveStopCount = template.id === AGNOSTIC_COMPOSE_TEMPLATE_ID &&
     getActiveCityConfig().__reservedLiveStopCount === 1 ? 1 : 0;
   const normalSelectedCount = Math.max(0,
-    desiredStopCount(sortedPool.length + reservedLiveStopCount, targetKm, distanceMode, dayProfile) - reservedLiveStopCount);
+    Math.min(desiredStopCount(sortedPool.length + reservedLiveStopCount, targetKm, distanceMode, dayProfile),
+      (template.id === AGNOSTIC_COMPOSE_TEMPLATE_ID && getActiveCityConfig().__stopCap) || Infinity) - reservedLiveStopCount);
   const selectedCount = dayEdit?.action === 'remove' && dayEdit.preserve_retained === false && !dayEdit.release_extent
     ? Math.min(normalSelectedCount, dayEdit.target_stop_count) : normalSelectedCount;
   const strictPool = strictTags.length
@@ -5573,7 +5578,7 @@ function buildRouteFromTemplate(
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,
       nearOrigin: getActiveCityConfig().__nearOrigin === true,
       mealContext: getActiveCityConfig().__mealContext || null,
-      mealSpacing: getActiveCityConfig().__mealSpacing === true,
+      mealSpacing: getActiveCityConfig().__mealSpacing || false,
     });
   }
 

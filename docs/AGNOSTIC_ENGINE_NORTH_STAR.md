@@ -237,7 +237,8 @@ The roadmap numbering below predates the merge order. The actual sequence was:
   - A requested pick served only by places whose kind usually fits the daytime (a museum, a market) stays in tonight's plan, because unknown hours do not mean "daytime only". A place that serves the pick only partly still serves it. The pick is published as `unconfirmed_tonight_preferences` (the stops' preference vocabulary) with a `picks_unconfirmed_tonight` caveat. The client says "<pick>: tonight's opening hours are unknown — check before you go", the same way for one pick or several.
   - Every stop in tonight's plan reads as `evening`, and the day is anchored (`day_anchored_to_current_time`).
   - Non-requested daytime places are trimmed as at any band. Known closures are never planned for tonight. A plan that would keep fewer than two stops keeps the full arc and its #275 caveat.
-  - Planning tomorrow instead is the reader's explicit choice, not the engine's.
+  - From 18:00 the plan is as long as the evening is (`eveningStopCap`), and a place about to close makes room for one that is open unless the person kept it.
+  - Planning tomorrow instead is the reader's explicit choice, not the engine's. The page offers it with one press.
   - The kind-of-experience reading is a heuristic. It ranks and explains; it claims no opening hours.
 
 - **#277** adds the first **composition-richness** role: a daytime `culture_stop` (museum / gallery). The `museums` intent and museum/gallery loader types already existed, so a requested "museums"/"culture" preference used to be silently dropped (no role to fill); now it fills an honest midday cultural stop (or surfaces as an unresolved role). The role lives in an experiment-only spec gated on the same seam as #270/#272 — it never appears in the shared planner-role enumeration, so citypack/default inspect sidecars are byte-identical.

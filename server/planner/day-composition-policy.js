@@ -5,10 +5,11 @@
 const { normalizePreferencePriority, normalizeDayEdit } = require('../../shared/planner-intent.mjs');
 const { normalizeUserIntents } = require('../candidates/intent-vocabulary');
 const { preferenceFit } = require('./preference-focus');
-const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustRank } = require('./agnostic-candidate-set');
+const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustRank, spineRolesHeldByFame } = require('./agnostic-candidate-set');
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
+const { createMealtimePolicy, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
   coffee: 'fika', bars: 'nightlife', green: 'green', second_hand: 'second_hand' });
@@ -87,6 +88,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   preferencePriority = [], pinnedIds = [], mealContext = null, mealSpacing = false,
   preferFirstChoice = false, ...context } = {}) {
   const requested = normalizeUserIntents(preferences).intents;
+  context = { ...context, openSpineRoles: spineRolesHeldByFame(rankedCandidates) };
   const priority = canonicalPriority(preferencePriority, preferences);
   const timedFood = priority[0] === 'food' && createMealOrderPolicy(rankedCandidates.map(({ item }) => item), mealContext);
   if ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food'))) return selected;
@@ -132,6 +134,9 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     for (let hit = 0; hit < hitsOf(intent, entries); hit += 1) utility += weightOf(intent) / (hit + 1);
     return utility;
   }, 0);
+  // A full, food-first day still eats now until 15:00 (meal-ordering.js), and dinner after.
+  const oneTable = onlyDinnerLeft(mealContext, { lunchStands: Boolean(meals) && mealContext?.fullDay === true });
+  const lateSights = createLateSightCount(mealContext);
   const evaluate = entries => {
     if (required.some(id => !entries.some(({ item }) => item.id === id))) return null;
     const diagnostics = describe(entries);
@@ -139,19 +144,25 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // existing final engine/walking checks remain authoritative after this.
     if (!isComparableWalk(diagnostics, baseline)) return null;
     const meals = entries.filter(({ item }) => isMeal(item)).length;
-    // Only in the meal-spacing recomposition (see acceptMealSpacing): two meals
-    // rank lower when the set cannot give the second its own place. Coverage,
-    // the role spine and the day's stop count are never traded for it.
-    const crowded = mealSpacing === true && meals >= 2 && !mealsSeparable(entries.map(({ item }) => item)) ? 1 : 0;
+    // Two meals rank lower when only dinner is left of the day, and in a
+    // meal-spacing composition (see acceptMealSpacing) also when the set cannot
+    // give the second its own place. Coverage
+    // and the day's stop count are never traded for it; the evening role is,
+    // because a second dinner next door to the first fills it only on paper.
+    const crowded = requested.length > 1 && meals >= 2 && (oneTable || mealSpacing === 'one_table' ||
+      (mealSpacing && !mealsSeparable(entries.map(({ item }) => item)))) ? 1 : 0;
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.
     const lead = [diagnostics.exact_preference_count, diagnostics.partial_preference_count,
       diagnostics.within_budget ? 1 : 0, -Math.max(0, meals - 2), -crowded,
       -diagnostics.same_spot_pairs, -diagnostics.far_repeat_count];
-    const tail = [diagnostics.local_quality, diagnostics.operational_quality, diagnostics.trust_quality,
+    const tail = [diagnostics.world_sight_quality, diagnostics.sight_quality, diagnostics.local_quality, diagnostics.operational_quality, diagnostics.trust_quality,
       diagnostics.within_target_band ? 1 : 0, -diagnostics.target_distance_km,
       diagnostics.unique_family_count, diagnostics.individual_score];
-    return { entries, diagnostics, lead, tail, key: entries.map(({ item }) => item.id).sort().join('|') };
+    // In the evening a square, a bridge or a viewpoint is there; a museum whose
+    // hours nobody states most likely is not. After coverage, before the rest.
+    const shut = lateSights ? [-lateSights(entries.map(({ item }) => item))] : [];
+    return { entries, diagnostics, lead, shut, tail, key: entries.map(({ item }) => item.id).sort().join('|') };
   };
   const evaluated = Array.from(subsets(pool, count), evaluate).filter(Boolean);
   const bestOf = (scoreOf, candidates) => candidates.reduce((best, entry) => {
@@ -171,9 +182,9 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // Two stops at one address never buy that spine either; coverage, also
   // partial, and avoiding a third meal are still worth them. A chosen walking
   // distance also comes first: there the pair keeps its later place in lead.
-  const neutral = ({ lead, tail, entries, diagnostics }) => [
-    ...(context.targetKm > 0 ? [lead[0], diagnostics.spine_role_count, ...lead.slice(1)]
-      : [lead[0], lead[1], lead[3], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
+  const neutral = ({ lead, shut, tail, entries, diagnostics }) => [
+    ...(context.targetKm > 0 ? [lead[0], ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
+      : [lead[0], lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
     utilityOf(entries, () => 1), ...tail];
   if (!priority.length) return pick(neutral)?.entries.map(({ item }) => item) ?? selected;
   // Within this bounded pool, protect the first-ranked interest's exact count
@@ -183,8 +194,8 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   const unranked = requested.includes('food') ? pick(neutral)?.entries
     : selected.map(item => unique.get(item.id) || { item, score: 0 });
   const floor = unranked && ranked.length ? hitsOf(ranked[0], unranked) : 0;
-  const score = ({ lead, tail, entries, diagnostics }) => [lead[0],
-    !ranked.length || hitsOf(ranked[0], entries) >= floor ? 1 : 0, ...lead.slice(1),
+  const score = ({ lead, shut, tail, entries, diagnostics }) => [lead[0],
+    !ranked.length || hitsOf(ranked[0], entries) >= floor ? 1 : 0, lead[1], ...shut, ...lead.slice(2),
     ...(meals ? meals.scoreSet(entries.map(({ item }) => item)) : []),
     utilityOf(entries, intent => weights.get(intent)), diagnostics.spine_role_count, ...tail];
   const best = pick(score);
@@ -204,6 +215,11 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   return best ? best.entries.map(({ item }) => item) : selected;
 }
 
+// Two dinners in a row is not a day; a few hundred metres to avoid it is. A
+// day that stays an easy walk may take all of them, a longer one at most a
+// quarter of its length.
+const MEAL_SPACING_EXTRA_KM = 0.6;
+const EASY_WALK_KM = 3;
 const routeMeals = route => (Array.isArray(route?.main_stops) ? route.main_stops : []).map(isMeal);
 const hasAdjacentMeals = meals => meals.some((meal, index) => meal && index > 0 && meals[index - 1]);
 const servedIntents = (stops, key) => new Set(stops.flatMap(stop => Array.isArray(stop?.[key]) ? stop[key] : []));
@@ -219,15 +235,17 @@ function routeNeedsMealSpacing(route, preferences = []) {
 // The meal-spacing recomposition replaces the finished day only as a whole and
 // only when it is a confirmed improvement on the final routes themselves: no
 // meals side by side, the same number of stops, every pin and every meal that
-// was already apart still there, no requested interest less covered, and no
-// longer walk. Otherwise the original day stays exactly as it was.
+// was already apart still there, no requested interest less covered, and at
+// most one more short walk (0.6 km, and never a quarter more than the day had).
+// Otherwise the original day stays exactly as it was.
 function acceptMealSpacing({ baseRoute, spacedRoute, preferences = [], pins = [] } = {}) {
   const base = Array.isArray(baseRoute?.main_stops) ? baseRoute.main_stops : [];
   const spaced = Array.isArray(spacedRoute?.main_stops) ? spacedRoute.main_stops : [];
   if (!routeNeedsMealSpacing(baseRoute, preferences) || !spaced.length || spaced.length !== base.length ||
       hasAdjacentMeals(routeMeals(spacedRoute))) return false;
   if (!Number.isFinite(baseRoute.estimated_km) || !Number.isFinite(spacedRoute.estimated_km) ||
-      spacedRoute.estimated_km > baseRoute.estimated_km) return false;
+      spacedRoute.estimated_km - baseRoute.estimated_km > (spacedRoute.estimated_km <= EASY_WALK_KM ? MEAL_SPACING_EXTRA_KM
+        : Math.min(MEAL_SPACING_EXTRA_KM, baseRoute.estimated_km * 0.25)) + 1e-9) return false;
   const kept = new Set(spaced.map(stop => stop.id));
   const baseMeals = routeMeals(baseRoute);
   const apartMeals = base.filter((stop, index) => baseMeals[index] && !baseMeals[index - 1] && !baseMeals[index + 1]);
@@ -254,7 +272,10 @@ function acceptMealSpacedFinal({ original, trial, preferences = [], pins = [] } 
     main_stops: (route.main_stops || []).filter(stop => stop.is_live_event !== true),
     estimated_km: validation ? validation.result?.estimatedKm : route.estimated_km });
   if (!original?.route || !trial?.route || Boolean(original.validation) !== Boolean(trial.validation) ||
-      original.validation?.valid === false || trial.validation?.valid === false) return false;
+      original.validation?.valid === false || trial.validation?.valid === false ||
+      // A straight-line estimate is never shorter than a street walk, only less known.
+      original.validation?.checks?.walking_source !== trial.validation?.checks?.walking_source ||
+      Boolean(original.validation?.checks?.fallback_used) !== Boolean(trial.validation?.checks?.fallback_used)) return false;
   if (Boolean(original.weave?.applied) !== Boolean(trial.weave?.applied) || live(original.route) !== live(trial.route) ||
       (original.route.main_stops || []).length !== (trial.route.main_stops || []).length) return false;
   return acceptMealSpacing({ baseRoute: core(original), spacedRoute: core(trial), preferences, pins });
@@ -275,6 +296,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   const meals = !strictEdit && canonicalPriority(preferencePriority, preferences)[0] === 'food'
     ? createMealOrderPolicy(stops, mealContext) : null;
   const sourceWindows = !strictEdit ? createSourceWindowOrderPolicy(stops) : null;
+  const mealtimes = !strictEdit ? createMealtimePolicy(stops, { start, mealContext }) : null;
   // Known hours are checked on each order's planning timeline
   // (arrival-estimate.js), with the meal plan's placements the finished day
   // will carry. An order that reaches a place after its known hours have
@@ -299,6 +321,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
       -(isMeal(candidate[0]) && isMeal(candidate[1]) ? 1 : 0),
+      ...(mealtimes ? mealtimes.score(candidate) : []),
       -chainKm(candidate),
     ];
   };

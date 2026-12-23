@@ -24,6 +24,8 @@ function comparableRoleReplacement(base, next) {
   if (base.origin === 'curated_catalog' && next.origin !== 'curated_catalog') return false;
   if ((CONFIDENCE[next.confidence] || 0) < (CONFIDENCE[base.confidence] || 0)) return false;
   if ((next.local_feel_rank ?? 0) > (base.local_feel_rank ?? 0)) return false;
+  if ((next.significance_rank ?? 0) < (base.significance_rank ?? 0)) return false;
+  if ((next.table_rank ?? 1) > (base.table_rank ?? 1)) return false;
   if ((next.operational_viability?.rank ?? 0) > (base.operational_viability?.rank ?? 0)) return false;
   // Distance is allowed to change; weather, time and experience-lens signals
   // are not silently traded away for it. Different context needs its own choice.

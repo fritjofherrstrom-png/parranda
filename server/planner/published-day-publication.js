@@ -39,7 +39,7 @@ async function storeSharedCopy(context, published, live, isCurrent, store) {
   const privacy = livePrivacy(context.privacy, live);
   const share = privacy && liveForSharing({ ...published, live_events: live }, context.intent);
   const bounded = share && retainLivePublication({ ...context, privacy,
-    published: { ...published, ...(live === undefined ? {} : { live_events: share.live }) },
+    published: { ...published, ...share.changes, ...(live === undefined ? {} : { live_events: share.live }) },
     provenance: liveDestinationRetention(live) });
   const projection = bounded && projectPublishedDay(bounded);
   if (!projection || !isCurrent()) return null;

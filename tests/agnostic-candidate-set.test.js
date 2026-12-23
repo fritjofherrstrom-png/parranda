@@ -659,3 +659,31 @@ test("day-value repair cannot turn a coherent base into a backtracking daypart r
   assert.equal(result.diagnostics.repair_applied, false);
   assert.equal(result.diagnostics.daypart_walkable, true);
 });
+
+test("the sight everybody comes for is not traded for several lesser ones", () => {
+  const place = (id, type, dLat, dLng, languages = 0) => ({ score: 10, item: { ...candidate(id, { lat: 55.6 + dLat, lng: 13 + dLng }), type, coveredPreferences: type === "restaurant" ? ["food"] : ["museums"],
+    ...(languages ? { significance: { languages, source: "wikipedia" } } : {}) } });
+  const pool = [place("table", "restaurant", 0, 0), place("castle", "castle", 0.003, 0, 29), place("palace", "palace", 0, 0.004, 33), place("shrine", "temple", 0.003, 0.004, 27),
+    place("temple", "temple", -0.009, 0.002, 78), place("plain", "museum", 0.001, 0.001)];
+  const { selected } = selectAgnosticCandidateSet({ rankedCandidates: pool, desiredCount: 4, requestedPreferences: ["culture", "food"], start: { lat: 55.6, lng: 13 } });
+  assert.ok(selected.some(item => item.id === "temple"), selected.map(item => item.id).join());
+  assert.ok(selected.some(item => item.id === "table"));
+});
+
+test("a three-stop evening does not walk an extra kilometre for one more of the same", () => {
+  const place = (id, dLat, dLng, covered, partial = []) => ({ score: 10, item: { ...candidate(id, { lat: 55.6 + dLat, lng: 13 + dLng, role: covered[0] === "food" ? "food_anchor" : partial.length ? "scenic_anchor" : "culture_stop", covered, partial }) } });
+  const pool = [place("table", 0, 0, ["food"]), place("hall", 0.003, 0.002, ["museums"]), place("garden", 0.002, 0.004, [], ["scenic"]),
+    place("statue", 0.018, 0.02, ["museums"], ["scenic"]), place("opera", 0.012, 0.024, ["museums"])];
+  const { selected } = selectAgnosticCandidateSet({ rankedCandidates: pool, desiredCount: 3, requestedPreferences: ["food", "culture", "views"], start: { lat: 55.6, lng: 13 } });
+  assert.deepEqual(selected.map(item => item.id).sort(), ["garden", "hall", "table"]);
+});
+
+test("not even a world sight turns a three-stop evening into a hike, and a full day still goes there", () => {
+  const place = (id, dLat, dLng, covered, partial, languages) => ({ score: 10, item: { ...candidate(id, { lat: 55.6 + dLat, lng: 13 + dLng, role: covered[0] === "food" ? "food_anchor" : partial.length ? "scenic_anchor" : "culture_stop", covered, partial }),
+    ...(languages ? { significance: { languages, source: "wikipedia" } } : {}) } });
+  const pool = [place("table", 0, 0, ["food"], []), place("hall", 0.004, 0.003, ["museums"], [], 21), place("garden", 0.003, 0.006, [], ["scenic"], 39),
+    place("statue", 0.02, 0.018, ["museums"], ["scenic"], 82), place("museum", 0.006, 0.001, ["museums"], []), place("bar", 0.002, 0.004, ["food"], [])];
+  const pick = desiredCount => selectAgnosticCandidateSet({ rankedCandidates: pool, desiredCount, requestedPreferences: ["food", "culture", "views"], start: { lat: 55.6, lng: 13 } }).selected.map(item => item.id);
+  assert.deepEqual(pick(3).filter(id => !["table", "bar"].includes(id)).sort(), ["garden", "hall"]);
+  assert.ok(pick(5).includes("statue"));
+});

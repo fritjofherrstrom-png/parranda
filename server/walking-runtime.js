@@ -61,7 +61,7 @@ function createBoundedWalkingRouter(walkingConfig, {
   };
 
   return async function walkingRouter(points, { waitForRateSlot = false } = {}) {
-    const key = JSON.stringify(points.map(point => [point.lng, point.lat]));
+    const key = JSON.stringify(points.map(point => [point.lng, point.lat, ...(point.area === true ? [1] : [])]));
     const instant = now();
     for (const [oldKey, entry] of cache) if (entry.expiresAt <= instant) cache.delete(oldKey);
     const cached = cache.get(key);

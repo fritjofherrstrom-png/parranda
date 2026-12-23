@@ -25,6 +25,8 @@
  * Deterministic and pure given its dataset.
  */
 
+const { normalizeSignificance } = require("./place-significance");
+const { normalizeTable } = require("./table-character");
 const { normalizePlaceCandidate, validatePlaceCandidate } = require("./contract");
 const { normalizeOpeningHours, normalizeOpeningHoursSource } = require("./opening-hours");
 const { normalizeSelectedHoursCalendar } = require('./opening-hours-calendar');
@@ -174,6 +176,10 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
   base.brand = typeof record.brand === "string" && record.brand.trim() ? record.brand.trim() : null;
   const website = safeHttpUrl(record.website);
   if (website) base.website = website;
+  const significance = normalizeSignificance(record.significance);
+  if (significance) base.significance = significance;
+  const table = normalizeTable(record.table);
+  if (table) base.table = table;
   const sourceNameAliases = normalizeSourceNameAliases(record.source_name_aliases);
   if (sourceNameAliases.length) base.source_name_aliases = sourceNameAliases;
   const sourceAddress = record.source_address;

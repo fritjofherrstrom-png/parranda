@@ -32,6 +32,7 @@
 const { resolveHonestyTargetRoles } = require("./dayflow-honesty");
 const { normalizeSelectedDayHoursFact } = require("../place-candidates/opening-hours");
 const { normalizeSourceWebsite } = require("../lib/source-website");
+const { EVERYDAY_RANK } = require("../place-candidates/table-character");
 
 const DEFAULT_TOP_K = 3;
 // All six v0 roles × topK=3 = 729 combinations — cheap. The cap exists only
@@ -140,13 +141,22 @@ function plannerUsableOptionsForRole(role = {}) {
     Array.isArray(candidate.covered_preferences) && candidate.covered_preferences.length > 0;
   const covering = trustTier.filter(covers);
   const coveragePool = covering.length ? covering : trustTier;
-  const operationalRanks = coveragePool
+  // A sight people travel to see answers a sight role before a lesser one that
+  // happens to publish its hours. Present only on sight roles.
+  const significance = (candidate) => candidate.significance_rank || 0;
+  const best = Math.max(...coveragePool.map(significance));
+  const knownPool = best ? coveragePool.filter((candidate) => significance(candidate) === best) : coveragePool;
+  // An everyday format is a meal only where nothing else cooks. Present only on
+  // the food role.
+  const cooked = knownPool.filter((candidate) => candidate.table_rank !== EVERYDAY_RANK);
+  const significantPool = cooked.length ? cooked : knownPool;
+  const operationalRanks = significantPool
     .map((candidate) => candidate?.operational_viability?.rank)
     .filter(Number.isFinite);
   const bestOperationalRank = operationalRanks.length ? Math.min(...operationalRanks) : null;
   const operationalPool = bestOperationalRank === null
-    ? coveragePool
-    : coveragePool.filter((candidate) => candidate?.operational_viability?.rank === bestOperationalRank);
+    ? significantPool
+    : significantPool.filter((candidate) => candidate?.operational_viability?.rank === bestOperationalRank);
   const feelRank = (candidate) =>
     Number.isFinite(candidate.local_feel_rank) ? candidate.local_feel_rank : 0;
   const bestFeel = operationalPool.reduce((best, candidate) => Math.min(best, feelRank(candidate)), 3);

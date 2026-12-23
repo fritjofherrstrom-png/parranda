@@ -309,7 +309,7 @@ async function sharedWithoutTheEvent(h, backend, terminal) {
   const { ref, created_at, expires_at } = terminal.day_snapshot;
   await h.act(() => h.fetchMock.calls.find(c => c.method === 'POST' && c.url === `/api/shared-days/${ref}`)
     .resolveResponse(new Response(JSON.stringify({ version: 1, state: 'ready', ref, created_at, expires_at }), { status: 200 })));
-  assert.match(h.text(), /The shared day leaves out 1 Live event, because its link could not be checked for sharing/);
+  assert.match(h.text(), /The whole day is included\. 1 Live tip is not, because its link could not be checked/);
   assert.ok(h.text().includes('Original concert'), 'the sender keeps the event');
   const envelope = (await request(backend.server, { method: 'GET', url: `/api/shared-days/${ref}` })).body;
   assert.ok(!JSON.stringify(envelope).includes('Original concert'));
@@ -324,6 +324,9 @@ async function sharedWithoutTheEvent(h, backend, terminal) {
 
 for (const failure of ['store', 'unsupported-url']) test(`real terminal ${failure} leaves visible Live usable with truthful sharing refusal`, async t => {
   const date = new Date().toISOString().slice(0,10);
+  // The page hides an event that is over, so it reads the same clock as the
+  // server: the concert ends at 18:00 whatever time of day this test runs.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${date}T10:00:00.000Z`) });
   const backend = await setup(t, failure === 'store' ? { put: () => { throw new Error('controlled put failure'); } }
     : { rows: eventRows, appOptions: { clock: { now: () => `${date}T10:00:00.000Z` } } });
   const h = await mountPlanner({ url: 'http://localhost/anywhere?place=Roma&prefs=culture&lang=en' });

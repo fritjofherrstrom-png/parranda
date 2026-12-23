@@ -13,6 +13,7 @@ const FAMILY_BY_TYPE = {
   park: "nature", garden: "nature", beach: "nature", promenade: "nature",
   viewpoint: "sight", landmark: "sight", monument: "sight", castle: "sight", "historic-site": "sight",
   church: "sight", lighthouse: "sight", bridge: "sight", square: "sight", street: "sight", cemetery: "sight",
+  palace: "sight", mosque: "sight", synagogue: "sight", temple: "sight", "town-hall": "sight", tower: "sight", fountain: "sight",
   shop: "shop", bookshop: "shop", "vintage-shop": "shop", market: "shop", event_market: "shop",
 };
 

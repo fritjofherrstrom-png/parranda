@@ -18,6 +18,7 @@
  */
 
 const { routeWalkingPath } = require("../walking-router");
+const { pointKey, snapLimitKm } = require("./area-places");
 
 // Conservative, easy-to-defend budgets. A very active full day on foot is well
 // under this total; a single uninterrupted leg longer than the per-leg cap is
@@ -46,7 +47,6 @@ function failed(blockers, checks) {
   return { valid: false, blockers, checks, result: null };
 }
 
-const MAX_PATH_SNAP_KM = 0.1;
 function isValidPathPoint(point) {
   return Boolean(point) && isFiniteCoordinate(point.lat, point.lng);
 }
@@ -60,11 +60,11 @@ function pointDistanceKm(a, b) {
 }
 
 function pathVisitsStops(path, points) {
-  if (pointDistanceKm(path[0], points[0]) > MAX_PATH_SNAP_KM ||
-      pointDistanceKm(path[path.length - 1], points[points.length - 1]) > MAX_PATH_SNAP_KM) return false;
+  if (pointDistanceKm(path[0], points[0]) > snapLimitKm(points[0]) ||
+      pointDistanceKm(path[path.length - 1], points[points.length - 1]) > snapLimitKm(points[points.length - 1])) return false;
   let cursor = 0;
   for (const point of points) {
-    while (cursor < path.length && pointDistanceKm(path[cursor], point) > MAX_PATH_SNAP_KM) cursor += 1;
+    while (cursor < path.length && pointDistanceKm(path[cursor], point) > snapLimitKm(point)) cursor += 1;
     if (cursor === path.length) return false;
   }
   return true;
@@ -74,7 +74,7 @@ function pathVisitsStops(path, points) {
  * @param {object} params
  * @param {Array<{lat:number,lng:number,label?:string}>} params.stops  ordered candidate stops
  * @param {Function} [params.walkingRouter]  injected router (defaults to routeWalkingPath)
- * @param {object} [params.walkingConfig]    passed through to the router
+ * @param {object} [params.walkingConfig]    passed through to the router; `areaPoints` (area-places.js) names stops that are areas
  * @param {boolean} [params.waitForRateSlot] allow one idle cooldown before a comparison
  * @param {{totalKm?:number,maxLegKm?:number}} [params.budget]
  * @param {number|null} [params.targetKm] approximate user-selected walking profile
@@ -104,6 +104,7 @@ async function validateAgnosticWalkingOrder({ stops, walkingRouter, walkingConfi
     lat: Number(stop.lat),
     lng: Number(stop.lng),
     label: stop.label || null,
+    ...(walkingConfig?.areaPoints?.has(pointKey(stop)) ? { area: true } : {}),
   }));
   if (!points.every((point) => isFiniteCoordinate(point.lat, point.lng))) {
     return failed(["invalid_walking_coordinates"], checks);
@@ -168,7 +169,7 @@ async function validateAgnosticWalkingOrder({ stops, walkingRouter, walkingConfi
   const attestedKm = Math.max(hasRouterEstimatedKm ? result.estimatedKm : 0, legSumKm);
   // Allow independent metric rounding, endpoint snapping and a 1% spherical
   // geometry approximation; never silently expand acquisition/user budgets.
-  const pathToleranceKm = roundingToleranceKm + 2 * MAX_PATH_SNAP_KM + attestedKm * 0.01;
+  const pathToleranceKm = roundingToleranceKm + snapLimitKm(points[0]) + snapLimitKm(points[points.length - 1]) + attestedKm * 0.01;
   if (!Number.isFinite(pathLengthKm) || pathLengthKm > attestedKm + pathToleranceKm) {
     return failed(["walking_validation_failed"], { ...checks, leg_count: result.legs.length });
   }

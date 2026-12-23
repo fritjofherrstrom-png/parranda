@@ -1,7 +1,7 @@
 'use strict';
 
 // Wikimedia client for place media (docs/PLACE_MEDIA.md, "Wikimedia client").
-// One request at a time, a real User-Agent, a 4 s timeout per call, Retry-After
+// One request at a time per service, a real User-Agent, a 4 s timeout per call, Retry-After
 // honoured, and a circuit breaker (5 failures or 429s in a row → 10 min open).
 // Only batched calls: wbgetentities, Commons imageinfo and Wikipedia extracts.
 // Only QIDs and file/article titles ever leave the server.
@@ -9,7 +9,7 @@
 const { gateCommonsPage } = require('./commons-gate');
 const { normalizeMediaRecord, isQid, isExcerptText, MIN_EXCERPT, MAX_EXCERPT, MAX_SUBTITLE, MAX_ALIASES } = require('./record');
 const { isHatnoteText, maintenanceMarkerIndex } = require('../../shared/place-media-text.mjs');
-const { REJECT_CLASSES, VENUE_CLASSES } = require('./entity-gate');
+const { neverAStop, VENUE_CLASSES } = require('./entity-gate');
 
 const USER_AGENT = 'Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda) place-media';
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
@@ -223,7 +223,7 @@ function createWikimediaClient({
 } = {}) {
   if (typeof fetcher !== 'function') throw new TypeError('place-media: fetcher must be a function');
   const now = () => { const value = clock(); return value instanceof Date ? value.getTime() : Number(value); };
-  let queue = Promise.resolve();
+  const queues = new Map();
   let consecutiveFailures = 0;
   let openUntil = 0;
   let retryUntil = 0;
@@ -301,10 +301,11 @@ function createWikimediaClient({
     }
   }
 
-  /** Serial: each call waits for the one before it. */
+  /** Serial per service: each call waits for the one before it to the same host. */
   function request(url) {
-    const result = queue.then(() => run(url));
-    queue = result.catch(() => {});
+    const host = new URL(url).hostname;
+    const result = (queues.get(host) || Promise.resolve()).then(() => run(url));
+    queues.set(host, result.catch(() => {}));
     return result;
   }
 
@@ -394,26 +395,17 @@ function createWikimediaClient({
     }
     // Only entities that could ever pass the gate are worth text and images.
     const useful = [...parsed].filter(([, facts]) => facts && facts.entity.p31.length && facts.entity.coord &&
-      !facts.entity.p31.some(q => REJECT_CLASSES.has(q)));
+      !neverAStop(facts.entity.p31));
 
-    const excerpts = new Map();
-    for (const lang of LANGS) {
+    // The two texts and the photo facts come from three services that do not
+    // depend on each other: a day waits for the slowest, not for their sum.
+    const extractsRead = LANGS.map(lang => {
       const titles = useful.map(([, facts]) => facts.sitelinks[lang]).filter(Boolean);
-      if (!titles.length) continue;
-      const { pages } = await getExtracts(lang, titles);
-      for (const [qid, facts] of useful) {
-        const title = facts.sitelinks[lang];
-        if (!title) continue;
-        if (!pages.has(title)) { failed.add(qid); continue; }
-        const result = parseExtractPage(pages.get(title), { qid, lang });
-        if (result.excerpt) excerpts.set(`${qid}|${lang}`, result.excerpt);
-        else count('excerpt_rejections', result.rejected);
-      }
-    }
+      return titles.length ? getExtracts(lang, titles) : null;
+    });
 
     const candidates = new Map();
     for (const [qid, facts] of useful) {
-      if (failed.has(qid)) continue;
       const list = facts.p18.map(title => ({ title, via: 'p18' }));
       // P5775 (interior) is for venues only: the entity itself must be a venue.
       if (facts.entity.p31.some(q => VENUE_CLASSES.has(q))) list.push(...facts.p5775.map(title => ({ title, via: 'p5775' })));
@@ -427,7 +419,23 @@ function createWikimediaClient({
       candidates.set(qid, list);
     }
     const allTitles = [...candidates.values()].flatMap(list => list.map(row => row.title));
-    const { pages: imagePages } = allTitles.length ? await getImageinfo(allTitles) : { pages: new Map() };
+    const imagesRead = allTitles.length ? getImageinfo(allTitles) : { pages: new Map() };
+
+    const excerpts = new Map();
+    for (const [index, lang] of LANGS.entries()) {
+      if (!extractsRead[index]) continue;
+      const { pages } = await extractsRead[index];
+      for (const [qid, facts] of useful) {
+        const title = facts.sitelinks[lang];
+        if (!title) continue;
+        if (!pages.has(title)) { failed.add(qid); continue; }
+        const result = parseExtractPage(pages.get(title), { qid, lang });
+        if (result.excerpt) excerpts.set(`${qid}|${lang}`, result.excerpt);
+        else count('excerpt_rejections', result.rejected);
+      }
+    }
+
+    const { pages: imagePages } = await imagesRead;
 
     for (const qid of wanted) {
       if (failed.has(qid)) continue;

@@ -264,6 +264,12 @@ export function routeEveningIsTonight(response, now = Date.now()) {
   }
 }
 
+/** Whether every place in the day is planned for the evening, as the engine published it. */
+export function routeIsEvening(primaryRoute) {
+  const stops = (Array.isArray(primaryRoute?.main_stops) ? primaryRoute.main_stops : []).filter((stop) => stop?.is_live_event !== true);
+  return stops.length > 0 && stops.every((stop) => stop?.daypart === "evening");
+}
+
 export function routeUnconfirmedTonightPicks(primaryRoute) {
   if (routeTimeAnchoring(primaryRoute) !== "evening_plan") return [];
   const values = Array.isArray(primaryRoute?.unconfirmed_tonight_preferences) ? primaryRoute.unconfirmed_tonight_preferences : [];

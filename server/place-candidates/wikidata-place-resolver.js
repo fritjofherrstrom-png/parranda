@@ -25,6 +25,10 @@ const EARTH_GLOBE = "http://www.wikidata.org/entity/Q2";
 const SAME_PLACE_CLUSTER_KM = 5;
 const DOMINANT_POPULATION_RATIO = 12;
 const MIN_DOMINANT_POPULATION = 50000;
+// How many more languages must describe a city than a namesake whose population
+// nobody has stated (Copenhagen, and a hamlet of the same name in Ostrobothnia).
+const DOMINANT_LANGUAGE_RATIO = 8;
+const MAX_DESCRIPTION_LEN = 90;
 
 function createWikidataPlaceResolver({
   fetcher = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null,
@@ -42,7 +46,7 @@ function createWikidataPlaceResolver({
   const boundedTimeoutMs = clampInt(timeoutMs, 50, 30000, DEFAULT_TIMEOUT_MS);
   const configuredLanguages = normalizeLanguages(languages);
   const cache = createSourceCache({
-    namespace: "wikidata-place-resolver-v3",
+    namespace: "wikidata-place-resolver-v4",
     dir: cacheDir,
     ...(Number.isFinite(cacheTtlMs) ? { ttlMs: cacheTtlMs } : {}),
   });
@@ -143,7 +147,7 @@ async function getEntities({ ids, languages, fetcher, endpoint, userAgent, signa
   const url = apiUrl(endpoint, {
     action: "wbgetentities",
     ids: uniqueIds.join("|"),
-    props: "labels|claims",
+    props: "labels|claims|sitelinks",
     languages: languages.join("|"),
     languagefallback: "1",
     format: "json",
@@ -180,6 +184,7 @@ function normalizeSearchHit(row, language, searchRank) {
     id: row.id,
     label,
     matchText,
+    description: compactText(row.description),
     language: safeLanguage(row.match?.language) || language,
     searchRank,
   };
@@ -200,6 +205,10 @@ function mapEntity(entity, hit, query, languages) {
     exact_match: exactMatch,
     search_rank: hit.searchRank,
     population: latestPopulation(entity.claims?.P1082),
+    languages: entity.sitelinks && typeof entity.sitelinks === "object"
+      ? Object.keys(entity.sitelinks).filter((site) => /^[a-z_]+wiki$/.test(site) && site !== "commonswiki").length : 0,
+    // The source's own words for which place this is, so two of one name can be told apart.
+    ...(hit.description && hit.description.length <= MAX_DESCRIPTION_LEN ? { source_description: hit.description } : {}),
     provenance: "wikidata_open_knowledge",
     attribution: "Wikidata contributors",
     license: "CC0-1.0",
@@ -228,6 +237,7 @@ function classifyMappedCandidates(mapped) {
         exact_match: _exactMatch,
         search_rank: _searchRank,
         population: _population,
+        languages: _languages,
         ...publicCandidate
       } = candidate;
       return { ...publicCandidate, confidence };
@@ -269,6 +279,19 @@ function preferredExactGroup(groups) {
     ) {
       return groups[largest.index];
     }
+  }
+
+  // A hamlet's entity often states no population at all. Then the largest city
+  // still needs one of its own, and a clear lead in how widely it is described.
+  const known = groups.map((group) => Math.max(...group.map((candidate) => candidate.languages || 0)));
+  const largest = populations.indexOf(Math.max(...populations));
+  if (
+    populations[largest] >= MIN_DOMINANT_POPULATION &&
+    groups.every((_group, index) => index === largest || (populations[index] > 0
+      ? populations[largest] / populations[index] >= DOMINANT_POPULATION_RATIO
+      : known[largest] >= DOMINANT_LANGUAGE_RATIO * Math.max(1, known[index])))
+  ) {
+    return groups[largest];
   }
 
   // A city and its urban/administrative representation can share one exact

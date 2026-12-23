@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 /**
  * A stop's photo, in the two places Linje shows it (docs/PLACE_MEDIA.md):
- *   - the ROW TILE, 56×56 between the name column and the chevron. On a day
- *     with photos every row keeps the slot; a stop without one, or whose image
- *     fails, shows only its bare family sign there, so the rows never jump;
+ *   - the ROW BAND under the closed stop's name, as wide as its column. A stop
+ *     without a photo has no band and no empty slot: its row is just shorter;
  *   - the PANEL FIGURE, 3:2 at the top of the open stop, with its credit. An
  *     image that fails keeps its 3:2 box with a quiet glyph and no credit, so
  *     the text under it never jumps.
@@ -16,12 +15,10 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
  * fades in over 180 ms, not at all under reduced motion. Images only come from
  * our own origin, `/media/c/{media_id}/{w}`.
  */
-import { mediaSrc, mediaSrcSet, photoAlt, photoCredit, PANEL_WIDTH, TILE_WIDTH, type StopMedia } from "../../lib/place-media.mjs";
+import { mediaSrc, mediaSrcSet, photoAlt, photoCredit, PANEL_WIDTH, type StopMedia } from "../../lib/place-media.mjs";
 import { ChevronDownIcon } from "../shared/icons";
 import type { Lang, Translate } from "./copy";
 import { CategoryGlyph } from "./StopCategory";
-
-const fade = "opacity-0 motion-safe:transition-opacity motion-safe:duration-180 motion-safe:ease-out data-[loaded]:opacity-100";
 
 /**
  * The open stop's photo fades in and settles from a hair larger, inside its
@@ -73,44 +70,37 @@ function useImageState() {
 }
 
 /**
- * A row without a photo on a day that has photos: the same 56px slot holds the
- * bare family sign, no fill and no box. It is a category sign, not a stand-in
- * image; a grey square read as a photo that failed to load.
+ * The closed row's photo: as wide as the names' column, so the day is seen
+ * before it is read. Decorative (`alt=""`): the row's name already says what it
+ * is, and the open stop repeats the photo with its credit. An upright photo gets
+ * a taller box and keeps its upper part, where a tower or a gable is.
  */
-function GlyphTile({ type }: { type: unknown }) {
-  return (
-    <span
-      aria-hidden="true"
-      data-stop-photo="glyph"
-      className="flex h-14 w-14 shrink-0 items-center justify-center text-parranda-ink-meta"
-    >
-      <CategoryGlyph type={type} className="h-5 w-5" />
-    </span>
-  );
-}
-
-/** 56×56 row tile. Decorative (`alt=""`): the row's name already says what it is. */
-export function StopPhotoTile({ media, type, muted = false }: { media: StopMedia | null; type: unknown; muted?: boolean }) {
+export function StopPhotoBand({ media, type, muted = false }: { media: StopMedia; type: unknown; muted?: boolean }) {
   const { failed, attempt, imgProps } = useImageState();
-  const src = media ? mediaSrc(media, TILE_WIDTH) : null;
-  if (!src || failed) return <GlyphTile type={type} />;
+  const src = mediaSrc(media, PANEL_WIDTH);
+  if (!src) return null;
+  const upright = media.height > media.width;
   return (
     <span
-      data-stop-photo="tile"
-      className={`relative block h-14 w-14 shrink-0 overflow-hidden rounded-parranda-btn bg-parranda-fill ${innerEdge}` + (muted ? " opacity-70" : "")}
+      data-stop-photo={failed ? "band-fallback" : "band"}
+      className={`relative mt-1.5 flex w-full max-w-lg items-center justify-center overflow-hidden rounded-parranda-btn bg-parranda-fill text-parranda-ink-meta ${upright ? "aspect-[3/2]" : "aspect-[16/9]"} ${innerEdge}` + (muted ? " opacity-70" : "")}
     >
-      <img
-        key={attempt}
-        {...imgProps}
-        src={src}
-        alt=""
-        width={56}
-        height={56}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        className={`h-full w-full object-cover ${fade}`}
-      />
+      {failed ? <CategoryGlyph type={type} className="h-6 w-6" /> : (
+        <img
+          key={attempt}
+          {...imgProps}
+          src={src}
+          srcSet={mediaSrcSet(media) ?? undefined}
+          sizes="(min-width: 640px) 512px, calc(100vw - 104px)"
+          alt=""
+          width={media.width}
+          height={media.height}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className={`absolute inset-0 h-full w-full object-cover ${upright ? "object-[50%_30%]" : ""} ${figureFade}`}
+        />
+      )}
     </span>
   );
 }

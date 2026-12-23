@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { normalizeMediaRecord, normalizePhoto, isQid, isMediaId } = require('./record');
 const { createWikimediaClient } = require('./wikimedia-client');
-const { GATE_REASONS } = require('./entity-gate');
+const { GATE_REASONS, needsOwnKind } = require('./entity-gate');
+const { isMasked } = require('./commons-gate');
 
 const INDEX_FILE = 'index-v1.jsonl';
 const LEARNED_FILE = 'learned-v1.jsonl';
@@ -20,7 +21,7 @@ const LEARNED_FILE = 'learned-v1.jsonl';
 const RETAINED_FILE = 'retained-v1.jsonl';
 const RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_RETAINED = 50000;
-const DEFAULT_WAIT_MS = 1500;
+const DEFAULT_WAIT_MS = 2500;
 const MAX_ENSURE_QIDS = 50;
 const FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 const MAX_LEARNED_IN_MEMORY = 50000;
@@ -42,6 +43,12 @@ function readJsonl(file) {
   }
   return { records, skipped, missing: false, error: null };
 }
+
+// Before this date squares, bridges and old quarters were never read, so an
+// empty record of one is a question not asked. It is left out and asked again.
+const OWN_KIND_READ_SINCE = '2026-12-23';
+const neverRead = record => !record.photo && !Object.keys(record.about || {}).length &&
+  record.checked_on < OWN_KIND_READ_SINCE && needsOwnKind(record.entity?.p31);
 
 function retainedLine(photo, retiredAtMs) {
   return `${JSON.stringify({ v: 1, retired_at: new Date(retiredAtMs).toISOString(), photo })}\n`;
@@ -74,7 +81,7 @@ function appendRetainedPhotos(dir, photos, nowMs = Date.now()) {
 }
 
 /**
- * createPlaceMedia({ dir, fetcher, waitMs = 1500, clock, client }) → service.
+ * createPlaceMedia({ dir, fetcher, waitMs = 2500, clock, client }) → service.
  * `client` (a createWikimediaClient instance) may be injected; otherwise one
  * is built from `fetcher` and `clock`.
  */
@@ -131,7 +138,10 @@ function createPlaceMedia({ dir, fetcher, waitMs = DEFAULT_WAIT_MS, clock = () =
     counters.load_skipped += loaded.skipped;
     if (loaded.error) counters.load_errors += 1;
     // Later lines win: learned records are newer than the built index.
-    for (const record of loaded.records) put(record);
+    for (const record of loaded.records) {
+      // A painted-over photo may have been kept before such files were known.
+      if (!neverRead(record)) put(isMasked(record.photo?.file_title) ? { ...record, photo: null } : record);
+    }
     counters[key] = loaded.records.length;
   }
   // Persist first-observed retirements before exposing the reconstructed service.

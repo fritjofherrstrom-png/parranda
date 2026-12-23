@@ -161,10 +161,23 @@ const placeAddress = (value) => typeof value === 'string' && value.trim().length
 // ("Botanical garden" for a garden); otherwise the broad type label. A
 // second-hand trade whose own source category is specific ("Charity shop")
 // keeps that category on the row; a merged duplicate's kind never replaces it.
+/**
+ * How widely a sight is known, as its own countable fact: in how many languages
+ * Wikipedia describes it. Said only where it means something (20 or more).
+ */
+export function stopSignificanceLabel(stop, lang = "en") {
+  const languages = stop?.significance?.source === "wikipedia" ? stop.significance.languages : null;
+  if (!Number.isInteger(languages) || languages < 20 || languages > 400) return null;
+  return lang === "sv" ? `Beskrivs på ${languages} språk i Wikipedia` : `Described in ${languages} languages on Wikipedia`;
+}
+
 export function stopRowKindLabel(stop, broadLabel, lang = 'en') {
   const category = String(stop?.source?.category || '');
   if (stop?.type === 'vintage-shop' && category !== 'second_hand' && Object.hasOwn(SECOND_HAND_LABELS, category)) return broadLabel || '';
-  return stopPlaceDetails(stop, lang).kindLabel || broadLabel || '';
+  const kind = stopPlaceDetails(stop, lang).kindLabel || broadLabel || '';
+  // The server read it from the source's own kitchen category, never a name.
+  if (kind && stop?.type === 'restaurant' && stop.local_kitchen === true) return lang === 'sv' ? `${kind}, lokalt kök` : `${kind}, local kitchen`;
+  return kind;
 }
 
 export function stopSourceLabel(stop, lang = "en") {

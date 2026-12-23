@@ -61,6 +61,7 @@ const fields = {
   Trust: { source_tier: r('string'), confidence: r('string'), human_verified: r('bool'), freshness: r('string') },
   TrustSummary: { source_tiers: r(array('string')), confidence: r('string'), human_verified: r('bool'), freshness: r('string') },
   PlaceDetails: { kind: o('string'), address: o('address') },
+  Significance: { languages: r('count'), source: r(enumeration('wikipedia')) },
   VisitText: { sv: r('visitText'), en: r('visitText') },
   VisitContent: { version: r(enumeration(1)), text: r('VisitText'), source_url: r('visitSourceUrl'), checked_on: r('date') },
   HoursWindow: { opens: r('clock'), closes: r('closingClock') },
@@ -103,7 +104,7 @@ const fields = {
     covered_preferences: n(array('string')), partial_preferences: n(array('string')), missing_preferences: n(array('string')),
     candidate_status: n(CANDIDATE_STATUS), weather_reasons: o(array(WEATHER_REASON,0,6)),
     source: n('StopSource'), trust: n('Trust'), provisional: o('bool'), origin: n('string'), website: n('shortUrl'),
-    place_details: n('PlaceDetails'), visit_content: o('VisitContent'), selected_day_hours: n('SelectedHours'), provenance: n('Provenance'),
+    place_details: n('PlaceDetails'), significance: o('Significance'), local_kitchen: o('bool'), visit_content: o('VisitContent'), selected_day_hours: n('SelectedHours'), provenance: n('Provenance'),
     wikidata_id: n('qid'), media: o('StopMedia'), subtitle: o('StopSubtitle'), about: o('StopAbout') },
   // Same key order as server/place-media/hydrate.js builds them, so a shared
   // day serialises exactly like the live one.

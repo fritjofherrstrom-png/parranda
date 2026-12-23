@@ -1,3 +1,5 @@
+const { snapLimitKm, DOOR_SNAP_KM } = require("./planner/area-places");
+
 function toPointLabel(point, fallback) {
   return point?.label || fallback || "Rom";
 }
@@ -58,7 +60,6 @@ function buildHeuristicWalkingResult(points) {
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_PATH_POINTS = 8192;
 const MAX_CHAIN_POINTS = 32;
-const MAX_SNAP_KM = 0.1;
 
 function validCoordinate(point) {
   return point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
@@ -141,8 +142,8 @@ function validateOsrmRoute(payload, points) {
     || !payload.waypoints.every((waypoint, index) => {
       const pair = waypoint?.location;
       return Array.isArray(pair) && pair.length === 2 && validCoordinate({ lat: pair[1], lng: pair[0] })
-        && finiteMetric(waypoint.distance) && waypoint.distance <= MAX_SNAP_KM * 1000
-        && haversineKm(points[index], { lat: pair[1], lng: pair[0] }) <= MAX_SNAP_KM;
+        && finiteMetric(waypoint.distance) && waypoint.distance <= snapLimitKm(points[index]) * 1000
+        && haversineKm(points[index], { lat: pair[1], lng: pair[0] }) <= snapLimitKm(points[index]);
     })) throw new Error("Invalid walking waypoint snaps");
   return route;
 }
@@ -181,18 +182,22 @@ async function buildOsrmWalkingResult(points, walkingConfig = {}, fetchImpl = gl
     const payload = await readBoundedJson(response, controller.signal);
     const route = validateOsrmRoute(payload, points);
     const pathPoints = route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+    // Beyond a door's reach, the way from the street into an area is counted
+    // as walking (it is not on the line).
+    const inside = payload.waypoints.map(({ distance }) => (distance > DOOR_SNAP_KM * 1000 ? distance * 1.22 : 0));
+    const extra = route.legs.map((_leg, index) => inside[index] + inside[index + 1]);
     const legs = route.legs.map((leg, index) => ({
         from_label: toPointLabel(points[index], index === 0 ? "Start" : `Stopp ${index}`),
         to_label: toPointLabel(points[index + 1], `Stopp ${index + 1}`),
-        distance_km: Number((leg.distance / 1000).toFixed(1)),
-        estimated_walk_minutes: Math.max(2, Math.round(leg.duration / 60)),
+        distance_km: Number(((leg.distance + extra[index]) / 1000).toFixed(1)),
+        estimated_walk_minutes: Math.max(2, Math.round(leg.duration / 60 + (extra[index] / 1000) * 12)),
     }));
 
     return {
       source: "osrm",
       mode: "walking",
       ...(walkingConfig.attribution ? { attribution: { ...walkingConfig.attribution } } : {}),
-      estimatedKm: Number((route.distance / 1000).toFixed(1)),
+      estimatedKm: Number(((route.distance + extra.reduce((sum, metres) => sum + metres, 0)) / 1000).toFixed(1)),
       legs,
       pathPoints,
       fallbackUsed: false,

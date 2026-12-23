@@ -47,7 +47,7 @@ test('fetchRecords builds a full record from real Wikidata, Wikipedia and Common
   assert.equal(new URL(calls[3].url).searchParams.get('iiprop'), 'url|size|mime|sha1|extmetadata');
 });
 
-test('batches: wbgetentities ≤50 ids, imageinfo ≤50 titles, extracts ≤20 titles; one request at a time', async () => {
+test('batches: wbgetentities ≤50 ids, imageinfo ≤50 titles, extracts ≤20 titles; one request at a time per service', async () => {
   const entities = {};
   const qids = [];
   for (let i = 0; i < 60; i += 1) {
@@ -59,10 +59,16 @@ test('batches: wbgetentities ≤50 ids, imageinfo ≤50 titles, extracts ≤20 t
     raw.sitelinks = { svwiki: { site: 'svwiki', title: `Museum ${i}` } };
     entities[qid] = raw;
   }
-  let active = 0; let maxActive = 0;
+  const active = new Map(); let maxActive = 0;
   const { fetcher, calls } = createFixtureFetcher({
     entities,
-    onCall: async () => { active += 1; maxActive = Math.max(maxActive, active); await new Promise(r => setImmediate(r)); active -= 1; },
+    onCall: async (url) => {
+      const { hostname } = new URL(typeof url === 'string' ? url : url.url);
+      active.set(hostname, (active.get(hostname) || 0) + 1);
+      maxActive = Math.max(maxActive, active.get(hostname));
+      await new Promise(r => setImmediate(r));
+      active.set(hostname, active.get(hostname) - 1);
+    },
   });
   const client = createWikimediaClient({ fetcher });
   await client.fetchRecords(qids);
@@ -73,7 +79,7 @@ test('batches: wbgetentities ≤50 ids, imageinfo ≤50 titles, extracts ≤20 t
   assert.deepEqual(sizes('www.wikidata.org'), [50, 10]);
   assert.deepEqual(sizes('sv.wikipedia.org'), [20, 20, 20]);
   assert.deepEqual(sizes('commons.wikimedia.org'), [50, 10]);
-  assert.equal(maxActive, 1, 'serial: concurrency 1');
+  assert.equal(maxActive, 1, 'serial: concurrency 1 per service');
 });
 
 test('Retry-After: later calls fail fast inside the window, or wait for it when allowed', async () => {

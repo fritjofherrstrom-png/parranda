@@ -217,3 +217,14 @@ export function dayMediaCredits(stops) {
   }
   return rows;
 }
+
+/**
+ * One line about a place for its closed row: the start of the excerpt when it
+ * is in the reader's own language, else the short description in that language.
+ * Verbatim (the row clamps it), and null rather than another language: that
+ * text waits, credited, inside the open stop.
+ */
+export function rowTeaser(about, subtitle, lang) {
+  const own = about?.lang === lang ? about : subtitle?.lang === lang ? subtitle : null;
+  return own ? { text: own.text, lang: own.lang } : null;
+}

@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dayClock, dayClockNote, stopDayparts } from "../src/lib/day-clock.mjs";
+import { routeIsEvening } from "../src/lib/route-context-view.mjs";
+
+const stop = (type, extra = {}) => ({ type, ...extra });
+const open = (opens, closes) => ({ selected_day_hours: { status: "known", all_day: false, windows: [{ opens, closes }] } });
+const now = "2027-01-09T14:52:00";
+const tomorrow = { date: "2027-01-10", now };
+
+test("another day gets a start that puts its meals at mealtimes", () => {
+  const clock = dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("church"), stop("bridge")], walks: [0, 12, 5] });
+  assert.deepEqual(clock, { start: "11:30", suggested: true, times: ["11:30", "12:40", "13:10"], stay: [15, 60] });
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("museum"), stop("restaurant")], walks: [0, 10] }).start, "10:15");
+});
+
+test("a stated opening hour moves the start, and one that cannot be kept leaves no times", () => {
+  const stops = (hours) => [stop("viewpoint"), stop("museum", hours)];
+  assert.equal(dayClock({ ...tomorrow, stops: stops(open("12:00", "17:00")), walks: [0, 10] }).start, "11:45");
+  assert.equal(dayClock({ ...tomorrow, stops: stops({ selected_day_hours: { status: "closed" } }), walks: [0, 10] }), null);
+  assert.equal(dayClock({ date: "2027-01-09", now, stops: stops(open("10:00", "15:00")), walks: [0, 10] }), null);
+});
+
+test("two meals never share one mealtime", () => {
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant")], walks: [0, 5] }), null);
+});
+
+test("today starts now, in the place's own time", () => {
+  const clock = dayClock({ date: "2027-01-09", now, stops: [stop("park"), stop("cafe")], walks: [4, 9] });
+  assert.deepEqual(clock, { start: "14:50", suggested: false, times: ["14:55", "15:45"], stay: [35, 40] });
+  assert.equal(dayClock({ date: "2027-01-09", now: "2027-01-09T17:30:00", stops: [stop("park"), stop("museum")], walks: [4, 9] }).times[1], "18:25");
+});
+
+test("nothing is guessed from a missing walk, clock, date or a past day", () => {
+  const stops = [stop("park"), stop("cafe")];
+  for (const input of [{ walks: [0, null] }, { walks: [0] }, { now: null }, { date: null }, { date: "2027-01-08" },
+    { stops: [stop("park"), stop("cafe", { is_live_event: true })] }]) {
+    assert.equal(dayClock({ ...tomorrow, stops, walks: [0, 5], ...input }), null);
+  }
+});
+
+test("an evening day stays in the evening", () => {
+  const stops = [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })];
+  assert.equal(dayClock({ ...tomorrow, stops, walks: [0, 6] }).start, "17:30");
+});
+
+test("the note says what the times assume", () => {
+  assert.equal(dayClockNote({ start: "11:30", suggested: true, times: [], stay: [15, 60] }, "sv"),
+    "Börja gärna 11:30. Tiderna är ungefärliga och räknar med 15–60 min per stopp.");
+  assert.equal(dayClockNote({ start: "14:50", suggested: false, times: [], stay: [30, 30] }, "en"),
+    "Times are approximate from 14:50 and allow 30 min per stop.");
+  assert.equal(dayClockNote(null, "sv"), "");
+});
+
+test("a heading never calls 19:50 afternoon", () => {
+  const stops = [stop("monument", { daypart: "midday" }), stop("museum", { daypart: "midday" }), stop("restaurant", { daypart: "afternoon" })];
+  const late = dayClock({ date: "2027-01-09", now: "2027-01-09T16:35:00", stops, walks: [0, 12, 13] });
+  assert.deepEqual(late.times, ["16:35", "17:00", "18:30"]);
+  assert.deepEqual(stopDayparts(stops, { ...late, times: ["16:35", "17:00", "19:50"] }), ["afternoon", "afternoon", "evening"]);
+  // Where the two agree, and where there is no clock, the day's own words stand.
+  assert.deepEqual(stopDayparts(stops, { ...late, times: ["11:30", "12:00", "14:20"] }), ["midday", "midday", "afternoon"]);
+  assert.deepEqual(stopDayparts(stops, null), ["midday", "midday", "afternoon"]);
+  assert.deepEqual(stopDayparts([stop("park"), stop("cafe")], null), ["", ""]);
+});
+
+test("a day is called an evening only when every place in it is planned for one", () => {
+  const route = (...parts) => ({ main_stops: parts.map((daypart) => ({ daypart })) });
+  assert.equal(routeIsEvening(route("evening", "evening")), true);
+  assert.equal(routeIsEvening(route("afternoon", "evening")), false);
+  assert.equal(routeIsEvening({ main_stops: [{ daypart: null }, { is_live_event: true, daypart: "evening" }] }), false);
+  assert.equal(routeIsEvening(null), false);
+});
+
+test("regular hours beside an unconfirmed holiday count as stated hours", () => {
+  const holiday = (ordinary_status, ...ordinary_windows) => ({ selected_day_hours: { status: "unknown", uncertainty: "holiday_exceptions", ordinary_status, ordinary_windows } });
+  const dinner = stop("restaurant", holiday("known", { opens: "17:00", closes: "22:00" }));
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("viewpoint"), dinner], walks: [0, 8] }).times[1] >= "17:00", true);
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("viewpoint"), stop("museum", holiday("closed"))], walks: [0, 8] }), null);
+});
+
+test("a dinner kept for the evening is never timed in the afternoon, and the small hours have no clock", () => {
+  const today = (time, stops) => dayClock({ date: "2027-01-09", now: `2027-01-09T${time}:00`, stops, walks: stops.map(() => 5) });
+  const day = [stop("restaurant", { daypart: "midday" }), stop("museum", { daypart: "midday" }), stop("restaurant", { daypart: "evening" })];
+  assert.equal(today("12:00", day), null);
+  assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "17:25");
+  assert.equal(today("01:00", [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })]), null);
+});

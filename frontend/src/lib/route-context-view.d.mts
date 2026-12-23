@@ -69,6 +69,7 @@ export declare function routeTimeAnchoring(
 ): RouteTimeAnchoring;
 
 /** Picks an anchored evening plan keeps with unconfirmed hours tonight, as planner pick keys. */
+export declare function routeIsEvening(primaryRoute: any): boolean;
 export declare function routeUnconfirmedTonightPicks(
   primaryRoute: { caveats?: string[]; anchored_to_local_time?: boolean; unconfirmed_tonight_preferences?: string[] } | null | undefined,
 ): string[];

@@ -11,9 +11,14 @@
  * one small state file, updated under an exclusive lock directory (mkdir is
  * atomic on POSIX filesystems, including a Docker named volume).
  *
- * Busy or abandoned locks fail closed. Age cannot distinguish a crashed owner
- * from a live process paused by I/O, nor can PIDs identify owners across Docker
- * namespaces. Recovery requires maintenance after every participant is stopped.
+ * A busy lock fails closed. An owner marks its lock as alive every few seconds
+ * while it holds it, and no hold outlives one bounded request, so a lock that
+ * has been silent for two minutes has no owner left: a restart in the middle of
+ * a request used to switch place search off until someone cleaned the volume.
+ * Such a lock is removed by one caller at a time and the next caller goes on.
+ * A process that was frozen all that time finds its ownership gone and commits
+ * nothing; the most it can cost is one request beside another. PIDs cannot
+ * identify owners across Docker namespaces, so they are not consulted.
  * Dispatch and any response cooldown are committed under the same lock. A
  * sleeper rechecks the state before sending; future reservations alone cannot
  * protect against delayed wakeups or newly learned cooldowns.
@@ -25,6 +30,8 @@ const { randomUUID } = require("node:crypto");
 
 const DEFAULT_MAX_LOCK_WAIT_MS = 3000;
 const LOCK_RETRY_MS = 15;
+const HEARTBEAT_MS = 5_000;
+const ABANDONED_AFTER_MS = 120_000;
 
 function createSharedRateGate({
   dir,
@@ -41,15 +48,44 @@ function createSharedRateGate({
   const statePath = path.join(dir, `${name}.gate.json`);
   const interval = Math.max(0, Math.floor(Number(intervalMs) || 0));
 
+  // The latest sign of life: the owner's marked file, or the directory itself
+  // when its maker never got as far as leaving one.
+  async function lastSign() {
+    const files = await fs.readdir(lockPath).catch(() => []);
+    const seen = await Promise.all([lockPath, ...files.map(file => path.join(lockPath, file))]
+      .map(file => fs.stat(file).then(stat => stat.mtimeMs, () => 0)));
+    return { files: files.sort().join("|"), at: Math.max(...seen) };
+  }
+
+  async function removeAbandoned() {
+    const sign = await lastSign();
+    if (!sign.at || Date.now() - sign.at < ABANDONED_AFTER_MS) return;
+    // One caller at a time may clear it, and looks again once it is alone: a
+    // second one could otherwise move away the first one's fresh lock. A
+    // clearing that itself died is dropped after the same silence.
+    const clearing = `${lockPath}.clearing`;
+    try { await fs.mkdir(clearing); } catch {
+      const at = await fs.stat(clearing).then(stat => stat.mtimeMs, () => 0);
+      if (at && Date.now() - at >= ABANDONED_AFTER_MS) await fs.rmdir(clearing).catch(() => {});
+      return;
+    }
+    try {
+      const again = await lastSign();
+      if (again.files === sign.files && again.at === sign.at) await fs.rm(lockPath, { recursive: true, force: true });
+    } catch { /* the next caller tries again */ } finally { await fs.rmdir(clearing).catch(() => {}); }
+  }
+
   async function withLock(update) {
     await fs.mkdir(dir, { recursive: true });
     const startedAt = Date.now();
+    let checked = false;
     for (;;) {
       try {
         await fs.mkdir(lockPath);
         break;
       } catch (error) {
         if (error?.code !== "EEXIST") throw error;
+        if (!checked) { checked = true; await removeAbandoned(); continue; }
         if (Date.now() - startedAt > maxLockWaitMs) throw new Error("shared_rate_gate_busy");
         await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
       }
@@ -59,6 +95,11 @@ function createSharedRateGate({
     const ownerPath = path.join(lockPath, `${process.pid}-${randomUUID()}.owner`);
     let retainLock = false;
     let temp;
+    const alive = setInterval(() => {
+      const at = new Date();
+      fs.utimes(ownerPath, at, at).catch(() => {});
+    }, HEARTBEAT_MS);
+    alive.unref?.();
     try {
       await fs.writeFile(ownerPath, "", { flag: "wx" });
       const state = await readState();
@@ -77,6 +118,7 @@ function createSharedRateGate({
       retainLock = false;
       return result;
     } finally {
+      clearInterval(alive);
       if (temp) await fs.unlink(temp).catch(() => {});
       if (!retainLock) {
         await fs.unlink(ownerPath).catch(() => {});
@@ -141,4 +183,4 @@ function createSharedRateGate({
   };
 }
 
-module.exports = { createSharedRateGate };
+module.exports = { createSharedRateGate, ABANDONED_AFTER_MS };

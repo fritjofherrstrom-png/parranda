@@ -54,7 +54,10 @@ const {
 } = require("../place-candidates/opening-hours");
 const { normalizeSelectedHoursCalendar, resolveCandidateDayHours } = require('../place-candidates/opening-hours-calendar');
 const { validateAgnosticWalkingOrder } = require("./agnostic-route-walking-validation");
+const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
+const { eveningStopCap } = require("./mealtimes");
+const { closureAtArrival } = require("./arrival-estimate");
 const { buildAgnosticRouteOrdering, daypartForRole, knownLastDaypartForRole, timeBandRank } = require("./agnostic-route-ordering");
 const { resolveWalkableMicroBase } = require("./walkable-micro-base");
 const { resolveAgnosticContext, collectInfluenceReasons } = require("./agnostic-route-context");
@@ -1188,6 +1191,9 @@ async function composeFinalAgnosticRouteOutput(args) {
     if (snapshot) args.onRetainComposition?.(snapshot);
     return withCandidateHours(initial, snapshot, args.date);
   }
+  // The day is nearly settled: its photos and texts may start now, beside the
+  // hours, instead of after them.
+  require("../place-media/prepare").prepareStopMedia(stops);
   // Check only the identities actually selected by the real composer. No new
   // source discovery, source reacquisition, or unbounded retry is permitted.
   const updates = await args.openDataLoader.enrichSelected(snapshot.records, {
@@ -1336,6 +1342,8 @@ async function composeAgnosticRouteOutputCore({
     dayRhythm,
   });
   const helpers = { ...resolvedTrusted.helpers, curated_candidates: curatedCandidates };
+  // Which of the known places are areas, for every walking check of this day.
+  walkingConfig = { ...walkingConfig, areaPoints: areaPointsOf(resolvedTrusted.trustedRecords) };
   const loadedCandidateIds = [
     ...curatedCandidates.map(candidate => candidate.id),
     ...(Array.isArray(resolvedTrusted.trustedRecords)
@@ -1415,8 +1423,19 @@ async function composeAgnosticRouteOutputCore({
   const availabilityWindow = trustedTimezoneKnown
     ? buildLocalDayAvailabilityWindow({ requestedDate: effectiveDate, nowLocalIso: ctx.now })
     : null;
+  // A kitchen that closes in five minutes is open, but no longer a visit. Said
+  // here, where places are first chosen, so that an open one takes its room;
+  // the later arrival check could only leave the day without a table. What the
+  // person keeps stays theirs.
+  const keptByPerson = new Set((Array.isArray(selectionRequestIds) ? selectionRequestIds : []).map(String));
+  const withRoomForVisit = (candidate, availability) => {
+    if (!trustedTimeAppliesToRequestedDate || !availabilityWindow || availability?.eligible !== true ||
+        keptByPerson.has(String(candidate?.id)) ||
+        closureAtArrival({ ...candidate, selected_day_hours: availability.selected_day_hours }, availabilityWindow.startMinute) !== 'closed_on_arrival') return availability;
+    return { ...availability, eligible: false, status: 'closed_for_window', reason: 'opening_hours_end_before_a_visit' };
+  };
   const availabilityHelpers = {
-        evaluateCandidateAvailability: ({ candidate }) => {
+        evaluateCandidateAvailability: ({ candidate }) => withRoomForVisit(candidate, (() => {
           const calendar = calendarDayAvailability(candidate, { date: effectiveDate, context: ctx, window: availabilityWindow });
           if (calendar) return calendar;
           // A complete explicit weekly closure needs no timezone. It remains
@@ -1439,7 +1458,7 @@ async function composeAgnosticRouteOutputCore({
                   source_url: source.url, observed_at: source.observed_at } : {}),
               } }
             : availability;
-        },
+        })()),
       };
   const providerSpecs = buildProviderSpecs({
     externalEnabled: Boolean(externalRequested),
@@ -1466,6 +1485,9 @@ async function composeAgnosticRouteOutputCore({
       // Private caller-owned scope: registered-city fill shares admission but
       // must keep its established reservoir selection, not this type policy.
       agnosticTypeOptions: true,
+      // The place's own trusted zone. Never the city context's: that one falls
+      // back to a default city, and a default would call its kitchen local here.
+      placeTimezone: ctx?.timezoneKnown ? ctx.contextBlock?.time?.timezone || null : null,
       mealContext: preferencePriority?.[0] === 'food' && ctx?.timezoneKnown && ctx.timeAppliesToRequestedDate
         ? { date: effectiveDate, nowLocalIso: ctx.now, fullDay: dayRhythm === 'full' } : null,
     };
@@ -2006,6 +2028,8 @@ async function composeAgnosticRouteViaEngine({
       })
     : null;
 
+  const mealContext = contextBlock?.time?.timezone_known === true && contextBlock.time.requested_date_is_today === true
+    ? { date: effectiveDate, nowLocalIso: contextBlock.time.now, fullDay: dayRhythm === 'full' } : null;
   async function runEngine(candidates, pins = pinnedStopIds, { mealSpacing = false, preferFirstChoice = false } = {}) {
     const engineCityConfig = buildAgnosticEngineCityConfig({
       anchor: origin,
@@ -2019,8 +2043,10 @@ async function composeAgnosticRouteViaEngine({
       preferFirstChoice,
       dayEdit: stableDayEdit,
       reservedLiveStopCount: preserveLive ? 1 : 0,
-      mealContext: contextBlock?.time?.timezone_known === true && contextBlock.time.requested_date_is_today === true
-        ? { date: effectiveDate, nowLocalIso: contextBlock.time.now, fullDay: dayRhythm === 'full' } : null,
+      mealContext,
+      // An edit keeps the extent of the day it edits.
+      stopCap: dayEdit ? null : eveningStopCap(mealContext,
+        Math.max(normalizeUserIntents(preferences).intents.length, (Array.isArray(pins) ? pins.length : 0) + (preserveLive ? 1 : 0))),
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.
       orderOnStopChain: normalizeAnchorMode(anchorMode) === "place",
@@ -2169,35 +2195,48 @@ async function composeAgnosticRouteViaEngine({
   // same Live weave and the same final walking validation. The alternative
   // replaces the held day whole only when acceptMealSpacedFinal confirms it;
   // any refusal or failure keeps the held day, never the baseline fallback.
-  // Attempted only where that whole final chain is local (no injected walking
-  // router, no OSRM provider), so it spends no provider call. A user edit is
+  // With a street router the alternative is measured on real streets too: one
+  // more route per alternative, asked for only when two meals ended up side by side. The held
+  // day is measured first; when it only got an estimate from a configured
+  // router, nothing is compared. The chosen day keeps the walk it was judged
+  // on, so it is not routed again. A user edit is
   // its own atomic answer and is never recomposed here.
-  const mealFinalChainIsLocal = typeof walkingRouter !== "function" &&
-    (walkingConfig?.defaultProvider || "heuristic") !== "osrm";
-  async function finalWalkingOf(result) {
+  async function finalWalkingOf(result, options) {
     return result.weave?.finalWalkingValidation ??
-      (validateFinalWalking ? await validateFinalWalking(result.route.map_route_points) : null);
+      (validateFinalWalking ? await validateFinalWalking(result.route.map_route_points, options) : null);
   }
-  async function chooseMealSpacedFinal(original) {
-    if (dayEdit || !mealFinalChainIsLocal || !original?.route || !original.held) return original;
+  async function chooseMealSpacedFinal(original, knownWalking = null) {
+    if (dayEdit || !original?.route || !original.held) return original;
     const core = { ...original.route, main_stops: (original.route.main_stops || []).filter(stop => stop.is_live_event !== true) };
     if (!routeNeedsMealSpacing(core, preferences)) return original;
+    let kept = original;
     try {
-      const spacedDay = await runEngine(original.held.candidates, original.held.pins, {
-        mealSpacing: true, preferFirstChoice: original.held.preferFirstChoice,
-      });
-      if (!spacedDay?.primary_route) return original;
-      const woven = await applyEveningEventWeave({ day: spacedDay, route: spacedDay.primary_route });
-      const trial = { ...original, day: woven.day, route: woven.route, weave: woven.outcome };
-      const accepted = acceptMealSpacedFinal({
-        original: { route: original.route, weave: original.weave, validation: await finalWalkingOf(original) },
-        trial: { route: trial.route, weave: trial.weave, validation: await finalWalkingOf(trial) },
-        preferences,
-        pins: original.held.pins,
-      });
-      return accepted ? trial : original;
+      const walked = knownWalking ?? await finalWalkingOf(original);
+      if (walked) kept = { ...original, walking: walked };
+      if (walked && (walked.valid === false || walked.checks?.fallback_used === true)) return kept;
+      // First two meals apart; when that walk is too long, one table and one
+      // more place. Each is measured, and the first that holds is the day.
+      const judged = new Set();
+      for (const mealSpacing of [true, 'one_table']) {
+        const spacedDay = await runEngine(original.held.candidates, original.held.pins, {
+          mealSpacing, preferFirstChoice: original.held.preferFirstChoice,
+        });
+        const chain = (spacedDay?.primary_route?.main_stops || []).map(stop => stop.id).join('|');
+        if (!chain || judged.has(chain)) continue;
+        judged.add(chain);
+        const woven = await applyEveningEventWeave({ day: spacedDay, route: spacedDay.primary_route });
+        const trial = { ...original, day: woven.day, route: woven.route, weave: woven.outcome };
+        const trialWalked = await finalWalkingOf(trial, { waitForRateSlot: true });
+        if (acceptMealSpacedFinal({
+          original: { route: original.route, weave: original.weave, validation: walked },
+          trial: { route: trial.route, weave: trial.weave, validation: trialWalked },
+          preferences,
+          pins: original.held.pins,
+        })) return { ...trial, ...(trialWalked ? { walking: trialWalked } : {}) };
+      }
+      return kept;
     } catch (_error) {
-      return original;
+      return kept;
     }
   }
 
@@ -2281,8 +2320,9 @@ async function composeAgnosticRouteViaEngine({
       }
     }
   }
+  finalized = await chooseMealSpacedFinal(finalized, checkedWalking);
+  if (finalized.walking) checkedWalking = finalized.walking;
   const comparedRoute = finalized.route;
-  finalized = await chooseMealSpacedFinal(finalized);
   let engineDay = finalized.day;
   let engineRoute = finalized.route;
   let anchoredToLocalTime = finalized.anchored;

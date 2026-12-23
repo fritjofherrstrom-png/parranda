@@ -84,7 +84,9 @@ test('SVG and other non-photo types are refused; so are small originals', () => 
 
 test('maps, plans, logos, flags, coats of arms and diagrams are refused by title', () => {
   for (const title of ['File:Coat of arms of Lund.jpg', 'File:Lunds vapen.jpg', 'File:Karta över Visby.jpg', 'File:Gustavianum plan.png',
-    'File:Röhsska logo.png', 'File:Flag of Sweden.jpg', 'File:Diagram of the museum.jpg', 'File:Stadtplan Wien.jpg']) {
+    'File:Röhsska logo.png', 'File:Flag of Sweden.jpg', 'File:Diagram of the museum.jpg', 'File:Stadtplan Wien.jpg',
+    // The subject itself is painted over: Commons keeps these where the work may not be shown.
+    'File:Petite sirène de Copenhague (conforme à la loi danoise).JPG', 'File:Statue censored.jpg']) {
     const page = commonsPage('File:Röhsska museet.jpg');
     page.title = title;
     page.imageinfo[0].descriptionurl = `https://commons.wikimedia.org/wiki/${encodeURI(title.replace(/ /g, '_'))}`;

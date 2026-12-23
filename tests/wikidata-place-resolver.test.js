@@ -158,6 +158,32 @@ test("an extreme population difference can disambiguate exact distant namesakes 
   assert.equal("population" in result[0], false, "population stays private resolution evidence");
 });
 
+const widely = (row, count) => ({ ...row, sitelinks: Object.fromEntries(Array.from({ length: count },
+  (_, i) => [`${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}wiki`, { title: "x" }])) });
+const twoCopenhagens = (city, hamlet) => createWikidataPlaceResolver({ fetcher: wikidataFetcher({
+  searches: { sv: [
+    { id: "Q1748", label: "Köpenhamn", description: "Danmarks huvudstad", match: { language: "sv", text: "Köpenhamn" } },
+    { id: "Q24560418", label: "Köpenhamn", description: "ö i Finland", match: { language: "sv", text: "Köpenhamn" } },
+  ] }, entities: { Q1748: city, Q24560418: hamlet } }) });
+
+test("a capital is not held up by a hamlet of its name whose population nobody stated", async () => {
+  const city = widely(entity("Q1748", "Köpenhamn", 55.676, 12.569, "sv", 660000), 200);
+  const hamlet = widely(entity("Q24560418", "Köpenhamn", 63.78, 22.65), 2);
+  const result = await twoCopenhagens(city, hamlet)("Köpenhamn", { language: "sv" });
+  assert.deepEqual(result.filter(place => place.confidence === "medium").map(place => place.wikidata_ref), ["Q1748"]);
+  assert.equal(result[0].languages, undefined, "the count is evidence, not a published fact");
+});
+
+test("two known places of one name stay a question, and each says which it is", async () => {
+  const { resolveAgnosticIntake } = require("../server/planner/agnostic-place-intake");
+  const city = widely(entity("Q1748", "Köpenhamn", 55.676, 12.569, "sv", 660000), 40);
+  const other = widely(entity("Q24560418", "Köpenhamn", 63.78, 22.65), 30);
+  const { intake } = await resolveAgnosticIntake({ placeQuery: "Köpenhamn", placeResolver: twoCopenhagens(city, other), placeLanguage: "sv" });
+  assert.deepEqual(intake.blockers, ["ambiguous_place"]);
+  assert.deepEqual(intake.candidates.map(({ title, context }) => [title, context]),
+    [["Köpenhamn", "Danmarks huvudstad"], ["Köpenhamn", "ö i Finland"]]);
+});
+
 test("similarly sized distant namesakes remain ambiguous even with population evidence", async () => {
   const resolver = createWikidataPlaceResolver({
     fetcher: wikidataFetcher({

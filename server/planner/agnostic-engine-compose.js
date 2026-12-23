@@ -31,6 +31,7 @@ const { normalizeSelectedDayHoursFact } = require("../place-candidates/opening-h
 const { normalizeSourceWebsite } = require("../lib/source-website");
 const { copyReviewedVenueMentions } = require("../place-candidates/venue-mentions");
 const { plannerUsableOptionsForRole } = require("./candidate-combination");
+const { EVERYDAY_RANK } = require("../place-candidates/table-character");
 const { isIndividuallyAdmitted, explicitAdmissionByIdentity } = require("./explicit-selection-admission");
 const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target");
 
@@ -91,6 +92,7 @@ function buildAgnosticEngineCityConfig({
   label = "Nearby",
   key = AGNOSTIC_ENGINE_CITY_KEY,
   dayProfile = null,
+  stopCap = null,
   preferencePriority = [],
   preferFirstChoice = false,
   dayEdit = null,
@@ -153,7 +155,9 @@ function buildAgnosticEngineCityConfig({
     // Trusted server-local date/time only; the public request cannot set it.
     __mealContext: mealContext ? { date: mealContext.date, nowLocalIso: mealContext.nowLocalIso,
       fullDay: mealContext.fullDay === true } : null,
-    __mealSpacing: mealSpacing === true,
+    __mealSpacing: mealSpacing === 'one_table' ? mealSpacing : mealSpacing === true,
+    // How many stops are left room for when the day starts in the evening.
+    __stopCap: Number.isInteger(stopCap) && stopCap > 0 ? stopCap : null,
     __orderOnStopChain: orderOnStopChain === true,
     __nearOrigin: nearOrigin === true,
     // Never part of the pool the engine selects from: only the same-role
@@ -309,6 +313,8 @@ function toSourceCandidate({
     reconciliation: rich?.reconciliation || null,
     ...(website ? { website } : {}),
     ...(rich?.place_details ? { place_details: rich.place_details } : {}),
+    ...(rich?.significance ? { significance: rich.significance } : {}),
+    ...(Number.isFinite(rich?.table_rank) ? { table_rank: rich.table_rank } : {}),
     ...(selectedDayHours ? { selected_day_hours: selectedDayHours } : {}),
     // Keep the server's remaining-day availability verdict separate from the
     // public selected-day hours fact. Typical role timing cannot override an
@@ -785,6 +791,8 @@ function sameActivityDepthTier(candidate, reference) {
   return isExperimentallyAdmitted(candidate) === isExperimentallyAdmitted(reference) &&
     candidate.operational_viability?.rank === reference.operational_viability?.rank &&
     candidate.local_feel_rank === reference.local_feel_rank &&
+    (candidate.significance_rank || 0) === (reference.significance_rank || 0) &&
+    (candidate.table_rank === EVERYDAY_RANK) === (reference.table_rank === EVERYDAY_RANK) &&
     candidate.candidate_status === reference.candidate_status &&
     candidate.confidence === reference.confidence && candidate.origin === reference.origin &&
     candidate.provenance?.source_tier === reference.provenance?.source_tier &&

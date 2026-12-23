@@ -212,8 +212,11 @@ function choiceTitle(candidate) {
   const seen = new Set([foldName(title)]);
   const context = [admin.locality || admin.municipality, admin.region, admin.country]
     .filter(value => typeof value === "string" && value.trim() && !seen.has(foldName(value)) && seen.add(foldName(value)));
-  // Without structured context the full label is the only honest qualifier.
-  return title && context.length ? { title, context: context.join(" · ") } : {};
+  // Without structured context the source's own description tells places of one
+  // name apart; without that the full label is the only honest qualifier.
+  if (title && context.length) return { title, context: context.join(" · ") };
+  const described = typeof candidate.source_description === "string" ? candidate.source_description.trim() : "";
+  return title && described ? { title, context: described } : {};
 }
 
 // Offered order within the original first five strong candidates: OSM ways and
