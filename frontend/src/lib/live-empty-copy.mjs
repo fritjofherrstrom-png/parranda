@@ -29,3 +29,11 @@ export function liveEndedSentence(events, lang = 'en') {
     ? `The events listed here for today have ended.${more ? ' The sources listed more than is shown here.' : ''}`
     : `Evenemangen som listades här för idag har slutat.${more ? ' Källorna hade fler än de som visas här.' : ''}`;
 }
+
+/** Events a shared day was sent without. Null for every list that is whole. */
+export function liveOmittedSentence(events, lang = 'en') {
+  const count = events?.omitted_event_count;
+  if (!Number.isSafeInteger(count) || count < 1) return null;
+  if (lang === 'en') return `${count} ${count === 1 ? 'event was' : 'events were'} left out when this day was shared, because ${count === 1 ? 'its link' : 'their links'} could not be checked for sharing.`;
+  return `${count} evenemang följde inte med när dagen delades, eftersom ${count === 1 ? 'dess länk' : 'deras länkar'} inte kunde kontrolleras för delning.`;
+}

@@ -22,10 +22,10 @@ import { liveTagLabels } from "../../lib/live-tags.mjs";
 import { liveRelevanceSentence, nearbyDistanceLabel, type Lang, type Translate } from "./copy";
 import LiveEventSummary from "./LiveEventSummary";
 import EventOccurrences from "./EventOccurrences";
-import { liveEndedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
+import { liveEndedSentence, liveOmittedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
 import type { LiveEvents, LiveFailure, LiveSourceHealth, PulseEvent } from "./types";
 
-type SheetState = "hidden" | "uncovered" | "pending" | "unavailable" | "partial" | "ok" | "rejected_empty" | "soft_empty";
+type SheetState = "hidden" | "uncovered" | "pending" | "unavailable" | "partial" | "ok" | "rejected_empty" | "soft_empty" | "omitted";
 
 // Where is a set of chips, not a segment: one of four, and some can be off.
 // Selected uses the system's one "chosen" fill (ink); Live blue stays for Live content.
@@ -121,6 +121,9 @@ export default function LiveSheet({
   const sheetEvents: PulseEvent[] = liveSheetTime === "tonight" ? currentToday.slice(0, highlightCount) : sheetBuckets.thisWeek;
   const sheetMoreEvents: PulseEvent[] = liveSheetTime === "tonight" ? currentToday.slice(highlightCount) : sheetBrowseBuckets.thisWeek;
   const todayEnded = listedToday.length > 0 && currentToday.length === 0;
+  // Replaces every "nothing listed" sentence, and follows a list that is shown.
+  const omitted = liveOmittedSentence(sheetLiveEvents, lang);
+  const endedShown = liveSheetTime === "tonight" && todayEnded;
   // Relevance is claimed only where the server established it for the
   // current picks: matched rows get the picks heading, every other row
   // (the reserved local discovery included) is listed as "other".
@@ -399,8 +402,10 @@ export default function LiveSheet({
                 {/* An empty display is not proof of an empty calendar. Use the
                     same collection states as the Live card before describing
                     a genuinely empty selected period. */}
-                {liveSheetTime === "tonight" && todayEnded
+                {endedShown
                     ? liveEndedSentence(sheetLiveEvents, lang)
+                    : omitted
+                    ? omitted
                     : sheetPulseState === "rejected_empty"
                     ? liveRejectedSentence(sheetLiveEvents, lang)
                     : sheetPulseState === "soft_empty"
@@ -479,6 +484,9 @@ export default function LiveSheet({
               className="inline-flex min-h-11 items-center self-start rounded-parranda-btn border-line border-parranda-live/60 px-4 text-sm font-bold text-parranda-live">
               {t("Försök igen", "Try again")}
             </button>
+          )}
+          {omitted && !liveQueryPending && !liveQueryError && (sheetEvents.length > 0 || sheetMoreEvents.length > 0 || endedShown) && (
+            <p className="text-xs text-parranda-ink-meta">{omitted}</p>
           )}
           {sheetPulseState === "partial" && (
             <p className="text-xs text-parranda-ink-meta">

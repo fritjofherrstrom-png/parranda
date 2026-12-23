@@ -103,7 +103,7 @@ setPlaceMediaForTests(instance|null)
 (a photo shared by two places stays current until neither uses it). A photo that stops being current, because
 an index rebuild dropped it or a learned record replaced it, moves to `retained-v1.jsonl`
 (`{v:1, retired_at, photo}`) and stays servable for `RETAIN_MS` = 30 days, longer than any share
-(published-day-store `ttlMs`, 7 days by default), then is forgotten. `scripts/build-place-media.js` appends the
+(`shared-day-store.js`: up to a day as a finished day, then 7 days), then is forgotten. `scripts/build-place-media.js` appends the
 photos a rebuild drops. Unknown ids are still 404: retention never accepts a hash that was not once a gated photo.
 
 Startup replay preserves the durable original `retired_at`, including expired timestamps while reconstructing

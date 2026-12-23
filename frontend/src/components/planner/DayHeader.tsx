@@ -541,14 +541,13 @@ export function DayActions({
   publishedStart: any;
   publishedEnd: any;
   stale?: boolean;
-  /** Why this day cannot be shared exactly; shown under Share while it is unavailable. */
+  /** Why this day cannot be shared exactly, or what the last Share did; said under Share. */
   sharingNote?: ReactNode;
   /** The exact link is still being published (Live settling): said quietly in Share's own place, never as a refusal. */
   sharePendingNote?: ReactNode;
   /** The day could not be saved on this device; shown under Save. */
   saveError?: ReactNode;
 }) {
-  const showSharingNote = !canShare && Boolean(sharingNote);
   // Share leaves the row when the day stops being shareable (a published
   // link can lapse while the day is open). If it held focus then, focus
   // would fall to the top of the page; hand it to Save, beside it, instead.
@@ -718,10 +717,10 @@ export function DayActions({
         )}
       </div>
       {/* One live region, always mounted, so the note is announced when
-          sharing becomes unavailable while the day is open (a status
+          Share answers or becomes unavailable while the day is open (a status
           region, as before this layout). Empty, it takes no room. */}
       <p role="status" className="text-13 leading-snug text-parranda-ink-meta empty:-mt-2">
-        {showSharingNote ? sharingNote : null}
+        {sharingNote}
       </p>
       {saveError && (
         <p role="status" className="text-13 leading-snug text-parranda-ink-muted">

@@ -41,6 +41,8 @@ test('mock envelopes fail closed on ref/time/schema/intent/date corruption; sour
   const sidecar={version:1,state:'ready',ref:REF,created_at:valid.created_at,expires_at:valid.expires_at};
   assert.ok(readyPublishedDay(sidecar,NOW));
   for (const v of [{...sidecar,version:2},{...sidecar,ref:'b'},{...sidecar,token:'private'},{version:1,state:'unavailable'}]) assert.equal(readyPublishedDay(v,NOW),null);
+  assert.ok(readyPublishedDay({...sidecar,omitted_live_event_count:2},NOW));
+  for (const count of [0,-1,1.5,'2',null]) assert.equal(readyPublishedDay({...sidecar,omitted_live_event_count:count},NOW),null);
   assert.equal(readyPublishedDay(sidecar,Date.parse(valid.expires_at)),null);
 });
 

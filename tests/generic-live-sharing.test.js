@@ -40,11 +40,17 @@ for(const [name,url] of [
   ['matrix private token','https://events.example.org/private;token=private-token'],
   ['home-network host','http://router.home.arpa/event/1'],
   ['localdomain host','https://calendar.localdomain/event/1'],
-])test(`generic sharing refuses ${name} while retaining the actual Live facts`,async t=>{
+])test(`a shared day leaves out the event with ${name}, says so, and keeps the sender's actual Live facts`,async t=>{
   const {h,body}=await terminal(t,options=>publicRows(options).map(row=>({...row,info_url:{en:url}})));
   assert.equal(body.live_events.tonight[0].source_url,url);
-  assert.equal(body.day_snapshot?.state,'unavailable');
-  assert.equal(h.counts().puts,0);
+  assert.equal(body.live_events.omitted_event_count,undefined,'the sender still reads the whole list');
+  assert.equal(body.day_snapshot?.state,'ready');
+  assert.equal(body.day_snapshot.omitted_live_event_count,1);
+  const get=await request(h.server,{method:'GET',url:`/api/shared-days/${body.day_snapshot.ref}`});
+  assert.equal(get.status,200);
+  const saved=JSON.stringify(get.body),live=get.body.result.live_events;
+  for(const secret of [url,new URL(url).hostname,'Original concert'])assert.ok(!saved.includes(secret),`${secret} never leaves with the shared day`);
+  assert.deepEqual([live.tonight,live.this_week,live.omitted_event_count,live.acquisition.source_health.surfaced_event_count],[[],[],1,0]);
 });
 
 test('an actually applied Live route upgrade publishes a new exact snapshot instead of reusing the original route',async t=>{

@@ -130,19 +130,21 @@ export declare function pulseHealthState(
     | {
         coverage?: string;
         pending?: boolean;
+        omitted_event_count?: number;
         acquisition?: { source_health?: { status?: string; result?: string; reasons?: string[] } | null } | null;
       }
     | null
     | undefined,
   buckets: { tonight: unknown[]; thisWeek: unknown[] } | null | undefined,
   wovenStops?: object[],
-): "hidden" | "uncovered" | "pending" | "unavailable" | "partial" | "ok" | "rejected_empty" | "soft_empty";
+): "hidden" | "uncovered" | "pending" | "unavailable" | "partial" | "ok" | "rejected_empty" | "soft_empty" | "omitted";
 
 export declare function liveSourceFailure(
   liveEvents:
     | {
         coverage?: string;
         pending?: boolean;
+        omitted_event_count?: number;
         acquisition?: {
           source_health?: { status?: string; selected_source_count?: number; responding_source_count?: number } | null;
         } | null;
