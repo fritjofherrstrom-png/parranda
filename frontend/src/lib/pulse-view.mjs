@@ -578,6 +578,9 @@ export function pulseHealthState(liveEvents, buckets, wovenStops = []) {
   const empty = (!buckets || (buckets.tonight.length === 0 && buckets.thisWeek.length === 0)) &&
     !(Array.isArray(wovenStops) && wovenStops.some((stop) => stop?.is_live_event === true));
 
+  // A shared day can arrive without events its sender saw. Nothing shown is
+  // then neither a quiet calendar nor a failed source.
+  if (empty && liveEvents.omitted_event_count > 0) return "omitted";
   if (status === "unavailable") return empty ? "unavailable" : "partial";
   if (status === "partial") return empty ? "unavailable" : "partial";
   if (!empty) return "ok";
@@ -596,7 +599,7 @@ export function pulseHealthState(liveEvents, buckets, wovenStops = []) {
  * events are shown (the partial note covers that). Counts are the server's.
  */
 export function liveSourceFailure(liveEvents, buckets) {
-  if (!liveEvents || liveEvents.coverage !== "covered" || liveEvents.pending) return null;
+  if (!liveEvents || liveEvents.coverage !== "covered" || liveEvents.pending || liveEvents.omitted_event_count > 0) return null;
   const health = liveEvents.acquisition && liveEvents.acquisition.source_health;
   if (!health || (health.status !== "unavailable" && health.status !== "partial")) return null;
   if (buckets && (buckets.tonight.length > 0 || buckets.thisWeek.length > 0)) return null;

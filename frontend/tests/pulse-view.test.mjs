@@ -307,6 +307,12 @@ test("pulseHealthState maps acquisition health to honest UI states — no raw to
   assert.equal(pulseHealthState(covered({ status: "partial", result: "events_found", reasons: [] }), some), "partial", "accepted events + a discreet incompleteness note");
   assert.equal(pulseHealthState(covered({ status: "partial", result: "empty", reasons: [] }), empty), "unavailable", "partial with nothing shown reads as could-not-verify");
   assert.equal(pulseHealthState(covered({ status: "healthy", result: "events_found", reasons: [] }), some), "ok");
+  for (const status of ["healthy", "partial", "unavailable"]) {
+    const shared = covered({ status, result: "empty", reasons: [], selected_source_count: 2, responding_source_count: 0 }, { omitted_event_count: 2 });
+    assert.equal(pulseHealthState(shared, empty), "omitted", "a shared day sent without events is no quiet calendar");
+    assert.equal(liveSourceFailure(shared, empty), null);
+    assert.notEqual(pulseHealthState(shared, some), "omitted");
+  }
   // Legacy response without acquisition: empty-but-covered stays honest soft-empty.
   assert.equal(pulseHealthState({ coverage: "covered" }, empty), "soft_empty");
 });

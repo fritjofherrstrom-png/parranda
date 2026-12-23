@@ -128,6 +128,8 @@ export interface LiveEvents {
   acquisition?: { source_health?: LiveSourceHealth | null; rejection_summary?: Array<{ reason: string; count: number }> } | null;
   tonight?: PulseEvent[];
   this_week?: PulseEvent[];
+  /** Only on a shared day: events the sender saw that are not in this copy. */
+  omitted_event_count?: number;
   browse?: {
     contract?: string;
     max_rows_per_bucket?: number;

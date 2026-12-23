@@ -230,7 +230,7 @@ test('cold original acquisition publishes once and status replays original inten
   assert.equal(acquisitions, 1);
 });
 
-test('accepted day with genuinely pending retained sources does not publish a snapshot', async t => {
+test('a cold day whose sources were still answering is shared as it stands, with that limit in the copy', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const work = deferred();
   const background = createBackgroundSource({ cache: createSourceCache(), keyFor: () => 'still-acquiring', eager: true, load: () => work.promise });
@@ -247,9 +247,11 @@ test('accepted day with genuinely pending retained sources does not publish a sn
   assert.equal(response.status, 200);
   accepted(response.body);
   assert.equal(response.body.agnostic_route_output_experiment.source_status.collection.source_completion.pending, 1);
-  assert.ok(project(response.body, h.records), 'portable field projection alone does not establish terminal source ownership');
-  assert.deepEqual(response.body.day_snapshot, { version: 1, state: 'unavailable' }, 'pending producer must not mint ready');
-  assert.equal(h.counts().puts, 0);
+  assert.equal(response.body.day_snapshot.state, 'ready');
+  assert.equal(h.counts().puts, 1);
+  const shared = (await h.store.read(response.body.day_snapshot.ref)).body.result;
+  assert.deepEqual(shared, project(response.body, h.records).result);
+  assert.equal(shared.agnostic_route_output_experiment.source_status.collection.source_completion.status, 'partial', 'the recipient reads the same limit');
 });
 
 for (const withExclusions of [false, true]) {

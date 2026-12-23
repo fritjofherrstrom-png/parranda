@@ -3,7 +3,7 @@
 const { randomBytes } = require('node:crypto');
 const { shapeCollectedLiveEvents } = require('../place-candidates/live-event-query');
 const { retainComposition } = require('./live-route-upgrade');
-const { publicLiveSourceUrls, associateTerminalLiveEvidence, liveDestinationRetention } = require('../place-candidates/live-source-destination-evidence');
+const { provenLiveSourceUrls, associateTerminalLiveEvidence, liveDestinationRetention } = require('../place-candidates/live-source-destination-evidence');
 
 // Non-JSON capability: only the trusted supply can bind a read to the exact
 // producer generation. Public geometry, references and event rows cannot do so.
@@ -75,7 +75,7 @@ function createLiveCompletionStore({ now = () => Date.now() } = {}) {
       const liveEvents = shapeCollectedLiveEvents(entry.read());
       if (!liveEvents) throw new Error('invalid_live_completion');
       // Capture the original producer's evidence before JSON loses identity.
-      const liveWitness = publicLiveSourceUrls(liveEvents);
+      const liveWitness = provenLiveSourceUrls(liveEvents);
       const retainedEvidence = !liveEvents.pending && liveWitness !== null && retainLivePublication({
         privacy: entry.publicationContext?.privacy,
         originalContext: entry.publicationContext,
@@ -138,7 +138,7 @@ function createLiveCompletionStore({ now = () => Date.now() } = {}) {
           ? { ...completed, body: { ...completed.body, day_snapshot: { version: 1, state: 'unavailable' } } }
           : completed;
         const unchanged = () => completed.body.live_events === entry.terminalLive &&
-          publicLiveSourceUrls(entry.terminalLive) !== null;
+          provenLiveSourceUrls(entry.terminalLive) !== null;
         try {
           // Preflight the actual owning call site BEFORE optional serialization.
           // Refusal uses captured envelope headroom, never the changed Live graph.
@@ -161,7 +161,7 @@ function createLiveCompletionStore({ now = () => Date.now() } = {}) {
     // The legacy synchronous terminal DTO remains mutable. A write awaiting
     // storage, or an earlier memoized ref, cannot attest later changed facts.
     if (result.body?.day_snapshot?.state === 'ready' &&
-        (result.body.live_events !== entry.terminalLive || publicLiveSourceUrls(entry.terminalLive) === null))
+        (result.body.live_events !== entry.terminalLive || provenLiveSourceUrls(entry.terminalLive) === null))
       return { ...result, body: { ...result.body, day_snapshot: { version: 1, state: 'unavailable' } } };
     return result;
   }

@@ -416,48 +416,74 @@ function terminalBinding(value) {
     return digest.digest('hex');
   } catch (_) { return null; }
 }
-function publicLiveSourceUrls(live) {
-  try {
-    // A terminal clone cannot mint evidence from its URLs. Its complete data
-    // must still match the private seal; readers get isolated native Set copies.
-    const terminal = terminalWitnesses.get(live);
-    if (terminal) return terminal.binding && terminalBinding(live) === terminal.binding
-      ? new Set(Set.prototype.values.call(terminal.urls)) : null;
-    const rows = retainedRows(live);
-    const frame = frames.get(live);
-    if (!rows) return null;
-    if (rows.length && !frame) return null;
-    const urls = new Set();
-    const pending = [...rows], seen = new Set();
-    let count = 0;
-    while (pending.length) {
-      const row = pending.pop();
-      if (!row || typeof row !== 'object' || seen.has(row)) continue;
-      seen.add(row);
-      if (++count > MAX_CLAIMS) return null;
-      if (!Array.isArray(row.sources) || !row.sources.length || row.sources.length > MAX_CLAIMS) return null;
-      for (const atom of row.sources) {
-        const key = claimHash(atom.provider_id, atom.identity, atom.url || '', atom.occurrence_id || '');
-        const claims = frame.claims.filter(claim => claim.atom === key);
-        if (!claims.length || claims.some(claim => !claim.input)) return null;
-        for (const claim of claims) urls.add(claim.input.loc);
-      }
-      const records = frame.claims.filter(claim => claim.record === claimHash(row.source_provider_id, row.id));
-      if (!records.length || records.some(claim => !claim.input)) return null;
-      if (!urls.has(row.source_url) || records.some(claim => claim.input.loc !== row.source_url)) return null;
-      // URL-valued IDs are permitted only as this exact raw detail ID. Never
-      // infer series/occurrence authority from a matching URL elsewhere.
-      for (const id of [row.id, row.source_series_id, row.source_occurrence_id]) {
-        if (typeof id === 'string' && /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(id) &&
-            records.some(claim => claim.input.id !== id)) return null;
-      }
-      if (Array.isArray(row.occurrences)) {
-        if (pending.length + row.occurrences.length > MAX_CLAIMS) return null;
-        pending.push(...row.occurrences);
-      }
+// The addresses this one row (with its occurrences) can prove, or null when any
+// contributor of it lacks its original witness.
+function provenRowUrls(top, frame, budget) {
+  const urls = new Set(), pending = [top], seen = new Set();
+  while (pending.length) {
+    const row = pending.pop();
+    if (!row || typeof row !== 'object') return null;
+    if (seen.has(row)) continue;
+    seen.add(row);
+    if (--budget.rows < 0) throw new Error('live_rows_bound');
+    if (!Array.isArray(row.sources) || !row.sources.length || row.sources.length > MAX_CLAIMS) return null;
+    for (const atom of row.sources) {
+      const key = claimHash(atom.provider_id, atom.identity, atom.url || '', atom.occurrence_id || '');
+      const claims = frame.claims.filter(claim => claim.atom === key);
+      if (!claims.length || claims.some(claim => !claim.input)) return null;
+      for (const claim of claims) urls.add(claim.input.loc);
     }
-    issuedWitnesses.set(urls, { original: live, frame, urls: Object.freeze([...urls]) });
-    return urls;
+    const records = frame.claims.filter(claim => claim.record === claimHash(row.source_provider_id, row.id));
+    if (!records.length || records.some(claim => !claim.input)) return null;
+    if (!urls.has(row.source_url) || records.some(claim => claim.input.loc !== row.source_url)) return null;
+    // URL-valued IDs are permitted only as this exact raw detail ID. Never
+    // infer series/occurrence authority from a matching URL elsewhere.
+    for (const id of [row.id, row.source_series_id, row.source_occurrence_id]) {
+      if (typeof id === 'string' && /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(id) &&
+          records.some(claim => claim.input.id !== id)) return null;
+    }
+    if (Array.isArray(row.occurrences)) {
+      if (pending.length + row.occurrences.length > MAX_CLAIMS) throw new Error('live_rows_bound');
+      pending.push(...row.occurrences);
+    }
+  }
+  return urls;
+}
+function examineRows(live) {
+  const rows = retainedRows(live);
+  if (!rows) return null;
+  const frame = frames.get(live), urls = new Set(), unproven = new Set(), budget = { rows: MAX_CLAIMS };
+  for (const row of new Set(rows)) {
+    const proven = frame ? provenRowUrls(row, frame, budget) : null;
+    if (!proven) { unproven.add(row); continue; }
+    for (const url of proven) urls.add(url);
+  }
+  return { frame, urls, unproven };
+}
+// A terminal clone cannot mint evidence from its URLs. Its complete data must
+// still match the private seal.
+const sealIntact = (live, terminal) => Boolean(terminal.binding) && terminalBinding(live) === terminal.binding;
+function witnessUrls(live, everyRow) {
+  try {
+    const terminal = terminalWitnesses.get(live);
+    if (terminal) return sealIntact(live, terminal) && (!everyRow || terminal.complete)
+      ? new Set(Set.prototype.values.call(terminal.urls)) : null; // readers get isolated native Set copies
+    const found = examineRows(live);
+    if (!found || (everyRow && found.unproven.size)) return null;
+    issuedWitnesses.set(found.urls, { original: live, frame: found.frame, urls: Object.freeze([...found.urls]), complete: !found.unproven.size });
+    return found.urls;
+  } catch (_) { return null; }
+}
+/** Strict: null as soon as ONE retained row lacks its original witness. */
+function publicLiveSourceUrls(live) { return witnessUrls(live, true); }
+/** Only what the proven rows prove. An unproven row adds nothing here and must
+ * be left out of a shared copy (unprovenLiveRows). Null when the list itself
+ * cannot be trusted: over bound, or a terminal answer changed after its seal. */
+function provenLiveSourceUrls(live) { return witnessUrls(live, false); }
+function unprovenLiveRows(live) {
+  try {
+    const terminal = terminalWitnesses.get(live);
+    return terminal && !sealIntact(live, terminal) ? null : examineRows(live)?.unproven || null;
   } catch (_) { return null; }
 }
 function associateTerminalLiveEvidence(original, clone, witness) {
@@ -477,7 +503,7 @@ function associateTerminalLiveEvidence(original, clone, witness) {
   if (!binding) return clone;
   if (issued.frame) frames.set(clone, issued.frame);
   // Copy original source authority, never derive it from terminal URL fields.
-  terminalWitnesses.set(clone, { binding, urls: new Set(issued.urls) });
+  terminalWitnesses.set(clone, { binding, urls: new Set(issued.urls), complete: issued.complete });
   return clone;
 }
 function liveDestinationRetention(live) { return frames.get(live) || null; }
@@ -485,4 +511,4 @@ module.exports = { rememberConfiguredEventSource, bindSelectedEventSource, remem
   bindConfiguredPublicProvider, attestPublicProviderOutput,
   retainPublicProviderOutput, restorePublicProviderOutput,
   captureLiveCollectionInputs, bindLiveCollection, bindLiveCacheProducer, carryLiveDestinationEvidence,
-  ownLiveDestinationCache, readLiveDestinationCache, publicLiveSourceUrls, associateTerminalLiveEvidence, liveDestinationRetention };
+  ownLiveDestinationCache, readLiveDestinationCache, publicLiveSourceUrls, provenLiveSourceUrls, unprovenLiveRows, associateTerminalLiveEvidence, liveDestinationRetention };

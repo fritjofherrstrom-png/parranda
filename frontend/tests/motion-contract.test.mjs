@@ -118,7 +118,7 @@ test("IconSwap animates a change, not the first render, and wraps Save, Share an
   // always-mounted status note stay as they were.
   assert.match(header, /ref=\{saveRef\}/);
   assert.match(header, /\{isSaved \? t\("Sparad", "Saved"\) : t\("Spara", "Save"\)\}/);
-  assert.match(header, /<p role="status"[^>]*>\s*\{showSharingNote \? sharingNote : null\}/);
+  assert.match(header, /<p role="status"[^>]*>\s*\{sharingNote\}/);
 
   const map = componentSource("planner/RouteMap.tsx");
   assert.match(map, /<IconSwap state=\{mapExpanded \? "collapse" : "expand"\}>\{mapExpanded \? <CollapseIcon [^}]*\/> : <ExpandIcon [^}]*\/>\}<\/IconSwap>/);

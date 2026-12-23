@@ -62,7 +62,7 @@ import { planComposeFollowup } from "../lib/compose-followup.mjs";
 import { LIVE_COMPLETION_QUERY, followLiveCompletion, takeLiveCompletion, type LiveCompletionCapability, type LiveDaySnapshot } from "../lib/live-completion.mjs";
 import { composeServiceRefusal, type ComposeServiceRefusal } from "../lib/compose-service-refusal.mjs";
 import plannerEntry from "../../../planner-entry.js";
-import { publishedDayHref, readPublishedDay, readyPublishedDay, SharedDayUnreachable, type PublishedDayReference } from "../lib/published-day.mjs";
+import { keepSharedDay, publishedDayHref, readPublishedDay, readyPublishedDay, SharedDayUnreachable, type PublishedDayReference } from "../lib/published-day.mjs";
 import { decodeShareParams, encodeShareParams, validPlaceRef } from "../lib/anywhere-share.mjs";
 import {
   NAVIGATION_PARAM, NAVIGATION_STATE_KEY, navigationAddress, navigationHref, navigationDayPresentation,
@@ -389,6 +389,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // echo instead of composing the day it just put back.
   const undoEchoRef = useRef<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  // What the last Share did, for exactly the day it was pressed on.
+  const [shareOutcome, setShareOutcome] = useState<{ entry: SavedEntry; kind: "kept" | "unkept" | "gone"; omitted: number } | null>(null);
   // Adjustments are collapsed into a one-line summary by default (design
   // handoff §2): past the landing there is no second form and no submit — the
   // day re-composes on its own when an adjustment settles.
@@ -1862,17 +1864,38 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     return share ? publishedDayHref(share.publication.ref, lang) : null;
   };
   async function shareDay() {
-    const href = exactShareHref();
-    if (!href) { setSharePublication(null); return; }
+    const share = matchingSharePublication();
+    const href = share && publishedDayHref(share.publication.ref, lang);
+    if (!share || !href) {
+      if (shareExpired && lastEntryRef.current) setShareOutcome({ entry: lastEntryRef.current, kind: "gone", omitted: 0 });
+      setSharePublication(null);
+      return;
+    }
     const url = new URL(href, window.location.origin).href;
+    const { entry, publication } = share;
+    setShareOutcome(null);
+    // The link works already; Share is what makes the server keep it. Copy at
+    // once, while the press still permits it, and let the answer follow.
+    const keeping = keepSharedDay(publication.ref, { signal: AbortSignal.timeout(8000) });
+    let copied = true;
     try {
       await navigator.clipboard.writeText(url);
       setShareCopied(true);
       window.setTimeout(() => setShareCopied(false), 2500);
-    } catch {
-      window.prompt(t("Kopiera länken:", "Copy the link:"), url);
+    } catch { copied = false; }
+    const kept = await keeping;
+    setShareOutcome({ entry, kind: kept.kind, omitted: publication.omitted_live_event_count ?? 0 });
+    if (kept.kind === "gone") {
+      setShareCopied(false);
+      setSharePublication(current => current?.publication.ref === publication.ref ? null : current);
+      return;
     }
+    if (kept.kind === "kept") setSharePublication(current => current?.publication.ref === publication.ref
+      ? { ...current, publication: { ...current.publication, expires_at: kept.expires_at } } : current);
+    if (!copied) window.prompt(t("Kopiera länken:", "Copy the link:"), url);
   }
+  // A finished day that nobody shared is stored for a shorter time than a page can stay open.
+  const shareExpired = Boolean(sharePublication && sharePublication.entry === lastEntryRef.current && !readyPublishedDay(sharePublication.publication));
   const canShare = Boolean(exactShareHref());
 
   const isSaved = savedDays.some((entry) => isSavedEntryVersion(entry, lastEntryRef.current));
@@ -3286,6 +3309,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const sharePending = !canShare && liveFollowing && completedLive?.day !== safeResponse &&
     phase === "done" && !dayIsStale && !anchorIsPosition && !restoredAt;
   const sharingPendingNote = t("Delning blir klar strax", "Sharing will be ready shortly");
+  const shareAnswer = shareOutcome && shareOutcome.entry === lastEntryRef.current ? shareOutcome : null;
+  const sharingNote = shareAnswer?.kind === "gone" || (!canShare && shareExpired)
+    ? t("Exakt delning är inte tillgänglig: länken till dagen har gått ut. Bygg om dagen för att dela den.", "Exact sharing is unavailable: this day's link has expired. Rebuild the day to share it.")
+    : !canShare ? sharePending ? undefined : sharingUnavailableNote
+    : shareAnswer ? [
+      shareAnswer.kind === "unkept" && t("Länken fungerar just nu, men kunde inte sparas i sju dagar. Dela igen om en stund.", "The link works for now, but could not be kept for seven days. Share again in a while."),
+      shareAnswer.omitted > 0 && t(
+        `Den delade dagen saknar ${shareAnswer.omitted} Live-evenemang, eftersom ${shareAnswer.omitted === 1 ? "dess länk" : "deras länkar"} inte kunde kontrolleras för delning.`,
+        `The shared day leaves out ${shareAnswer.omitted} Live ${shareAnswer.omitted === 1 ? "event, because its link" : "events, because their links"} could not be checked for sharing.`),
+    ].filter(Boolean).join(" ") || undefined
+    : undefined;
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
@@ -3734,7 +3768,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           {canShare && <button type="button" onClick={shareDay} className={buttonClass("secondary", "min-h-11 px-3 text-13")}>
             {shareCopied ? t("Kopierad", "Copied") : t("Dela dagen", "Share this day")}
           </button>}
-          {!canShare && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharePending ? sharingPendingNote : sharingUnavailableNote}</p>}
+          {(sharePending || sharingNote) && <p className="mt-2 text-13 leading-relaxed text-parranda-ink-meta" role="status">{sharePending ? sharingPendingNote : sharingNote}</p>}
           <button type="button" onClick={clearCommitments} className={buttonClass("secondary", "mt-3 min-h-11 px-4 text-13")}>
             {t("Börja om", "Start over")}
           </button>
@@ -3849,7 +3883,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               publishedStart={publishedStart}
               publishedEnd={publishedEnd}
               stale={staleNotice === "updating"}
-              sharingNote={canShare || sharePending ? undefined : sharingUnavailableNote}
+              sharingNote={sharingNote}
               sharePendingNote={sharePending ? sharingPendingNote : undefined}
               saveError={saveFailed ? t("Dagen kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring och försök igen.", "Couldn't save this day on this device. Free up space or allow storage, then try again.") : undefined}
             />

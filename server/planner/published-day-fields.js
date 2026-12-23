@@ -204,7 +204,9 @@ const fields = {
   BrowseBucket: { ranked_event_count: r('count'), highlight_count: r('count'), more_count: r('count'), hidden_count: r('count'), more: r(array('Event',0,18)) },
   Browse: { contract: r(enumeration('live_event_browse_v1')), max_rows_per_bucket: r(enumeration(24)), tonight: r('BrowseBucket'), this_week: r('BrowseBucket') },
   LiveEvents: { selected_date: o('date'), coverage: r(enumeration('covered','uncovered','unavailable')), pending: o('bool'), feed: n('Feed'),
-    feeds: o(array('Feed')), acquisition: r('Acquisition'), tonight: r(array('Event',0,6)), this_week: r(array('Event',0,6)), browse: o('Browse') },
+    feeds: o(array('Feed')), acquisition: r('Acquisition'), tonight: r(array('Event',0,6)), this_week: r(array('Event',0,6)), browse: o('Browse'),
+    // How many listed events this shared copy leaves out (published-live-rows.js).
+    omitted_event_count: o('count') },
   Result: { days: r(array('Day',1,1)), place_structure: o('PlaceStructure'), live_events: o('LiveEvents'), agnostic_route_output_experiment: r('Experiment') },
 };
 
@@ -423,6 +425,7 @@ function validateObject(type,value) {
   if (type === 'LiveEvents') {
     const health = value.acquisition.source_health;
     const surfaced = value.tonight.length + value.this_week.length;
+    if (value.omitted_event_count === 0) refuse();
     if (health.surfaced_event_count !== surfaced || (health.result === 'empty' && (surfaced > 0 || health.accepted_event_count > 0))) refuse();
     if (value.browse) for (const key of ['tonight','this_week']) {
       const bucket = value.browse[key];

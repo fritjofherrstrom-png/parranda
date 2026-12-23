@@ -285,10 +285,10 @@ test('a later actual applied upgrade cannot reuse the previous events-only Share
     const original = await relay(h, backend.server, call);
     assert.equal(original.live_events.pending, true);
     await backend.complete();
-    const counts = backend.counts();
     await h.clock.advance(2000);
     const terminal = await relay(h, backend.server, h.fetchMock.calls.filter(c => c.url === '/api/planner-live-completion').at(-1));
-    assert.equal(terminal.day_snapshot.state, 'unavailable');
+    const counts = backend.counts();
+    assert.equal(terminal.day_snapshot.omitted_live_event_count, 1);
     const upgrade = await relay(h, backend.server, h.fetchMock.calls.filter(c => c.url === '/api/planner-live-route-upgrade').at(-1));
     assert.equal(upgrade.live_route_upgrade.state, 'applied');
     assert.ok(h.text().includes('Original concert'));
@@ -297,10 +297,30 @@ test('a later actual applied upgrade cannot reuse the previous events-only Share
     assert.equal(JSON.stringify(h.readStorage(LAST_KEY)).includes(completed.day_snapshot.ref), false);
     assert.equal(h.window.location.href.includes(completed.day_snapshot.ref), false);
     assert.equal(await readFile(oldFile, 'utf8'), oldBytes, 'old record/ref remains byte-identical');
-    assert.deepEqual(backend.counts(), counts, 'completion and upgrade add no acquisition or publication');
-    assert.equal(counts.puts, 1);
+    assert.deepEqual(backend.counts(), counts, 'the upgrade adds no acquisition or publication');
+    assert.equal(counts.puts, 2, 'one for each day before its upgrade');
   } finally { await h.unmount(); }
 });
+
+// Sender and recipient both read how many events the shared copy leaves out.
+async function sharedWithoutTheEvent(h, backend, terminal) {
+  Object.defineProperty(h.window.navigator, 'clipboard', { value: { writeText: async () => {} } });
+  await click(h, button(h, /^Share/));
+  const { ref, created_at, expires_at } = terminal.day_snapshot;
+  await h.act(() => h.fetchMock.calls.find(c => c.method === 'POST' && c.url === `/api/shared-days/${ref}`)
+    .resolveResponse(new Response(JSON.stringify({ version: 1, state: 'ready', ref, created_at, expires_at }), { status: 200 })));
+  assert.match(h.text(), /The shared day leaves out 1 Live event, because its link could not be checked for sharing/);
+  assert.ok(h.text().includes('Original concert'), 'the sender keeps the event');
+  const envelope = (await request(backend.server, { method: 'GET', url: `/api/shared-days/${ref}` })).body;
+  assert.ok(!JSON.stringify(envelope).includes('Original concert'));
+  assert.equal(parsePublishedDay(envelope, { ref, decision }).entry.safeResponse.live_events.omitted_event_count, 1);
+  const recipient = await mountPlanner({ url: `http://localhost/anywhere?snapshot=${ref}&lang=en` });
+  try {
+    await recipient.fetchMock.respond(recipient.fetchMock.calls[0], envelope);
+    assert.match(recipient.text(), /1 event was left out when this day was shared/);
+    assert.doesNotMatch(recipient.text(), /list no events|No verified events|Nothing verified/, 'never described as a quiet calendar');
+  } finally { await recipient.unmount(); }
+}
 
 for (const failure of ['store', 'unsupported-url']) test(`real terminal ${failure} leaves visible Live usable with truthful sharing refusal`, async t => {
   const date = new Date().toISOString().slice(0,10);
@@ -311,12 +331,16 @@ for (const failure of ['store', 'unsupported-url']) test(`real terminal ${failur
     const original = await relay(h, backend.server, h.fetchMock.calls[0]);
     await backend.complete(); await h.clock.advance(2000);
     const terminal = await relay(h, backend.server, h.fetchMock.calls.find(c => c.url === '/api/planner-live-completion'));
-    assert.equal(terminal.day_snapshot.state, 'unavailable');
+    const shareable = failure === 'unsupported-url';
+    assert.equal(terminal.day_snapshot.state, shareable ? 'ready' : 'unavailable');
     assert.equal(terminal.live_events.acquisition.source_health.status, 'healthy');
     assert.deepEqual(h.readStorage(LAST_KEY).safeResponse.live_events, terminal.live_events);
     assert.deepEqual(h.readStorage(LAST_KEY).safeResponse.days, original.days);
-    assert.ok(!button(h, /^Share/));
-    assert.match(h.text(), /Exact sharing is unavailable/);
+    if (shareable) await sharedWithoutTheEvent(h, backend, terminal);
+    else {
+      assert.ok(!button(h, /^Share/));
+      assert.match(h.text(), /Exact sharing is unavailable/);
+    }
     const upgrade = h.fetchMock.calls.find(c => c.url === '/api/planner-live-route-upgrade');
     assert.ok(upgrade);
     const result = await relay(h, backend.server, upgrade);
@@ -326,7 +350,7 @@ for (const failure of ['store', 'unsupported-url']) test(`real terminal ${failur
       assert.ok(h.text().includes('Original concert'));
       assert.ok(!button(h, /^Share/), 'applied route never inherits an events-only ref');
       assert.match(h.text(), /Exact sharing is unavailable/);
-      assert.equal(backend.counts().puts, 0);
+      assert.equal(backend.counts().puts, 1);
     } else {
       assert.equal(result.live_route_upgrade.state, 'not_eligible');
       assert.equal(backend.counts().puts, 1);

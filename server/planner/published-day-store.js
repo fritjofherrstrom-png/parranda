@@ -165,7 +165,7 @@ function ownedTemporary(name) {
 }
 
 // Linux descriptor-relative paths pin each opened directory against path swaps.
-async function openStorage(directory, create) {
+async function openStorage(directory, namespace, create) {
   let current = await fs.open(path.parse(directory).root, DIR_FLAGS);
   try {
     for (const component of directory.split(path.sep).filter(Boolean)) {
@@ -174,10 +174,10 @@ async function openStorage(directory, create) {
       await previous.close();
     }
     if (create) {
-      await fs.mkdir(`${anchor(current)}/published-days-v1`, { mode: 0o700 }).catch(error => { if (error.code !== "EEXIST") throw error; });
+      await fs.mkdir(`${anchor(current)}/${namespace}`, { mode: 0o700 }).catch(error => { if (error.code !== "EEXIST") throw error; });
       await current.sync();
     }
-    const storage = await fs.open(`${anchor(current)}/published-days-v1`, DIR_FLAGS);
+    const storage = await fs.open(`${anchor(current)}/${namespace}`, DIR_FLAGS);
     try {
       const stat = await storage.stat();
       if ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid()) reject("storage_unavailable");
@@ -221,7 +221,7 @@ async function removeRecord(storage, name, expected) {
 
 function resolveConfig(options) {
   if (!isPlainObject(options)) reject("invalid_config");
-  const defaults = { clock: () => Date.now(), ttlMs: 7 * 24 * 60 * 60 * 1000, maxEntries: 256, maxTotalBytes: 64 * 1024 * 1024, maxEntryBytes: 1024 * 1024 };
+  const defaults = { namespace: "published-days-v1", evictOldest: false, clock: () => Date.now(), ttlMs: 7 * 24 * 60 * 60 * 1000, maxEntries: 256, maxTotalBytes: 64 * 1024 * 1024, maxEntryBytes: 1024 * 1024 };
   const config = {};
   for (const key of ["directory", ...Object.keys(defaults)]) {
     const descriptor = Object.getOwnPropertyDescriptor(options, key);
@@ -229,6 +229,7 @@ function resolveConfig(options) {
     config[key] = descriptor?.value === undefined ? defaults[key] : descriptor.value;
   }
   if (typeof config.directory !== "string" || config.directory.length === 0 || config.directory.includes("\0") || typeof config.clock !== "function" || isProxy(config.clock)) reject("invalid_config");
+  if (typeof config.namespace !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(config.namespace) || typeof config.evictOldest !== "boolean") reject("invalid_config");
   for (const key of ["ttlMs", "maxEntries", "maxTotalBytes", "maxEntryBytes"]) {
     if (!Number.isSafeInteger(config[key]) || config[key] <= 0) reject("invalid_config");
   }
@@ -296,6 +297,11 @@ function clockMs(clock, ttlMs = 0) {
  * Abandoned temporaries/corruption may require operator cleanup. There is no
  * memory cache, fallback, TTL renewal, timer, process or listener.
  *
+ * adopt(record) stores a record a sibling store read back (its frozen `body`),
+ * under the SAME ref and created_at, with a full new lifetime from now. It
+ * resolves like put. A ref already kept here is returned as it stands, so
+ * repeating it never renews an expiry. Never pass it a public request body.
+ *
  * Numeric options are positive safe integers, without coercion or clamping.
  * Entry bytes include the complete UTF-8 envelope; aggregate bytes count all
  * owned disk entries conservatively, including hard links. The smaller bound
@@ -303,38 +309,44 @@ function clockMs(clock, ttlMs = 0) {
  *
  * @param {object} options
  * @param {string} options.directory Existing cache root, not the namespace child.
+ * @param {string} [options.namespace='published-days-v1'] Private child directory.
+ * @param {boolean} [options.evictOldest=false] When a bound is reached, remove the
+ *   oldest valid records instead of refusing the new one. Only for records
+ *   nobody was promised.
  * @param {function(): number} [options.clock=Date.now] Epoch MILLISECONDS as a
  *   safe integer, not a Date/string. Throwing/invalid clocks fail closed.
  * @param {number} [options.ttlMs=604800000] Absolute lifetime from creation.
  * @param {number} [options.maxEntries=256] Owned finals and abandoned temporaries.
  * @param {number} [options.maxTotalBytes=67108864] Aggregate owned disk bytes.
  * @param {number} [options.maxEntryBytes=1048576] Full serialized envelope bytes.
- * @returns {{put: function(object): Promise<object>, read: function(*): Promise<object>}}
+ * @returns {{put: function(object): Promise<object>, adopt: function(object): Promise<object>, read: function(*): Promise<object>}}
  */
 function createPublishedDayStore(options = {}) {
   let config;
   try { config = resolveConfig(options); } catch {
     return {
       async put() { return { state: "unavailable", reason: "invalid_config" }; },
+      async adopt() { return { state: "unavailable", reason: "invalid_config" }; },
       async read(ref) { return validPublishedDayRef(ref) ? unavailableRead() : { status: 400, body: { error: "invalid_day_snapshot_ref" } }; },
     };
   }
-  const { directory, clock, ttlMs, maxEntryBytes, maxEntries, maxTotalBytes } = config;
+  const { directory, namespace, evictOldest, clock, ttlMs, maxEntryBytes, maxEntries, maxTotalBytes } = config;
   const root = path.resolve(directory);
-  async function persist(copied) {
+  async function persist(copied, original) {
     let storage;
     let temporary;
     try {
-      const ref = randomBytes(24).toString("hex");
+      const ref = original ? original.ref : randomBytes(24).toString("hex");
       const now = clockMs(clock, ttlMs);
-      const snapshot = { version: 1, ref, created_at: new Date(now).toISOString(), expires_at: new Date(now + ttlMs).toISOString() };
+      const snapshot = { version: 1, ref, created_at: original ? original.created_at : new Date(now).toISOString(), expires_at: new Date(now + ttlMs).toISOString() };
       const bytes = JSON.stringify({ ...snapshot, ...copied });
       if (Buffer.byteLength(bytes) > maxEntryBytes) return { state: "unavailable", reason: "entry_too_large" };
-      storage = await openStorage(root, true);
+      storage = await openStorage(root, namespace, true);
       const names = await boundedNames(storage);
       let count = 0;
       let totalBytes = 0n;
       let removed = 0;
+      const evictable = [];
       for (const name of names) {
         const existingRef = finalRef(name);
         if (!existingRef && !ownedTemporary(name)) continue;
@@ -348,9 +360,24 @@ function createPublishedDayStore(options = {}) {
           removed += 1;
           continue;
         }
+        if (loaded && existingRef === ref) {
+          const { created_at, expires_at } = loaded.body;
+          return { state: "ready", snapshot: { version: 1, ref, created_at, expires_at } };
+        }
+        if (loaded && evictOldest) evictable.push({ name, stat: loaded.stat, at: Date.parse(loaded.body.created_at) });
         count += 1;
         if (!Number.isSafeInteger(stat.size)) reject("storage_unavailable");
         totalBytes += BigInt(stat.size);
+      }
+      // A record that could never fit must not empty the space on its way out.
+      if (Buffer.byteLength(bytes) > maxTotalBytes) return { state: "unavailable", reason: "quota_exceeded" };
+      evictable.sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : 1));
+      while (evictable.length && (count >= maxEntries || totalBytes + BigInt(Buffer.byteLength(bytes)) > BigInt(maxTotalBytes))) {
+        const oldest = evictable.shift();
+        await removeRecord(storage, oldest.name, oldest.stat);
+        count -= 1;
+        removed += 1;
+        totalBytes -= BigInt(oldest.stat.size);
       }
       if (count >= maxEntries || totalBytes + BigInt(Buffer.byteLength(bytes)) > BigInt(maxTotalBytes)) return { state: "unavailable", reason: "quota_exceeded" };
       if (names.length - removed >= MAX_NAMESPACE_ENTRIES) reject("namespace_excessive");
@@ -382,7 +409,7 @@ function createPublishedDayStore(options = {}) {
       let storage;
       try {
         const now = clockMs(clock);
-        storage = await openStorage(root, false);
+        storage = await openStorage(root, namespace, false);
         const loaded = await loadRecord(storage, ref, maxEntryBytes);
         if (Date.parse(loaded.body.expires_at) <= now) {
           await removeRecord(storage, `${ref}.json`, loaded.stat).catch(() => {});
@@ -402,6 +429,16 @@ function createPublishedDayStore(options = {}) {
       try { copied = copyPublication(publication, maxEntryBytes); }
       catch (error) { return { state: "unavailable", reason: error instanceof StoreError ? error.reason : "invalid_publication" }; }
       return serialize(root, () => persist(copied));
+    },
+    async adopt(record) {
+      let copied;
+      let original;
+      try {
+        validateEnvelope(record, record?.ref, maxEntryBytes);
+        original = { ref: record.ref, created_at: record.created_at };
+        copied = copyPublication(record, maxEntryBytes);
+      } catch (error) { return { state: "unavailable", reason: error instanceof StoreError ? error.reason : "invalid_publication" }; }
+      return serialize(root, () => persist(copied, original));
     },
     read,
   };

@@ -17,7 +17,7 @@ import { buttonClass, panelCard, pressable } from "../shared/ui";
 import { liveRelevanceSentence, type Lang, type Translate } from "./copy";
 import LiveEventSummary from "./LiveEventSummary";
 import EventOccurrences from "./EventOccurrences";
-import { liveEndedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
+import { liveEndedSentence, liveOmittedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
 import { suggestLiveRouteEnd, type LiveRouteSuggestionContext } from "../../lib/live-stop-choice.mjs";
 import { currentPulseRows, eventBoardClock, pulseBrowseBuckets, pulseRowsWithoutOccurrence } from "../../lib/pulse-view.mjs";
 import type { LiveEvents, PulseEvent } from "./types";
@@ -102,7 +102,8 @@ export default function LiveCard({
   const hasSelectedDayListings = offer || listedRows.length > 0 || wovenNames.length > 0 ||
     Boolean(liveEvents?.browse?.tonight?.hidden_count);
   const hasWeekListings = pulseBuckets.thisWeek.length > 0 || browse.thisWeek.length > 0;
-  const showSelectedDayStatus = shownDate && !hasSelectedDayListings && hasWeekListings &&
+  const omitted = liveOmittedSentence(liveEvents, lang);
+  const showSelectedDayStatus = shownDate && !omitted && !hasSelectedDayListings && hasWeekListings &&
     (pulseState === "ok" || pulseState === "partial");
   const exploreLabel = startsWithWeek && showSelectedDayStatus
     ? t("Se kommande 7 dagar", "See next 7 days")
@@ -117,7 +118,7 @@ export default function LiveCard({
   const hasBody = boardRows.length > 0 || Boolean(offer && suggestion) || wovenNames.length > 0 ||
     Boolean(showDay && dayflow?.weather?.headline) || Boolean(clothing) ||
     ["uncovered", "pending", "soft_empty", "rejected_empty", "unavailable", "partial"].includes(pulseState) ||
-    Boolean(showSelectedDayStatus) || allEnded || Boolean(pulseSources);
+    Boolean(showSelectedDayStatus) || allEnded || Boolean(omitted) || Boolean(pulseSources);
   // One control opens the sheet: a pill in the heading row, in Live's colour,
   // never a second filled button. The card's one filled action is "Plan with
   // this event", and only when that offer exists. Inside the aside row the
@@ -272,6 +273,9 @@ export default function LiveCard({
             })}
           </ul>
         </div>
+      )}
+      {omitted && (
+        <p className={pulseState === "omitted" ? stateCopy : "mt-3 text-13 leading-relaxed text-parranda-ink-meta"}>{omitted}</p>
       )}
       {pulseState === "partial" && (
         <p className="mt-3 text-13 leading-relaxed text-parranda-ink-meta">
