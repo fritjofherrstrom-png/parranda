@@ -1,17 +1,10 @@
-const CACHE_NAME = "parranda-v36";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./styles.css?v=26",
-  "./script.js?v=39",
-  "./ux-pass1.js?v=10",
-  "./manifest.webmanifest",
-  "./vendor/leaflet/leaflet.css",
-  "./vendor/leaflet/leaflet.js",
-  "./assets/icons/icon-192.png",
-  "./assets/icons/icon-512.png",
-  "./assets/icons/icon-maskable-512.png",
-];
+// Keeps the two pages, their bundles and seen place photos on the device, so a
+// day that was opened once also opens without a network. The day itself lives
+// in the page's own storage; answers from /api/ are never kept or replayed.
+const CACHE_NAME = "parranda-v37";
+const MAX_ENTRIES = 120;
+const SLOW_NETWORK_MS = 6000;
+const KEPT_PAGES = new Set(["/", "/anywhere"]);
 
 // Place photos (/media/, docs/PLACE_MEDIA.md): network-first in their own
 // bounded cache, so a photo the server no longer serves (404/410) also leaves
@@ -19,59 +12,86 @@ const APP_SHELL = [
 const MEDIA_CACHE_NAME = "parranda-media-v1";
 const MEDIA_CACHE_MAX_ENTRIES = 200;
 
-const DYNAMIC_CACHEABLE_HOSTS = new Set([
-  "fonts.googleapis.com",
-  "fonts.gstatic.com",
-  "tile.openstreetmap.org",
-]);
+// The newest HTML per page, held back until the page reports that everything
+// it uses is stored. A half-fetched release never replaces a working copy.
+const freshPages = new Map();
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)),
-  );
-  self.skipWaiting();
-});
+self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
+    caches.keys()
+      .then((keys) => Promise.all(
         keys
           .filter((key) => key !== CACHE_NAME && key !== MEDIA_CACHE_NAME)
           .map((key) => caches.delete(key)),
-      ),
-    ),
+      ))
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
-async function cacheFirst(request) {
-  const cached = await caches.match(request);
+// One copy per page and language. Places, positions and share links in the
+// address are never written down here.
+function pageKey(url, lang = /^sv(-|$)/i.test(url.searchParams.get("lang") || "") ? "sv" : "en") {
+  return KEPT_PAGES.has(url.pathname) ? `/__page${url.pathname}?lang=${lang}` : null;
+}
 
-  if (cached) {
-    return cached;
-  }
+function isUsablePage(response) {
+  return response.ok && !response.redirected && (response.headers.get("content-type") || "").includes("text/html");
+}
 
-  const response = await fetch(request);
+async function keptPage(url) {
   const cache = await caches.open(CACHE_NAME);
-  cache.put(request, response.clone());
+  for (const key of [pageKey(url), pageKey(url, "en"), pageKey(url, "sv")]) {
+    const page = await cache.match(key);
+    if (page) return page;
+  }
+  return undefined;
+}
+
+async function networkFirstPage(request, url) {
+  const network = fetch(request).then(async (response) => {
+    if (isUsablePage(response)) freshPages.set(pageKey(url), response.clone());
+    return response.status >= 500 ? (await keptPage(url)) || response : response;
+  });
+  network.catch(() => {});
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(resolve, SLOW_NETWORK_MS); })
+    .then(async () => (await keptPage(url)) || network);
+  try {
+    return await Promise.race([network, slow]);
+  } catch (error) {
+    const kept = await keptPage(url);
+    if (kept) return kept;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok) await cache.put(request, response.clone());
   return response;
 }
 
-async function staleWhileRevalidate(request) {
+async function keepPage(address, assets) {
+  const url = new URL(address, self.location.origin);
+  const key = url.origin === self.location.origin && pageKey(url);
+  if (!key) return;
+  const bundles = assets
+    .map((asset) => new URL(asset, self.location.origin))
+    .filter((asset) => asset.origin === self.location.origin && asset.pathname.startsWith("/_astro/"));
+  const stored = await Promise.all(bundles.map((asset) => cacheFirst(new Request(asset))));
+  const page = freshPages.get(key) || await fetch(url);
+  freshPages.delete(key);
+  if (!stored.every((response) => response.ok) || !isUsablePage(page)) return;
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
-
-  const networkPromise = fetch(request)
-    .then((response) => {
-      if (response.ok || response.type === "opaque") {
-        cache.put(request, response.clone());
-      }
-      return response;
-    })
-    .catch(() => cached);
-
-  return cached || networkPromise;
+  await cache.put(key, page);
+  await trimCache(cache, MAX_ENTRIES);
 }
 
 async function trimCache(cache, maxEntries) {
@@ -104,37 +124,28 @@ async function networkFirstMedia(request) {
   return (await cache.match(request)) || response;
 }
 
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "parranda:keep-page" || !Array.isArray(event.data.assets)) return;
+  event.waitUntil(keepPage(event.data.url, event.data.assets).catch(() => {}));
+});
+
+// Everything not named here goes to the network as if there were no worker.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
-
-  if (request.method !== "GET") {
-    return;
-  }
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(() => caches.match("./index.html")),
-    );
+    if (KEPT_PAGES.has(url.pathname)) event.respondWith(networkFirstPage(request, url));
     return;
   }
 
-  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
-    event.respondWith(fetch(request));
-    return;
-  }
-
-  if (url.origin === self.location.origin && url.pathname.startsWith("/media/")) {
+  if (url.pathname.startsWith("/media/")) {
     event.respondWith(networkFirstMedia(request));
     return;
   }
 
-  if (url.origin === self.location.origin) {
+  if (url.pathname.startsWith("/_astro/")) {
     event.respondWith(cacheFirst(request));
-    return;
-  }
-
-  if (DYNAMIC_CACHEABLE_HOSTS.has(url.hostname)) {
-    event.respondWith(staleWhileRevalidate(request));
   }
 });
