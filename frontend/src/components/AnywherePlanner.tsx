@@ -3332,7 +3332,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const shareLinkField = shareAnswer?.url && shareAnswer.kind !== "gone" ? (
     <input data-share-link="" type="text" readOnly value={shareAnswer.url} aria-label={t("Länk till dagen", "Link to the day")}
       onFocus={event => event.currentTarget.select()}
-      className="mb-2 block min-h-11 w-full rounded-xl border border-parranda-line bg-transparent px-3 text-15 text-parranda-ink" />
+      className="mb-2 block min-h-11 w-full rounded-xl border-line border-parranda-line bg-transparent px-3 text-15 text-parranda-ink" />
   ) : null;
   const sharingAnswer = shareLinkField ? <>{shareLinkField}{sharingNote}</> : sharingNote;
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;

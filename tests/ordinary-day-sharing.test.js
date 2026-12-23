@@ -166,7 +166,9 @@ test('a day that rests on an unproven event is still refused', () => {
   for (const id of ['event', 'child']) assert.equal(liveForSharing(day({ id: 'stop', event_id: id }), {}), null, 'a stop');
   for (const id of ['live:whole', 'live:child']) {
     assert.equal(liveForSharing(day({ id: 'stop', live_occurrence_id: id }), {}), null, 'a stop');
-    assert.equal(liveForSharing({ ...day(), place_structure: { evening_event: { live_occurrence_id: id } } }, {}), null, 'the evening event');
+    const evening = facts => ({ ...day(), place_structure: { district_day: { evening_event: { live_occurrence_id: id, ...facts } } } });
+    assert.equal(liveForSharing(evening({ woven_into_route: true }), {}), null, 'the evening event the route goes to');
+    assert.equal(liveForSharing(evening(), {}).changes.place_structure.district_day.evening_event, null, 'a tip beside the day is left out with its row');
     assert.equal(liveForSharing(day(), { liveEventChoices: [{ occurrence_id: id, action: 'remove' }] }), null, 'a choice the visitor made');
   }
 });
