@@ -12,7 +12,7 @@ import { useLiveClock } from "./useLiveClock";
 import type { RefObject } from "react";
 import { nextSourceDate, type LiveFallback } from "./useLiveFallback";
 import { liveDateLabel } from "../../lib/live-event-query.mjs";
-import { eventTiming, liveEventRelevance } from "../../lib/pulse-view.mjs";
+import { currentPulseRows, eventProgress, eventTiming, liveEventRelevance } from "../../lib/pulse-view.mjs";
 import { liveEventTags, liveNavigationGroups, type LiveNavigationRow, type LiveSheetSort } from "../../lib/live-navigation.mjs";
 import type { LiveEventScope } from "../../lib/live-event-query.mjs";
 import { CloseIcon, LocationIcon } from "../shared/icons";
@@ -22,7 +22,7 @@ import { liveTagLabels } from "../../lib/live-tags.mjs";
 import { liveRelevanceSentence, nearbyDistanceLabel, type Lang, type Translate } from "./copy";
 import LiveEventSummary from "./LiveEventSummary";
 import EventOccurrences from "./EventOccurrences";
-import { liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
+import { liveEndedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
 import type { LiveEvents, LiveFailure, LiveSourceHealth, PulseEvent } from "./types";
 
 type SheetState = "hidden" | "uncovered" | "pending" | "unavailable" | "partial" | "ok" | "rejected_empty" | "soft_empty";
@@ -112,13 +112,25 @@ export default function LiveSheet({
   closeRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
-  const sheetEvents: PulseEvent[] = liveSheetTime === "tonight" ? sheetBuckets.tonight : sheetBuckets.thisWeek;
-  const sheetMoreEvents: PulseEvent[] = liveSheetTime === "tonight" ? sheetBrowseBuckets.tonight : sheetBrowseBuckets.thisWeek;
-  const now = useLiveClock([...sheetEvents, ...sheetMoreEvents]);
+  const listedToday = [...sheetBuckets.tonight, ...sheetBrowseBuckets.tonight];
+  const now = useLiveClock([...listedToday, ...sheetBuckets.thisWeek, ...sheetBrowseBuckets.thisWeek]);
+  // What is still ahead fills the highlights' places when a highlight has ended.
+  const shownDate = sheetLiveEvents?.selected_date ?? null;
+  const currentToday = currentPulseRows(listedToday, now, shownDate);
+  const highlightCount = sheetBuckets.tonight.length;
+  const sheetEvents: PulseEvent[] = liveSheetTime === "tonight" ? currentToday.slice(0, highlightCount) : sheetBuckets.thisWeek;
+  const sheetMoreEvents: PulseEvent[] = liveSheetTime === "tonight" ? currentToday.slice(highlightCount) : sheetBrowseBuckets.thisWeek;
+  const todayEnded = listedToday.length > 0 && currentToday.length === 0;
   // Relevance is claimed only where the server established it for the
   // current picks: matched rows get the picks heading, every other row
   // (the reserved local discovery included) is listed as "other".
   const navigation = liveNavigationGroups(sheetEvents, sheetMoreEvents, { sort: liveSheetSort, selectedPreferences: selected });
+  // By time lists every stated date of a run, so today's own rows are checked here too.
+  const dateGroups = navigation.dates.map(group => group.date !== shownDate ? group : { ...group,
+    rows: group.rows.flatMap(row => currentPulseRows([row.event], now, shownDate).map(event => ({ ...row, event }))),
+  }).filter(group => group.rows.length > 0);
+  const fallbackEvents = liveFallback?.kind === "wider"
+    ? currentPulseRows(liveFallback.events, now, liveFallback.selectedDate) : liveFallback?.events ?? [];
   const choice = (event: PulseEvent, label: string, rowDate = planningDate) => planningAvailable && onPlanOccurrence &&
     rowDate === planningDate && selectableLiveOccurrenceId(event, planningDate) ? (
       <button type="button" onClick={() => onPlanOccurrence(event, label)}
@@ -126,8 +138,10 @@ export default function LiveSheet({
         {t("Planera med evenemanget", "Plan with this event")}
       </button>
     ) : null;
-  const sheetRow = (ev: PulseEvent, i: number, titleClassName: string, timingDate = sheetLiveEvents?.selected_date,
+  const sheetRow = (ev: PulseEvent, i: number, titleClassName: string, rowDate = sheetLiveEvents?.selected_date,
     navigationRow?: LiveNavigationRow<PulseEvent>) => {
+    // A run in the coming week whose session today is over names its next one.
+    const timingDate = liveSheetTime === "week" && eventProgress(ev, now, rowDate) === "ended" ? undefined : rowDate;
     const displayProgram = ev.display_group_kind === "source_program";
     const relevance = liveRelevanceSentence(liveEventRelevance(navigationRow?.series || ev, selected), lang, t);
     const distance = nearbyDistanceLabel(ev, lang);
@@ -345,7 +359,7 @@ export default function LiveSheet({
           ) : sheetEvents.length > 0 || sheetMoreEvents.length > 0 ? (
             <div className="flex flex-col gap-3">
               {liveSheetSort === "by_time" ? <>
-                {navigation.dates.map(group => dateSection(liveDateLabel(group.date, lang), group.rows))}
+                {dateGroups.map(group => dateSection(liveDateLabel(group.date, lang), group.rows))}
                 {navigation.ranges.length > 0 && dateSection(t("Källans datumintervall", "Source date ranges"), navigation.ranges)}
                 {navigation.undated.length > 0 && dateSection(t("Datum ej angivet", "Date not specified"), navigation.undated)}
               </> : <>
@@ -385,7 +399,9 @@ export default function LiveSheet({
                 {/* An empty display is not proof of an empty calendar. Use the
                     same collection states as the Live card before describing
                     a genuinely empty selected period. */}
-                {sheetPulseState === "rejected_empty"
+                {liveSheetTime === "tonight" && todayEnded
+                    ? liveEndedSentence(sheetLiveEvents, lang)
+                    : sheetPulseState === "rejected_empty"
                     ? liveRejectedSentence(sheetLiveEvents, lang)
                     : sheetPulseState === "soft_empty"
                         ? t("Källorna svarade men listar inga händelser för perioden.", "The sources responded but list no events for this period.")
@@ -415,7 +431,7 @@ export default function LiveSheet({
                   {t("Visa följande dagar", "Show following days")}
                 </button>
               )}
-              {liveSheetTime === "week" && sheetBuckets.tonight.length > 0 && (
+              {liveSheetTime === "week" && currentToday.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setLiveSheetTime("tonight")}
@@ -436,15 +452,16 @@ export default function LiveSheet({
               </h4>
               {liveFallback.status === "checking" ? <p role="status">{t("Kollar det större området…", "Checking the wider area…")}</p>
                 : liveFallback.status === "unconfirmed" ? <p>{t("Det större området kunde inte bekräftas just nu.", "The wider area could not be confirmed right now.")}</p>
-                : liveFallback.events.length > 0 ? <ul className="flex flex-col gap-3">
-                  {liveFallback.events.map((ev, i) => {
+                : fallbackEvents.length > 0 ? <ul className="flex flex-col gap-3">
+                  {fallbackEvents.map((ev, i) => {
                     const date = liveFallback.kind === "following" ? nextSourceDate(ev, liveFallback.selectedDate) : null;
                     return <li key={ev.id ?? i} className="flex flex-col gap-1">
                       {date && <span className="type-data text-xs font-semibold text-parranda-live">{liveDateLabel(date, lang)}</span>}
                       <ul>{sheetRow(ev, i, "font-bold", date || liveFallback.selectedDate)}</ul>
                     </li>;
                   })}
-                </ul> : <p>{t("Inga verifierade händelser listades samma dag i det större området.", "No verified same-day events were listed in the wider area.")}</p>}
+                </ul> : liveFallback.events.length > 0 ? <p>{liveEndedSentence(null, lang)}</p>
+                : <p>{t("Inga verifierade händelser listades samma dag i det större området.", "No verified same-day events were listed in the wider area.")}</p>}
               {liveFallback.partial && <p className="text-xs text-parranda-ink-meta">
                 {t("Vissa källor kunde inte läsas. De här träffarna är verifierade, men listan kan vara ofullständig.", "Some sources could not be read. These events are verified, but the list may be incomplete.")}
               </p>}

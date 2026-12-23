@@ -356,9 +356,8 @@ test("service worker registration is root-scoped for nested city routes", () => 
 
   assert.match(source, /navigator\.serviceWorker\.register\("\/sw\.js", \{ scope: "\/" \}\)/);
   assert.doesNotMatch(source, /navigator\.serviceWorker\.register\("\.\/sw\.js"\)/);
-  assert.match(sw, /const CACHE_NAME = "parranda-v36"/);
-  assert.match(sw, /"\.\/script\.js\?v=39"/);
-  assert.doesNotMatch(sw, /"\.\/script\.js\?v=26"/);
+  assert.match(sw, /const CACHE_NAME = "parranda-v37"/);
+  assert.doesNotMatch(sw, /script\.js|styles\.css|leaflet/, "the retired app is not kept on the device");
 });
 
 test.after(() => {

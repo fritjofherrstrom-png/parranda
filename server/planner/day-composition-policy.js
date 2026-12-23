@@ -101,7 +101,13 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   const describe = entries => selectAgnosticCandidateSet({ ...context,
     rankedCandidates: entries, desiredCount: entries.length, requestedPreferences: preferences,
     allowExpansion: false }).diagnostics;
-  const baseline = describe(selected.map(item => unique.get(item.id) || { item, score: 0 }));
+  // Near the visitor's own position the walk is compared with the day that
+  // ignores far repeats. The shorter set would leave room only for what is
+  // closest, such as a third meal.
+  const baseline = context.nearOrigin
+    ? selectAgnosticCandidateSet({ ...context, nearOrigin: false, rankedCandidates, desiredCount: selected.length,
+      requestedPreferences: preferences }).diagnostics
+    : describe(selected.map(item => unique.get(item.id) || { item, score: 0 }));
   const fits = new Map(pool.map(({ item }) => [item, preferenceFit(item)]));
   const weights = new Map(requested.map(intent => [intent, 1]));
   // Two/three interests have a clear leading focus. With many interests the
@@ -140,22 +146,34 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.
     const lead = [diagnostics.exact_preference_count, diagnostics.partial_preference_count,
-      diagnostics.within_budget ? 1 : 0, -Math.max(0, meals - 2), -crowded];
+      diagnostics.within_budget ? 1 : 0, -Math.max(0, meals - 2), -crowded,
+      -diagnostics.same_spot_pairs, -diagnostics.far_repeat_count];
     const tail = [diagnostics.local_quality, diagnostics.operational_quality, diagnostics.trust_quality,
       diagnostics.within_target_band ? 1 : 0, -diagnostics.target_distance_km,
       diagnostics.unique_family_count, diagnostics.individual_score];
     return { entries, diagnostics, lead, tail, key: entries.map(({ item }) => item.id).sort().join('|') };
   };
   const evaluated = Array.from(subsets(pool, count), evaluate).filter(Boolean);
-  const pick = (scoreOf, candidates = evaluated) => candidates.reduce((best, entry) => {
+  const bestOf = (scoreOf, candidates) => candidates.reduce((best, entry) => {
     const score = scoreOf(entry);
     return !best || compare(score, best.score) > 0 || (compare(score, best.score) === 0 && entry.key < best.key)
-      ? { entries: entry.entries, score, key: entry.key } : best;
+      ? { entries: entry.entries, score, key: entry.key, km: entry.diagnostics.estimated_km } : best;
   }, null);
+  const pick = (scoreOf, candidates = evaluated) => {
+    if (!context.nearOrigin) return bestOf(scoreOf, candidates);
+    // As in selectBestSet: fewer far repeats, but never for a longer day.
+    const plain = bestOf(entry => scoreOf({ ...entry, lead: [...entry.lead.slice(0, -1), 0] }), candidates);
+    return plain && bestOf(scoreOf, candidates.filter(entry => entry.diagnostics.estimated_km <= plain.km));
+  };
   // A fixed six-role combination is a neutral fallback, not a veto on an
   // explicitly higher-priority seventh interest. Coverage and walking still
   // lead; only explicit priority moves content utility ahead of that spine.
-  const neutral = ({ lead, tail, entries, diagnostics }) => [lead[0], diagnostics.spine_role_count, ...lead.slice(1),
+  // Two stops at one address never buy that spine either; coverage, also
+  // partial, and avoiding a third meal are still worth them. A chosen walking
+  // distance also comes first: there the pair keeps its later place in lead.
+  const neutral = ({ lead, tail, entries, diagnostics }) => [
+    ...(context.targetKm > 0 ? [lead[0], diagnostics.spine_role_count, ...lead.slice(1)]
+      : [lead[0], lead[1], lead[3], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
     utilityOf(entries, () => 1), ...tail];
   if (!priority.length) return pick(neutral)?.entries.map(({ item }) => item) ?? selected;
   // Within this bounded pool, protect the first-ranked interest's exact count

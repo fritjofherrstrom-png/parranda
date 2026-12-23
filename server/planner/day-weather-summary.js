@@ -25,6 +25,9 @@ function buildDayWeatherSummary(weather, date) {
     source: typeof weather.source === 'string' && weather.source.trim() ? weather.source.trim() : null,
     fetched_at: typeof weather.fetched_at === 'string' && Number.isFinite(Date.parse(weather.fetched_at)) ? weather.fetched_at : null,
     stale: false,
+    // Set only when the values cover the hours from here to the end of the day.
+    ...(Number.isInteger(weather.remainingFromHour) && weather.remainingFromHour >= 1 && weather.remainingFromHour <= 23
+      ? { from_hour: weather.remainingFromHour } : {}),
   };
 }
 

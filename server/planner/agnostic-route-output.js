@@ -68,6 +68,7 @@ const { classifyUnhonouredPins } = require("./pin-refusal-reasons");
 const { collectCommitmentUpstreamEligibleIds } = require("./commitment-eligibility");
 const { EXCLUDED_LOADED_IDS } = require("./excluded-candidates");
 const { weaveEveningEventRouteStop } = require("../candidates/event-route-stop-weave");
+const { MUSIC_ROUTE_ALTERNATIVES } = require("../candidates/evening-event-weave");
 const { generateAgnosticRecommendations, buildLegMetrics } = require("../route-engine");
 const { projectRouteToSelectedStopChain } = require("./route-public-geometry");
 const { replacementKeepsOtherStops } = require("./walking-fit-selection");
@@ -799,11 +800,11 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
   const pins = new Set(Array.isArray(pinnedIds) ? pinnedIds : []);
   const kept = [];
   const trimmedDayparts = [];
-  const unconfirmed = [];
+  let keptUnconfirmed = false;
   let retimed = false;
   let retainedUnknownRequestedTime = false;
   let keptOpenNow = 0;
-  const unchanged = { anchored: false, candidates, trimmedDayparts: [], unconfirmedIntents: [] };
+  const unchanged = { anchored: false, candidates, trimmedDayparts: [] };
   for (const candidate of candidates) {
     const role = candidate?.role || (Array.isArray(candidate?.route_roles) ? candidate.route_roles[0] : null);
     const daypart = daypartForRole(role || null);
@@ -823,9 +824,8 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
       kept.push({ ...candidate, anchored_daypart: "evening" });
       retimed = true;
     } else if (eveningPlan && passed && servesPick && notKnownClosed) {
-      const tonight = { ...candidate, anchored_daypart: "evening" };
-      kept.push(tonight);
-      unconfirmed.push(tonight);
+      kept.push({ ...candidate, anchored_daypart: "evening" });
+      keptUnconfirmed = true;
     } else if (preserveRequestedUnknownTime && passed && requestedExperience && notKnownClosed) {
       // Typical timing is not a source closure. Keep the explicit experience
       // with unknown hours, but do not claim this full arc is anchored to now.
@@ -847,19 +847,26 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
       kept.push(candidate);
     }
   }
-  const eveningKept = eveningPlan && (retimed || unconfirmed.length > 0);
+  const eveningKept = eveningPlan && (retimed || keptUnconfirmed);
   if (kept.length - keptOpenNow < 2 || retainedUnknownRequestedTime || (kept.length === candidates.length && !retimed && !eveningKept)) {
     return unchanged;
   }
-  // A pick is unconfirmed tonight only when nothing else kept for it fits now.
-  const served = candidate => [
-    ...(Array.isArray(candidate?.covered_preferences) ? candidate.covered_preferences : []),
-    ...(Array.isArray(candidate?.partial_preferences) ? candidate.partial_preferences : []),
-  ];
-  const fitsTonight = new Set(kept.filter(candidate => !unconfirmed.includes(candidate)).flatMap(served));
-  const unconfirmedIntents = [...new Set(unconfirmed.flatMap(served))]
-    .filter(intent => requested.includes(intent) && !fitsTonight.has(intent)).sort();
-  return { anchored: true, candidates: kept, trimmedDayparts, unconfirmedIntents };
+  return { anchored: true, candidates: kept, trimmedDayparts };
+}
+
+// The requested picks whose every published place has unknown hours and a kind
+// that usually fits the daytime. Read from the finished day only: a place the
+// day does not use says nothing about the ones it shows, and neither does a
+// shown place whose hours end before the visit fits.
+function unconfirmedPicksTonight(stops, preferences) {
+  const serving = intent => (Array.isArray(stops) ? stops : []).filter(stop => stop?.is_live_event !== true &&
+    [stop?.covered_preferences, stop?.partial_preferences].some(served => Array.isArray(served) && served.includes(intent)));
+  const fitsTonight = stop => stop.arrival_hours?.status !== "ended" &&
+    (stop.selected_day_hours?.status === "known" || knownLastDaypartForRole(stop.role) === "evening");
+  return normalizeUserIntents(preferences).intents.filter(intent => {
+    const places = serving(intent);
+    return places.length > 0 && !places.some(fitsTonight);
+  }).sort();
 }
 
 function buildRouteDaypartHonesty({
@@ -1965,6 +1972,15 @@ async function composeAgnosticRouteViaEngine({
   }
 
   const activeLiveKeeps = activeLiveChoices(liveEventChoices, effectiveDate).filter(choice => choice.action === 'keep');
+  // The day may hold a lower-ranked concert, because the first was too far or
+  // over too early. An edit that keeps that stop is about that concert.
+  const keptAlternative = dayEdit && dayEdit.preserve_retained !== false &&
+    eveningEventStructure?.[MUSIC_ROUTE_ALTERNATIVES]?.find(event =>
+      event.id && dayEdit.retained_candidate_ids.includes(`live-event-${event.id}`));
+  if (keptAlternative) {
+    eveningEventStructure = { ...eveningEventStructure,
+      district_day: { ...eveningEventStructure.district_day, evening_event: keptAlternative } };
+  }
   const currentEvent = eveningEventStructure?.district_day?.evening_event;
   const currentLiveId = currentEvent?.id ? `live-event-${currentEvent.id}` : null;
   const retainedLiveRequested = Boolean(dayEdit && dayEdit.preserve_retained !== false && currentLiveId &&
@@ -2008,6 +2024,7 @@ async function composeAgnosticRouteViaEngine({
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.
       orderOnStopChain: normalizeAnchorMode(anchorMode) === "place",
+      nearOrigin: normalizeAnchorMode(anchorMode) === "coordinates",
       // Bounded together with the candidates this run was given.
       sameRoleReserve: mapSameRoleReserve({
         sourceCandidates: candidates,
@@ -2051,7 +2068,6 @@ async function composeAgnosticRouteViaEngine({
   async function finalize(pins) {
     let anchored = timeAnchoring.anchored;
     let trimmed = timeAnchoring.trimmedDayparts;
-    let unconfirmed = timeAnchoring.unconfirmedIntents || [];
     let repairApplied = false;
     // The candidates and pins behind the day held below, so a recomposition
     // can ask the same question with one rule changed.
@@ -2067,7 +2083,6 @@ async function composeAgnosticRouteViaEngine({
       held = { candidates: sourceCandidates, pins };
       anchored = false;
       trimmed = [];
-      unconfirmed = [];
     }
 
     if (
@@ -2096,7 +2111,6 @@ async function composeAgnosticRouteViaEngine({
         held = { candidates: capacityAnchoring.candidates, pins };
         anchored = capacityAnchoring.anchored;
         trimmed = capacityAnchoring.trimmedDayparts;
-        unconfirmed = capacityAnchoring.unconfirmedIntents || [];
         repairApplied = true;
       }
     }
@@ -2125,7 +2139,6 @@ async function composeAgnosticRouteViaEngine({
             preservesReplacementQuality(route,trialRoute,preferences)) {
           day = trialDay;
           route = trialRoute;
-          if (anchored) unconfirmed = trialAnchoring.unconfirmedIntents || [];
           held = { candidates: trialAnchoring.candidates, pins: [] };
           repairApplied = true;
         }
@@ -2144,7 +2157,6 @@ async function composeAgnosticRouteViaEngine({
       route: weave.route,
       anchored,
       trimmed,
-      unconfirmed,
       repairApplied,
       weave: weave.outcome,
       held,
@@ -2207,6 +2219,9 @@ async function composeAgnosticRouteViaEngine({
         walkingRouter: typeof walkingRouter === "function" ? walkingRouter : undefined,
         walkingConfig: walkingConfig || undefined,
         validateFinalWalking,
+        time: contextBlock?.time,
+        start: origin,
+        keepEvent: retainedLiveRequested,
       });
     } catch (_error) {
       return { day, route, outcome: null };
@@ -2345,8 +2360,8 @@ async function composeAgnosticRouteViaEngine({
   }
 
   if (engineRoute) {
-    const unconfirmedTonightPreferences = (finalized.unconfirmed || []).filter(intent =>
-      routePreferenceCoverage(engineRoute, [intent]).supported > 0);
+    const unconfirmedTonightPreferences = anchoredToLocalTime && currentTimeBand === "evening"
+      ? unconfirmedPicksTonight(engineRoute.main_stops, preferences) : [];
     const daypartHonesty = buildRouteDaypartHonesty({
       daypartArc: engineRoute.daypart_arc,
       currentTimeBand,

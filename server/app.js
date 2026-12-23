@@ -647,10 +647,10 @@ function isAgnosticRouteOutputExperimentRequested(request) {
 // or failed gate returns the inputs unchanged — the anchor card remains and no
 // walk is claimed. The module itself refuses non-agnostic days, so a fallback
 // city's route can never receive the typed place's event.
-async function weaveEventStopFailSoft({ result, placeStructure, walkingRouter, walkingConfig, requestedPreferences = [] }) {
+async function weaveEventStopFailSoft({ result, placeStructure, walkingRouter, walkingConfig, requestedPreferences = [], time = null, start = null }) {
   try {
     const { weaveEveningEventRouteStop } = require("./candidates/event-route-stop-weave");
-    return await weaveEveningEventRouteStop({ result, placeStructure, walkingRouter, walkingConfig, requestedPreferences });
+    return await weaveEveningEventRouteStop({ result, placeStructure, walkingRouter, walkingConfig, requestedPreferences, time, start });
   } catch (_error) {
     return { result, placeStructure, applied: false, blockers: ["weave_error"] };
   }
@@ -1516,6 +1516,11 @@ function selectPublishedEventWeave({ promotionPromote, eventWeave, publicResult 
   return { ...eventWeave, result: publicResult };
 }
 
+// The message may name local files or a source's address, so it stays in the log.
+function logRequestFailure(what, error) {
+  if (error?.message !== "planner_cancelled") console.error(`${what}:`, error);
+}
+
 /**
  * @param {object} [options]
  * @param {Function|null} [options.openDataLoader]  Trusted server-side loader
@@ -1590,7 +1595,18 @@ function buildApp({
   const app = express();
   const liveCompletion = createLiveCompletionStore();
 
-  app.use(express.json());
+  app.disable("x-powered-by");
+  app.use((_request, response, next) => {
+    response.set({
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "X-Frame-Options": "SAMEORIGIN",
+    });
+    next();
+  });
+  // No client compresses a request body. Refusing them also closes
+  // GHSA-27r3-jxmh-p828, where stray bytes after the frame end the process.
+  app.use(express.json({ inflate: false }));
   // Inbound half of the politeness contract Parranda already keeps outbound.
   // On a public URL an unbounded inbound side would turn one crawler into
   // thousands of distinct upstream lookups and get the operator's IP banned
@@ -1709,7 +1725,10 @@ function buildApp({
       }),
     );
   });
-  app.use("/_astro", express.static(path.join(anywhereV2Dir, "_astro"), { index: false, dotfiles: "ignore" }));
+  // Names carry a content hash, so a changed file is always a new address.
+  app.use("/_astro", express.static(path.join(anywhereV2Dir, "_astro"), {
+    index: false, dotfiles: "ignore", immutable: true, maxAge: "1y",
+  }));
 
   app.get([...publicRootFiles].map((assetName) => `/${assetName}`), servePublicRootAsset);
   app.use("/assets", express.static(path.join(appRoot, "assets"), { index: false, dotfiles: "ignore" }));
@@ -1964,9 +1983,9 @@ function buildApp({
         ...(inspectSources ? { source_provider_inspect: engineResult.source_provider_inspect || null } : {}),
       });
     } catch (error) {
+      logRequestFailure("City pulse failed", error);
       response.status(500).json({
         error: "City pulse failed",
-        detail: error.message,
       });
     }
   });
@@ -2019,16 +2038,19 @@ function buildApp({
         candidates,
       });
     } catch (error) {
+      logRequestFailure("Geocoding failed", error);
       response.status(502).json({
         error: "Geocoding failed",
-        detail: error.message,
       });
     }
   });
 
   const plannerLifecycle = createPlannerLifecycle();
-  app.post('/api/planner-status', (request, response) => {
-    const result = plannerLifecycle.read(request.body?.token);
+  app.post('/api/planner-status', async (request, response) => {
+    const reader = new AbortController();
+    response.once('close', () => reader.abort());
+    const result = await plannerLifecycle.readWhenSettled(request.body?.token, { signal: reader.signal });
+    if (response.destroyed) return;
     response.set('Cache-Control', 'no-store').status(result.status).json(result.body);
   });
   app.delete('/api/planner-status', (request, response) => {
@@ -2736,6 +2758,8 @@ function buildApp({
             placeStructure: wovenPlaceStructure,
             walkingRouter,
             walkingConfig,
+            time: experiment.context?.time,
+            start: anchor,
           }));
           reconcileConstraintAfterEventWeave({
             experiment,
@@ -2814,6 +2838,8 @@ function buildApp({
         placeStructure: wovenPlaceStructure,
         walkingRouter,
         walkingConfig,
+        time: experiment.context?.time,
+        start: anchor,
       });
       reconcileConstraintAfterEventWeave({
         experiment,
@@ -2829,9 +2855,9 @@ function buildApp({
         agnostic_route_output_experiment: experiment,
       });
     } catch (error) {
+      logRequestFailure("Route recommendation failed", error);
       response.status(500).json({
         error: "Route recommendation failed",
-        detail: error.message,
       });
     }
   }
@@ -3068,9 +3094,9 @@ function buildApp({
           : { used: false, reason: recognizedCity ? `not_thin:${cityDensity}` : "not_applicable" },
       });
     } catch (error) {
+      logRequestFailure("Blitz failed", error);
       response.status(500).json({
         error: "Blitz failed",
-        detail: error.message,
       });
     }
   });
@@ -3145,6 +3171,14 @@ function buildApp({
       plannerEntryRoute: isPlannerEntry,
     };
     response.type("html").send(renderAppShell(shellResolution));
+  });
+
+  // Express' own page prints the stack and local file paths.
+  app.use((error, request, response, next) => {
+    if (response.headersSent) { next(error); return; }
+    const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+    if (status === 500) console.error(`${request.method} ${request.path} failed:`, error);
+    response.status(status).set("Cache-Control", "no-store").json({ error: status === 500 ? "server_error" : "bad_request" });
   });
 
   return app;

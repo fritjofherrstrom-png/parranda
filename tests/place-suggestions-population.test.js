@@ -26,7 +26,8 @@ for (const matchingNames of [false, true]) test(`hung register read cannot block
  await new Promise(setImmediate); // Drain promise work, without advancing the deadline.
  assert.equal(reads, 1, 'population enrichment starts the lazy read');
  assert.equal(first?.status, 'ready', 'healthy answer returns without waiting for the register or deadline');
- assert.equal(first.choices[0].title, matchingNames ? 'サメ' : 'Same', 'the canonical name survives enrichment');
+ assert.equal(first.choices[0].title, 'Same');
+ assert.equal(first.choices[0].context.includes('サメ'), matchingNames, 'the native name stays beside the name the reader can read');
  assert.equal(first.choices[0].candidate.osm_ref, 'node/10');
  let next;
  suggestions('Sameb').then(value => { next = value; });
@@ -70,7 +71,8 @@ for (const language of ['en', 'sv']) test(`population uses provider-backed exony
  } });
  const joined = await suggestions(true)('Same', { language });
  assert.equal(joined.choices[0].candidate.osm_ref, 'node/20');
- assert.equal(joined.choices[0].title, 'サメ');
+ assert.equal(joined.choices[0].title, 'Same', 'a Latin query reads the verified Latin name');
+ assert.match(joined.choices[0].context, /サメ/, 'the native name stays visible');
  assert.equal(joined.choices[0].candidate.provenance, 'photon_osm');
  const unrelated = await suggestions(false)('Same', { language });
  assert.equal(unrelated.choices[0].candidate.osm_ref, 'node/10', 'an English label on another OSM identity is not evidence');

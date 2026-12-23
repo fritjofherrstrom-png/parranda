@@ -111,3 +111,21 @@ test('recorded staging ambiguities: mapped areas come before bare points, otherw
     assert.deepEqual(intake.candidates.map(choice => choice.place_ref), expected[query], query);
   }
 });
+
+test('a clearly leading city point stays first; the rest keep areas before points', async () => {
+  const { captures: namesakes } = require('./fixtures/nominatim-major-namesakes-20261223.json');
+  const choose = async (query, rows) => (await resolveAgnosticIntake({ placeQuery: query, placeLanguage: 'en',
+    placeResolver: createNominatimPlaceResolver({ minIntervalMs: 0, fetcher: async () => json(rows) }) })).intake;
+  const athens = await choose('Athens', namesakes.Athens);
+  assert.deepEqual(athens.blockers, ['ambiguous_place'], 'the reader is still asked');
+  assert.deepEqual(athens.candidates.map(choice => choice.place_ref), ['n441183', 'r119353', 'r182845', 'r254007']);
+  assert.ok(athens.candidates.every(choice => !('clear_leader' in choice)));
+  assert.deepEqual((await choose('Gothenburg', namesakes.Gothenburg)).candidates.map(choice => choice.place_ref), ['n25930131', 'r169270']);
+
+  const nearTie = structuredClone(namesakes.Gothenburg);
+  nearTie[1].importance = nearTie[0].importance - 0.05;
+  assert.deepEqual((await choose('Gothenburg', nearTie)).candidates.map(choice => choice.place_ref), ['r169270', 'n25930131']);
+  const quarter = structuredClone(namesakes.Gothenburg);
+  quarter[0].addresstype = 'quarter';
+  assert.deepEqual((await choose('Gothenburg', quarter)).candidates.map(choice => choice.place_ref), ['r169270', 'n25930131'], 'a district point is no city');
+});

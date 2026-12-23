@@ -13,7 +13,7 @@ import type { Commitments } from "./planner/commitments";
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { normalizeDayEdit, normalizePreferencePriority, PLANNER_PREFERENCE_KEYS, togglePreferenceSelection, type DayEdit } from "../../../shared/planner-intent.mjs";
-import { fetchPlannerLifecycle } from '../lib/planner-lifecycle.mjs';
+import { fetchPlannerLifecycle, type PlannerStage } from '../lib/planner-lifecycle.mjs';
 import {
   buildAnywherePayload,
   ANYWHERE_PREFERENCES,
@@ -22,7 +22,7 @@ import {
 } from "../lib/anywhere-payload.mjs";
 import { anywhereBlitzView, type AnywhereBlitzView } from "../lib/blitz-view.mjs";
 import { inertOutside, tabbableWithin } from "../lib/modal-focus.mjs";
-import { contextNote, limitationNote, sourcesIncomplete } from "../lib/day-limitations.mjs";
+import { contextNote, limitationNote, mapSourceUnanswered, sourcesIncomplete } from "../lib/day-limitations.mjs";
 import { dayChangeSegments, describeDayChange, stopEditReordered, stopIdentity, type DayChange } from "../lib/day-change.mjs";
 import {
   anchorKey,
@@ -62,7 +62,7 @@ import { planComposeFollowup } from "../lib/compose-followup.mjs";
 import { LIVE_COMPLETION_QUERY, followLiveCompletion, takeLiveCompletion, type LiveCompletionCapability, type LiveDaySnapshot } from "../lib/live-completion.mjs";
 import { composeServiceRefusal, type ComposeServiceRefusal } from "../lib/compose-service-refusal.mjs";
 import plannerEntry from "../../../planner-entry.js";
-import { publishedDayHref, readPublishedDay, readyPublishedDay, type PublishedDayReference } from "../lib/published-day.mjs";
+import { publishedDayHref, readPublishedDay, readyPublishedDay, SharedDayUnreachable, type PublishedDayReference } from "../lib/published-day.mjs";
 import { decodeShareParams, encodeShareParams, validPlaceRef } from "../lib/anywhere-share.mjs";
 import {
   NAVIGATION_PARAM, NAVIGATION_STATE_KEY, navigationAddress, navigationHref, navigationDayPresentation,
@@ -70,8 +70,8 @@ import {
   type NavigationPublication,
 } from "../lib/planner-navigation.mjs";
 import { consumeAnchorCoords, requestPosition, storeAnchorCoords } from "../lib/location-anchor.mjs";
-import { consumePlaceChoice, storePlaceChoice } from "../lib/place-choice.mjs";
-import { PlaceChoices } from "./planner/PlaceChoices";
+import { consumePlaceChoice, fetchNearMatches, storePlaceChoice } from "../lib/place-choice.mjs";
+import { PlaceChoices, type PlaceChoice } from "./planner/PlaceChoices";
 import {
   buildSavedEntry,
   upsertSaved,
@@ -99,7 +99,8 @@ import BlitzCard from "./planner/BlitzCard";
 import CandidateAreas, { candidateMatchCount } from "./planner/CandidateAreas";
 import DayHeader, { DayActions, dayAssemblyNotes, PickSummary } from "./planner/DayHeader";
 import LiveCard from "./planner/LiveCard";
-import RouteMap from "./planner/RouteMap";
+import RouteMap, { preloadMap } from "./planner/RouteMap";
+import ServiceRefusalNotice from "./planner/ServiceRefusalNotice";
 import { useFollowPosition } from "./planner/useFollowPosition";
 import DayPlaceholder, { DayMapPlaceholder, MAP_PANE } from "./planner/DayPlaceholder";
 import { RingMark } from "./shared/RingMark";
@@ -246,7 +247,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const [invalidDayEditLink, setInvalidDayEditLink] = useState(false);
   const [navigationRestoreUnavailable, setNavigationRestoreUnavailable] = useState(false);
   const [publicReference, setPublicReference] = useState<string | null>(null);
-  const [publicReadState, setPublicReadState] = useState<"loading" | "unavailable" | null>(null);
+  const [publicReadState, setPublicReadState] = useState<"loading" | "unavailable" | "unreachable" | null>(null);
   const [sharePublication, setSharePublication] = useState<SharePublication | null>(null);
   // False in the static HTML and the hydration render: until the arrival
   // effect has read the URL, nothing is known about the link's place.
@@ -302,6 +303,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const [phase, setPhase] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [loadingStage, setLoadingStage] = useState(0);
   const [supplyPending, setSupplyPending] = useState(false);
+  // The stage the server states for that pending day; null when it states none.
+  const [supplyStage, setSupplyStage] = useState<PlannerStage | null>(null);
+  const [waitIsLong, setWaitIsLong] = useState(false);
   const [navigationInterrupted, setNavigationInterrupted] = useState(false);
   const [classification, setClassification] = useState<AnywhereClassification | null>(null);
   const [safeResponse, setSafeResponse] = useState<any>(null);
@@ -547,9 +551,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   useEffect(() => {
     if (phase !== "loading") {
       setLoadingStage(0);
+      setWaitIsLong(false);
       return;
     }
-    const timers = [setTimeout(() => setLoadingStage(1), 4000), setTimeout(() => setLoadingStage(2), 10000)];
+    const timers = [setTimeout(() => setLoadingStage(1), 4000), setTimeout(() => setLoadingStage(2), 10000),
+      setTimeout(() => setWaitIsLong(true), 20000)];
     return () => timers.forEach(clearTimeout);
   }, [phase]);
 
@@ -770,8 +776,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           }
           activeLifecycleCancelRef.current = cancel;
         },
-        onPending: () => {
-          if (requestId === requestSequenceRef.current && intentId === intentSequenceRef.current) setSupplyPending(true);
+        onPending: ({ stage }) => {
+          if (requestId !== requestSequenceRef.current || intentId !== intentSequenceRef.current) return;
+          setSupplyPending(true);
+          setSupplyStage(stage);
         },
       });
       if (
@@ -1312,7 +1320,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     navigationSuspendedRef.current = true;
     const publicRead = activePublicReadRef.current;
     activePublicReadRef.current = null;
-    if (publicRead) setPublicReadState("unavailable");
+    if (publicRead) setPublicReadState("unreachable");
     interruptedPlannerRef.current ||= Boolean((activeRequestRef.current && activeRequestRef.current !== publicRead) || recomposeTimerRef.current);
     requestSequenceRef.current += 1;
     intentSequenceRef.current += 1;
@@ -1595,6 +1603,47 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setPhase("done");
   }
 
+  // Reading a shared link never composes: it restores that exact day, or says
+  // whether the link is dead or only the answer is missing.
+  function readSharedDay(reference: string) {
+    const controller = new AbortController();
+    activeRequestRef.current?.abort();
+    activeRequestRef.current = controller;
+    activePublicReadRef.current = controller;
+    const generation = ++requestSequenceRef.current;
+    const intent = intentSequenceRef.current;
+    const current = () => !controller.signal.aborted && !navigationSuspendedRef.current
+      && generation === requestSequenceRef.current && intent === intentSequenceRef.current;
+    setPublicReference(reference);
+    setPublicReadState("loading");
+    fetch(`/api/shared-days/${reference}`, { method: "GET", signal: controller.signal })
+      .catch(() => { throw new SharedDayUnreachable(); })
+      .then(response => readPublishedDay(response, { ref: reference, decision: anywhereDecision(), signal: controller.signal }))
+      .then(restored => {
+        if (!current()) return;
+        // Restore all correlated state first, then bind its public authority.
+        restoreEntry(restored.entry, false);
+        navigationDateIsoRef.current = restored.entry.dateIso;
+        adoptedInputsRef.current = true;
+        setPublicReference(reference);
+        setSharePublication(restored);
+        writeLS(LAST_KEY, restored.entry);
+      })
+      .catch(reason => { if (current()) setPublicReadState(reason instanceof SharedDayUnreachable ? "unreachable" : "unavailable"); })
+      .finally(() => {
+        if (activeRequestRef.current === controller) activeRequestRef.current = null;
+        if (activePublicReadRef.current === controller) activePublicReadRef.current = null;
+      });
+  }
+
+  // Building a day takes long enough to fetch the map's code meanwhile. A day
+  // that is ready at once does not need it.
+  useEffect(() => {
+    if (phase !== "loading") return;
+    const timer = window.setTimeout(preloadMap, 1000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
   // Arriving with ?place= (e.g. from the landing search) composes the day
   // IMMEDIATELY — the user typed a city and expects a day, not a second form.
   // Otherwise, restore the last day so a reload doesn't lose it.
@@ -1611,33 +1660,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const snapshot = plannerEntry.readPublicDaySnapshotLink(window.location.search);
     if (snapshot.kind !== "absent") {
       if (snapshot.kind === "invalid") { setPublicReadState("unavailable"); return; }
-      const controller = new AbortController();
-      activeRequestRef.current?.abort();
-      activeRequestRef.current = controller;
-      activePublicReadRef.current = controller;
-      const generation = ++requestSequenceRef.current;
-      const intent = intentSequenceRef.current;
-      const current = () => !controller.signal.aborted && !navigationSuspendedRef.current
-        && generation === requestSequenceRef.current && intent === intentSequenceRef.current;
-      setPublicReference(snapshot.reference);
-      setPublicReadState("loading");
-      fetch(`/api/shared-days/${snapshot.reference}`, { method: "GET", signal: controller.signal })
-        .then(response => readPublishedDay(response, { ref: snapshot.reference, decision: anywhereDecision(), signal: controller.signal }))
-        .then(restored => {
-          if (!current()) return;
-          // Restore all correlated state first, then bind its public authority.
-          restoreEntry(restored.entry, false);
-          navigationDateIsoRef.current = restored.entry.dateIso;
-          adoptedInputsRef.current = true;
-          setPublicReference(snapshot.reference);
-          setSharePublication(restored);
-          writeLS(LAST_KEY, restored.entry);
-        })
-        .catch(() => { if (current()) setPublicReadState("unavailable"); })
-        .finally(() => {
-          if (activeRequestRef.current === controller) activeRequestRef.current = null;
-          if (activePublicReadRef.current === controller) activePublicReadRef.current = null;
-        });
+      readSharedDay(snapshot.reference);
       return;
     }
     const params = new URLSearchParams(window.location.search);
@@ -1853,23 +1876,6 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const canShare = Boolean(exactShareHref());
 
   const isSaved = savedDays.some((entry) => isSavedEntryVersion(entry, lastEntryRef.current));
-
-  // "Near me now": the user's real position becomes the trusted anchor (explicit
-  // coords win in the agnostic intake). Honest failure — a denied/failed
-  // geolocation shows a hint and never fakes a position.
-  function currentPosition(): Promise<{ lat: number; lng: number }> {
-    return new Promise((resolve, reject) => {
-      if (!("geolocation" in navigator)) {
-        reject(new Error("unsupported"));
-        return;
-      }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => reject(new Error("denied")),
-        { timeout: 10000 },
-      );
-    });
-  }
 
   // Resolve the anchor (typed place or the user's real position) and compose.
   async function resolveAndRun(opts: Pick<NonNullable<Parameters<typeof execute>[1]>,
@@ -2402,11 +2408,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       if (nextScope === "near_me") {
         try {
           nearMeCoords = reuseLocation ? liveNearMeCoordsRef.current : null;
-          nearMeCoords ??= await currentPosition();
-        } catch {
-          if (!controller.signal.aborted) setLiveQueryGeoHint(
-            t("Din plats kunde inte hämtas. Tillåt platsdelning och försök igen.",
-              "Your location couldn't be obtained. Allow location sharing and try again."),
+          nearMeCoords ??= await requestPosition();
+        } catch (reason) {
+          if (!controller.signal.aborted) setLiveQueryGeoHint((reason as { code?: string } | null)?.code === "denied"
+            ? t("Din plats kunde inte hämtas. Tillåt platsdelning och försök igen.",
+              "Your location couldn't be obtained. Allow location sharing and try again.")
+            : t("Hittade inte din position just nu. Försök igen.",
+              "Couldn't find your location right now. Try again."),
           );
           return;
         }
@@ -2831,8 +2839,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // count covers background jobs and cannot clear a failed primary source.
   const sourceError = safeResponse?.agnostic_route_output_experiment?.source_status?.error;
   const primarySourceFailed = typeof sourceError === "string" && sourceError.trim() !== "";
-  const incompletePlaceSources = phase === "done" && (sourcesIncomplete(sourceCompletion) || primarySourceFailed);
-  const sourceEvidenceNote = incompletePlaceSources ? contextNote([], t, { sourceCompletion, sourceFailed: primarySourceFailed }) : "";
+  // A day published before the map source answered carries no error and no
+  // completion record, only this label; it is just as incomplete.
+  const mapUnanswered = mapSourceUnanswered(safeResponse?.agnostic_route_output_experiment?.source_status?.collection);
+  const incompletePlaceSources = phase === "done" && (sourcesIncomplete(sourceCompletion) || primarySourceFailed || mapUnanswered);
+  const sourceEvidenceNote = incompletePlaceSources ? contextNote([], t, { sourceCompletion, sourceFailed: primarySourceFailed, mapUnanswered }) : "";
   // The same evidence for the day's header, as the one plain distinction a
   // reader needs: a source failed, or the places were not all in yet.
   const sourceShortfall: "failed" | "partial" | null = incompletePlaceSources
@@ -2879,21 +2890,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const sourcePartlyUnavailable = phase === "done" && classification?.status === "unavailable" && !anchorUnresolved
     && !sourceUnavailable && !terminalSourceIssue && typeof loadedSourceStatus?.error === "string" && loadedSourceStatus.error.trim() !== ""
     && loadedSourceStatus?.collection?.selection_reason === "loader_error";
-  // A lookup that came back with nothing at all is not proof of a misspelling:
-  // the resolver answers its timeouts and network errors exactly this way, and
-  // the same link then works on a reload. Said as a lookup that did not work
-  // right now, with a retry; the spelling stays the second thing to check,
-  // since a name no index knows ends here too. Weak or several candidates
-  // mean the lookup worked, so those keep the spelling advice.
+  // The server tells a lookup that failed from one that worked and found
+  // nothing. Only the first is said as "right now", with a retry: asking the
+  // second again gives the same answer, so it keeps the spelling advice.
   const unresolvedIntake = safeResponse?.agnostic_route_output_experiment?.intake;
-  const lookupFoundNothing = !placeRef && unresolvedIntake?.status === "unresolved" && unresolvedIntake?.candidates_considered === 0 &&
-    Array.isArray(unresolvedIntake?.blockers) &&
-    unresolvedIntake.blockers.some((blocker: string) => blocker === "place_not_resolved" || blocker === "place_resolver_error");
+  const lookupFailed = !placeRef && unresolvedIntake?.status === "unresolved" &&
+    Array.isArray(unresolvedIntake?.blockers) && unresolvedIntake.blockers.includes("place_resolver_error");
   // A typed place Parranda could not pin down. Choices announce themselves,
   // and an outstanding upgrade or service refusal is not a final verdict. A
   // resolved place without a day says so through `noDay` below instead.
   const unavailableMessage = anchorUnresolved && phase === "done" && !upgradePending && !serviceRefusal && !unavailableHasChoices
-    ? placeRef ? referenceFailureMessage : lookupFoundNothing ? t(
+    ? placeRef ? referenceFailureMessage : lookupFailed ? t(
         `Parranda kunde inte slå upp ”${typedPlaceLabel}” just nu. Försök igen, eller kontrollera stavningen.`,
         `Parranda couldn't look up “${typedPlaceLabel}” right now. Try again, or check the spelling.`,
       ) : t(
@@ -2901,6 +2908,24 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         `Parranda couldn't find “${typedPlaceLabel}”. Try another spelling, or add a city or country.`,
       )
     : "";
+  // A place that was looked up and not found may be a misspelling: ask the
+  // suggestion service once for near matches. They are offered, never chosen.
+  const notFoundPlace = unavailableMessage && !placeRef && !lookupFailed ? typedPlaceLabel : "";
+  const [nearMatches, setNearMatches] = useState<PlaceChoice[]>([]);
+  useEffect(() => {
+    setNearMatches([]);
+    if (!notFoundPlace) return;
+    const controller = new AbortController();
+    fetchNearMatches(notFoundPlace, { lang, signal: controller.signal })
+      .then(rows => { if (!controller.signal.aborted) setNearMatches(rows); });
+    return () => controller.abort();
+  }, [notFoundPlace, lang]);
+  const choosePlace = (choice: PlaceChoice, nextPlace: string) => {
+    const choiceRef = validPlaceRef(choice.place_ref);
+    if (nextPlace !== place.trim()) setPlace(nextPlace);
+    setPlaceSelection(choice.selection_id); setSelectionLabel(choice.label); setPlaceRef(choiceRef);
+    execute({ place: nextPlace, placeSelection: choice.selection_id, selectionLabel: choice.label, placeRef: choiceRef }).catch(() => {});
+  };
   // ONE STATE for a resolved place that ended without a day. The verdicts
   // above can all hold at once (picks unconfirmed, a source failed, thin
   // supply); the page states one cause and offers one next step. Unresolved
@@ -3170,6 +3195,16 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       requestLiveSheetScope(nextScope, liveSheetEntryTime, true).catch(() => {});
     }
   };
+
+  // Said once a wait has run long, in the row the day's title is held in, so
+  // nothing moves. It is a fact about first searches, never an estimate.
+  const longWaitNote = phase === "loading" && waitIsLong
+    ? t("Första sökningen på en plats kan ta upp till en minut.", "The first search for a place can take up to a minute.") : null;
+  // Only the server's own word for the stage; without one, the plain sentence.
+  const supplySentence = supplyStage === "composing_day" ? t("Sätter ihop din dag …", "Putting your day together …")
+    : supplyStage === "finding_places" && anchorIsPosition ? t("Letar platser nära dig …", "Finding places near you …")
+    : supplyStage === "finding_places" && anchorLabel ? t(`Letar platser i ${anchorLabel} …`, `Finding places in ${anchorLabel} …`)
+    : t("Letar platser och bygger din dag …", "Finding places and building your day …");
 
   // LAYOUT. Phones read one column: the day, its map, its line, then "now".
   // Wide screens keep the day on the left and give the map the rest of the
@@ -3497,13 +3532,16 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       {phase === "loading" && !staleNotice && (
         <DayPlaceholder
           part="heading"
+          note={longWaitNote}
           status={
             // Where "Your day" will stand, with the drawing ring: the day
             // lands under the line the reader is already looking at.
             <p className="flex items-start gap-2 text-15 text-parranda-ink-muted" aria-live="polite">
               <RingMark className="mt-[3px] h-3.5 w-3.5" />
-              <span>
-                {supplyPending && t("Letar platser och bygger din dag …", "Finding places and building your day …")}
+              {/* One line: a long place name must not wrap and then unwrap
+                  when the next stage arrives. */}
+              <span className={supplyPending ? "min-w-0 truncate" : undefined}>
+                {supplyPending && supplySentence}
                 {!supplyPending && loadingStage === 0 && t("Hittar platsen …", "Finding the place …")}
                 {!supplyPending && loadingStage === 1 && t("Letar efter platser …", "Looking for places …")}
                 {!supplyPending && loadingStage === 2 &&
@@ -3512,6 +3550,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
                     "Building your day — this may take a little while …",
                   )}
               </span>
+              {longWaitNote && <span className="sr-only"> {longWaitNote}</span>}
             </p>
           }
         />
@@ -3547,7 +3586,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
             <p>{t("Förbereder din dag …", "Preparing your day …")}</p>
           ) : (
             <>
-              <p>{publicReadState === "unavailable"
+              <p>{publicReadState === "unreachable"
+                ? t("Den delade dagen kunde inte läsas just nu. Kontrollera anslutningen och försök igen.", "The shared day couldn't be read right now. Check your connection and try again.")
+                : publicReadState === "unavailable"
                 ? t("Den delade dagen är inte tillgänglig. Länken kan vara ogiltig eller ha gått ut. Ingen ny dag byggs automatiskt.", "This shared day is unavailable. The link may be invalid or expired. No new day is built automatically.")
                 : publicReadState === "loading"
                 ? t("Läser den delade dagen …", "Reading the shared day …")
@@ -3560,6 +3601,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
                 : conflictingPlaceLink
                 ? t("Länken har motstridiga platsankare. Välj en plats på startsidan — ingen annan plats väljs automatiskt.", "This link has conflicting place anchors. Choose a place on the home page — no other place is selected automatically.")
                 : t("Ingen sparad dag finns här. Välj en plats på startsidan.", "No saved day is available here. Choose a place on the home page.")}</p>
+              {publicReadState === "unreachable" && publicReference && (
+                <button type="button" onClick={() => readSharedDay(publicReference)} className={buttonClass("primary", "min-h-11 px-4 text-13")}>
+                  {t("Försök igen", "Try again")}
+                </button>
+              )}
               <a href={`/?lang=${lang}`} onClick={() => leavePlanner("home")} className={buttonClass("secondary", "min-h-11 px-4 text-13")}>
                 {t("Till startsidan", "Go to home")}
               </a>
@@ -3611,17 +3657,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       )}
 
       {(phase === "done" || (phase === "error" && dayIsStale)) && serviceRefusal && (
-        <p className={noticeCard} role="status">
-          {serviceRefusal.kind === "busy"
-            ? t(
-                "Parranda har fullt upp just nu. Försök igen om en stund.",
-                "Parranda is busy right now. Try again in a moment.",
-              )
-            : t(
-                `Parranda behöver pausa nya anrop en stund${serviceRefusal.retry_after_seconds ? ` — försök igen om cirka ${serviceRefusal.retry_after_seconds} sekunder` : ""}.`,
-                `Parranda needs to pause new requests briefly${serviceRefusal.retry_after_seconds ? ` — try again in about ${serviceRefusal.retry_after_seconds} seconds` : ""}.`,
-              )}
-        </p>
+        <ServiceRefusalNotice refusal={serviceRefusal} className={noticeCard} t={t} onRetry={() => retryPlan({ sameDate: true })} />
       )}
 
       {phase === "done" && !noDay && (classification?.status === "unavailable" || terminalSourceIssue) &&
@@ -3635,20 +3671,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               admin chain. */}
           {/* Plain visible copy is announced by the permanent result region;
               PlaceChoices instead owns its interactive status. */}
-          <div className="text-15 text-parranda-ink">
+          <div className="w-full text-15 text-parranda-ink">
             {unavailableHasChoices ? (
               <PlaceChoices intake={safeResponse?.agnostic_route_output_experiment?.intake}
                 pending={false} locationPending={narrowingPlace} locationFailed={narrowingFailed} t={t}
                 onNarrow={placeRef ? undefined : () => { narrowPlaceSearch().catch(() => {}); }}
-                onChoose={(choice) => {
-                  const choiceRef = validPlaceRef(choice.place_ref);
-                  // Without a durable ref, the offered receipt is bound to
-                  // the original query; selectionLabel carries its identity.
-                  const nextPlace = placeRef && choiceRef ? choice.label : place.trim();
-                  if (placeRef) setPlace(nextPlace);
-                  setPlaceSelection(choice.selection_id); setSelectionLabel(choice.label); setPlaceRef(choiceRef);
-                  execute({ place: nextPlace, placeSelection: choice.selection_id, selectionLabel: choice.label, placeRef: choiceRef }).catch(() => {});
-                }} />
+                // Without a durable ref, the offered receipt is bound to
+                // the original query; selectionLabel carries its identity.
+                onChoose={(choice) => choosePlace(choice, placeRef && validPlaceRef(choice.place_ref) ? choice.label : place.trim())} />
             ) : unavailableMessage}
           </div>
           {restoredAt && !canUpdateSaved && (
@@ -3660,9 +3690,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           )}
           {anchorUnresolved && (
             <div className="flex flex-wrap gap-2">
-              {/* The same question again, beside the way out: the lookup may
-                  simply not have answered this time. */}
-              {lookupFoundNothing && unavailableMessage && (
+              {/* The same question again, beside the way out: the lookup did
+                  not answer this time. */}
+              {lookupFailed && unavailableMessage && (
                 <button type="button" onClick={() => retryPlan({ sameDate: true })} className={buttonClass("primary", "min-h-11 px-4 text-13")}>
                   {t("Försök igen", "Try again")}
                 </button>
@@ -3679,6 +3709,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
                 {t("Välj en annan plats", "Choose another place")}
               </a>
             </div>
+          )}
+          {/* Below the way out: rows that arrive a moment later must not move
+              a control the reader is already reaching for. Each receipt is
+              bound to its own suggestion's query. */}
+          {nearMatches.length > 0 && notFoundPlace && (
+            <PlaceChoices suggested intake={{ candidates: nearMatches }} t={t}
+              pending={false} locationPending={false} locationFailed={false}
+              onChoose={(choice) => choosePlace(choice, choice.query ?? choice.label)} />
           )}
         </div>
       )}
@@ -3885,6 +3923,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
             liveFailure={liveFailure}
             liveFailureSentence={liveFailureSentence}
             pulseBuckets={pulseBuckets}
+            wovenIds={wovenEventIds(routeStops)}
             showExplore={pulseBuckets.tonight.length > 0 || pulseBuckets.thisWeek.length > 0 || aroundPlaceScopeAvailable}
             startsWithWeek={!liveSheetOpenedRef.current && liveSheetEntryTime === "week"}
             pulseSources={pulseSources}

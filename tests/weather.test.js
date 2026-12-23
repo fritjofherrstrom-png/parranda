@@ -243,3 +243,26 @@ test("fresh cached weather returns without provider refetch", async () => {
   assert.equal(result["2027-06-14"].maxTemp, 28);
   assert.equal(result["2027-06-14"].stale, false);
 });
+
+test("a forecast that stops halfway is given up in time and does not block the next request", { timeout: 10000 }, async (t) => {
+  // Headers and half an answer, then silence: the request has not failed yet.
+  const server = require("node:http").createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.write('{"daily":');
+  }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const realFetch = global.fetch;
+  global.fetch = (_url, options) => realFetch(`http://127.0.0.1:${server.address().port}/`, options);
+  t.after(() => { global.fetch = realFetch; server.closeAllConnections(); server.close(); resetWeatherCache(); });
+  resetWeatherCache();
+  const started = Date.now();
+  for (let i = 0; i < 2; i += 1) {
+    const outcome = await Promise.race([
+      fetchWeatherForDates(["2026-12-24"], ANCHOR, { timeoutMs: 100 }),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 1500)),
+    ]);
+    assert.notEqual(outcome, "still waiting");
+    assert.equal(outcome["2026-12-24"], null);
+  }
+  assert.ok(Date.now() - started < 1500);
+});

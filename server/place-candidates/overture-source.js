@@ -39,7 +39,7 @@ const { normalizeUserIntents, matchCandidateToIntent, STABLE_PLACE_INTEREST_ROLE
 const { mapRecordToCandidate } = require('./external-open-provider');
 const { normalizePlaceDetails, OVERTURE_KINDS } = require('./place-details');
 const { hasGreenspaceCareFacilityConflict } = require('./overture-greenspace-consistency');
-const { resolveCandidateIdentity, matchIdentity } = require('../candidates/entity-resolution');
+const { resolveCandidateIdentity, matchIdentity, mayMatch, createWikidataCache } = require('../candidates/entity-resolution');
 const {
   WALKING_REACH_RING_EDGES_KM,
   interleaveAcrossWalkingReach,
@@ -573,6 +573,7 @@ function corroborationSelection(records, primaryRecords) {
   const directory = records.map((record, index) => mapRecordToCandidate({ key: 'agnostic' }, record, null, index)).filter(Boolean);
   const primaryIds = new Set(primary.map(candidate => candidate.id));
   const resolved = resolveCandidateIdentity([...primary, ...directory]);
+  const wikidataCache = createWikidataCache();
   for (const candidate of resolved.candidates) {
     const members = [candidate.id, ...(candidate.merged_from || []).map(record => record.id)];
     if (members.some(id => primaryIds.has(id))) for (const id of members) if (ids.has(id)) retained.add(id);
@@ -581,7 +582,7 @@ function corroborationSelection(records, primaryRecords) {
   // conflicting entity/address/alias witness lives beyond the cut. Withhold
   // potential twins which the full acquired universe could not safely merge.
   for (const candidate of directory) {
-    if (!retained.has(candidate.id) && primary.some(p => matchIdentity(p, candidate).same)) ambiguous.add(candidate.id);
+    if (!retained.has(candidate.id) && primary.some(p => mayMatch(p, candidate, wikidataCache) && matchIdentity(p, candidate).same)) ambiguous.add(candidate.id);
   }
   return { retained, ambiguous };
 }

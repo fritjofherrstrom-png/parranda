@@ -417,6 +417,23 @@ test('an otherwise genuine event beyond the final evening-hop gate cannot publis
   assert.equal(h.calls(),1);
 });
 
+for (const [label, ends_at, state] of [
+  ['is over before the day gets there', '2026-06-28T18:45:00Z', 'rejected'],
+  ['lasts past the arrival', '2026-06-28T23:30:00Z', 'applied'],
+]) test(`a late verified event that ${label} is ${state} in an upgrade`, async t => {
+  const h = await setup(t, { clock: { now: () => '2026-06-28T16:30:00Z' }, weatherProvider: async () => ({ condition: 'sun',
+    timezone_resolution: { timezone: 'Europe/Helsinki', timezone_source: 'weather_provider_auto', utc_offset_seconds: 10800 } }) });
+  const initial = await post(h.server, routePath, { ...routeBody, preferences: ['food', 'culture', 'views'] });
+  assert.equal(initial.body.agnostic_route_output_experiment.context.time.requested_date_is_today, true);
+  const token = initial.body.live_completion.token;
+  h.work.resolve(collection([{ ...event, starts_at: '2026-06-28T17:00:00Z', ends_at }]));
+  await new Promise(resolve => setImmediate(resolve));
+  const read = await post(h.server, readPath, { token });
+  assert.equal(read.body.live_events.tonight[0].id, event.id, 'it is a Live suggestion either way');
+  const upgraded = await post(h.server, upgradePath, { token });
+  assert.equal(upgraded.body.live_route_upgrade?.state, state, JSON.stringify(upgraded.body).slice(0, 300));
+});
+
 test('previous eligible events remain in the completion ranking, so a new losing occurrence cannot replace the day',async t=>{
   let walks=0;
   const next={...event,id:'new-lower-ranked',title:'Second concert'};

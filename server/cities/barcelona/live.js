@@ -452,7 +452,8 @@ async function fetchJson(url = OPEN_DATA_AGENDA_JSON_URL) {
       throw new Error(`Barcelona live source failed with status ${response.status}`);
     }
 
-    return response.json();
+    // Await here: the time limit must also cover reading the answer.
+    return await response.json();
   } finally {
     clearTimeout(timeout);
   }

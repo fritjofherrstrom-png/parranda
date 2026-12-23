@@ -164,8 +164,9 @@ async function buildComponent(entry) {
       // walks a lot of it. Nothing here is asserted on — the map is simply not
       // what these tests are about, and a real one needs layout jsdom has not
       // got.
-      build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
-        contents: `
+      build.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
+        // No worker file exists here, so there is no address to fetch.
+        contents: args.path.endsWith("?worker&url") ? 'export default "";' : `
           const chain = new Proxy(function () {}, {
             get: (_t, prop) => (prop === "then" ? undefined : chain),
             apply: () => chain,

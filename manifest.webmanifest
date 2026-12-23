@@ -1,33 +1,19 @@
 {
+  "id": "/",
   "name": "Parranda",
   "short_name": "Parranda",
-  "description": "Parranda hjälper dig att upptäcka en plats och planera dagen efter intressen, rytm och tid, med källbelagda platser och lokala händelser.",
-  "lang": "sv",
-  "start_url": "./",
-  "scope": "./",
+  "description": "A walkable day in any place, built from open sources.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#f7f0e5",
-  "theme_color": "#af4d24",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "categories": ["travel", "food", "lifestyle"],
   "icons": [
-    {
-      "src": "assets/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "assets/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "assets/icons/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "/assets/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

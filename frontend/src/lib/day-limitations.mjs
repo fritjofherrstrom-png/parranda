@@ -138,19 +138,31 @@ export function sourcesIncomplete(sourceCompletion) {
 }
 
 /**
+ * Whether the published day was composed before the map source had answered at
+ * all: the server stopped waiting and other place sources carried the day. An
+ * answer kept from the first pass or another walking budget is map evidence,
+ * and is not reported here.
+ *
+ * @param {{primary_collection?: string|null}|null|undefined} collection
+ */
+export function mapSourceUnanswered(collection) {
+  return collection?.primary_collection === "background_refresh";
+}
+
+/**
  * The caveat sentences for HOW a published day was assembled.
  *
  * @param {string[]} limitations  qualifying caps from the server
  * @param {(sv: string, en: string) => string} t  the caller's language picker
- * @param {{ statedElsewhere?: string[], sourceCompletion?: {status?: string, failed?: number}|null, sourceFailed?: boolean }} [options]  caps another line on the
+ * @param {{ statedElsewhere?: string[], sourceCompletion?: {status?: string, failed?: number}|null, sourceFailed?: boolean, mapUnanswered?: boolean }} [options]  caps another line on the
  *        page already states in full; they are not repeated here
  * @returns {string} short sentences, or "" when there is nothing to add
  */
-export function contextNote(limitations, t, { statedElsewhere = [], sourceCompletion = null, sourceFailed = false } = {}) {
+export function contextNote(limitations, t, { statedElsewhere = [], sourceCompletion = null, sourceFailed = false, mapUnanswered = false } = {}) {
   const skip = new Set(Array.isArray(statedElsewhere) ? statedElsewhere : []);
   const keys = CONTEXT_LIMITATIONS.filter((key) => !skip.has(key));
   const note = sentencesFor(keys, limitations, phrases(null), t, CONTEXT_LIMITATIONS.length);
-  const partial = sourceCompletion?.status === 'partial'
+  const partial = mapUnanswered || sourceCompletion?.status === 'partial'
     ? sentence(t('Platsuppgifterna var ofullständiga; fler platser kan saknas', 'Place information was incomplete; more places may be missing'))
     : '';
   const failed = sourceFailed || Number(sourceCompletion?.failed) > 0

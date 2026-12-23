@@ -15,10 +15,17 @@ const KINDS={city:'settlement',district:'district',locality:'settlement',county:
 // visible rows. Keep native names canonical, but obtain source-owned English
 // matching names when a Latin query leaves a major place in the fuzzy tier.
 // A name on another page is evidence only for the same geographic OSM identity.
+// Such a verified name is also what a Latin query shows when the native name is
+// written in another script; the native name then stays in the context.
 const PROVIDER_LIMIT=20;
 const VISIBLE_LIMIT=5;
 const MAJOR_PLACES=['city','country'];
+// The register's foreign and former names carry no language: "Haga" is also The
+// Hague and "Salisbury" also Harare. Only a place smaller than these gives way.
+const isEstablished=(p,layer)=>p.osm_key==='place'&&['city','town','country'].includes(p.osm_value)||layer==='district'&&!['village','hamlet'].includes(p.osm_value);
 const LETTERS={ø:'o',æ:'ae',œ:'oe',ß:'ss',đ:'d',ł:'l',ı:'i',þ:'th'};
+const OTHER_SCRIPT=/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
+const isLatinQuery=query=>/\p{Script=Latin}/u.test(query)&&!/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{Zs}]/u.test(query);
 const fold=value=>String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[øæœßđłıþ]/g,letter=>LETTERS[letter]).replace(/\s+/g,' ').trim();
 // A nonprefix title alone never establishes equivalence to the query.
 function matchTier(title,query) {
@@ -55,33 +62,43 @@ function mapFeature(feature,language=null) {
   const scope=sanitizeTrustedSpatialScope({source:'photon_bounds',kind:KINDS[layer],bounds:{west,north,east,south}});
   if(scope)candidate.spatial_scope=scope;
  }
- return {title,context:qualifiers.join(' · '),query,kind:KINDS[layer],major:p.osm_key==='place'&&MAJOR_PLACES.includes(p.osm_value),candidate};
+ return {title,context:qualifiers.join(' · '),query,kind:KINDS[layer],major:p.osm_key==='place'&&MAJOR_PLACES.includes(p.osm_value),established:isEstablished(p,layer),candidate};
 }
 
 // Match tier before population: a huge prefix never displaces an exact place.
 // The optional register lookup is synchronous, never awaited on healthy answers.
-function rankChoices(choices,query,populationFor) {
- return choices.map((choice,index)=>{
+// `major` is the register's city for this exact query (see exactMajor): its row
+// is an exact match although Photon spells the name in another language. When it
+// has the name only there, an established place's own name comes first.
+function rankChoices(choices,query,populationFor,major) {
+ const entries=choices.map((choice,index)=>{
   let population=0;
   try {const value=populationFor?.(choice);if(Number.isFinite(value)&&value>0)population=value;}catch{}
-  return {choice,index,population,tier:Math.min(matchTier(choice.title,query),...(choice.matchNames||[]).map(name=>matchTier(name,query)))};
- })
-  .sort((a,b)=>a.tier-b.tier||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index)
+  const tier=Math.min(matchTier(choice.title,query),...(choice.matchNames||[]).map(name=>matchTier(name,query)));
+  const own=tier===0&&choice.established;
+  if(major?.matches(choice))return {choice,index,population:Math.max(population,major.population),tier:0,own,borrowed:major.alternate&&tier>0};
+  return {choice,index,population,tier,own};
+ });
+ const borrowed=entries.some(entry=>entry.borrowed);
+ return entries.sort((a,b)=>a.tier-b.tier||(borrowed?Number(b.own)-Number(a.own):0)||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index)
   .map(entry=>entry.choice).slice(0,VISIBLE_LIMIT);
 }
 
 function needsEnglishNames(choices,query,saturated) {
- return /\p{Script=Latin}/u.test(query)&&!(/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{Zs}]/u.test(query))&&
-  choices.some(choice=>((choice.major||choice.kind==='settlement')&&matchTier(choice.title,query)===2)||(saturated&&choice.kind==='settlement'));
+ return isLatinQuery(query)&&
+  choices.some(choice=>OTHER_SCRIPT.test(choice.title)||((choice.major||choice.kind==='settlement')&&matchTier(choice.title,query)===2)||(saturated&&choice.kind==='settlement'));
 }
-function joinMatchingNames(choices,translated) {
+function joinMatchingNames(choices,translated,query) {
  const names=new Map(translated.map(choice=>[choice.candidate.osm_ref,choice]));
  return choices.map(choice=>{
   const alternate=names.get(choice.candidate.osm_ref);
   if(!alternate||alternate.kind!==choice.kind||alternate.candidate.osm_class!==choice.candidate.osm_class||
    !choice.candidate.admin_context.country_code||choice.candidate.admin_context.country_code!==alternate.candidate.admin_context.country_code||
    Math.abs(alternate.candidate.lat-choice.candidate.lat)>.001||Math.abs(alternate.candidate.lng-choice.candidate.lng)>.001)return choice;
-  return {...choice,matchNames:[alternate.title]};
+  if(!isLatinQuery(query)||!OTHER_SCRIPT.test(choice.title)||OTHER_SCRIPT.test(alternate.title))return {...choice,matchNames:[alternate.title]};
+  // Field, receipt and day title are all cut from these, so they change together.
+  return {...choice,title:alternate.title,context:[choice.title,alternate.context].filter(Boolean).join(' · '),query:alternate.query,
+   matchNames:[choice.title],candidate:{...choice.candidate,label:alternate.query}};
  });
 }
 
@@ -91,11 +108,18 @@ function distanceMeters(a,b) {
  const h=Math.sin(dlat/2)**2+Math.cos(radians(a.lat))*Math.cos(radians(b.lat))*Math.sin(dlng/2)**2;
  return 6371000*2*Math.asin(Math.sqrt(Math.min(1,h)));
 }
-function augmentCanonical(choices,translated,query,saturated,populationFor) {
- const joined=joinMatchingNames(choices,translated);
- if(!saturated)return joined;
+function augmentCanonical(choices,translated,query,saturated,populationFor,requested) {
+ const joined=joinMatchingNames(choices,translated,query);
  // Seen refs cannot re-enter through this fallback after a failed alias join.
  const seen=new Set(choices.map(choice=>choice.candidate.osm_ref));
+ // `requested` is the register's city when this page was asked for by its name.
+ if(requested&&!joined.some(requested.matches)) {
+  const found=translated.filter(choice=>!seen.has(choice.candidate.osm_ref)&&requested.matches(choice)&&
+   !choices.some(native=>distanceMeters(native.candidate,choice.candidate)<=150));
+  const city=found.find(choice=>choice.candidate.osm_class==='place')||found[0];
+  if(city){joined.push(city);seen.add(city.candidate.osm_ref);}
+ }
+ if(!saturated)return joined;
  for(const choice of translated) {
   if(seen.has(choice.candidate.osm_ref)||choice.kind!=='settlement'||matchTier(choice.title,query)>1||
    !choice.candidate.admin_context.country_code||choices.some(native=>distanceMeters(native.candidate,choice.candidate)<=150))continue;
@@ -105,7 +129,7 @@ function augmentCanonical(choices,translated,query,saturated,populationFor) {
   // Only a ready, unique same-name/country/5km register match permits retrieval.
   // No register label, coordinates or trust are copied. When the native page
   // omitted this identity, its display label is the English source-owned label;
-  // every existing canonical identity retains its original native name.
+  // rows the native page did return are named by joinMatchingNames.
   joined.push(choice);seen.add(choice.candidate.osm_ref);
  }
  return joined;
@@ -134,7 +158,7 @@ const STALE_MS=7*24*60*60*1000;
 const LAST_GOOD_LIMIT=256;
 const WARM_AFTER_MS=1500;
 function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fetch,now=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),minIntervalMs=750,timeoutMs=5000,offlinePlaces=null,circuitThreshold=CIRCUIT_THRESHOLD,circuitCooldownMs=CIRCUIT_COOLDOWN_MS,staleMs=STALE_MS}={}) {
- const cache=createSourceCache({namespace:'place-suggestions-v5',ttlMs:60*60*1000,maxEntries:256,now});
+ const cache=createSourceCache({namespace:'place-suggestions-v6',ttlMs:60*60*1000,maxEntries:256,now});
  const jobs=new Map();
  const budgetMs=Math.max(1,Math.min(5000,Number(timeoutMs)||5000));
  let pending=0,lastStarted=-Infinity,tail=Promise.resolve();
@@ -192,14 +216,16 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
   const work=tail.catch(()=>{}).then(async()=>{
    started=true;let transport=null,response=null,fallback=null,awaiting=false;
    try {
-    let canonical=[],saturated=false;
+    let canonical=[],saturated=false,major=null,requested=null;
     for(const language of [null,'en']) {
      if(ownerSignal.aborted || performance.now()>=deadline)return fallback||{status:'unavailable',choices:[]};
-     const wait=Math.max(0,lastStarted+minIntervalMs-performance.now());
+     // The second page answers a search already under way, so it goes at once;
+     // the pause it skipped is added before the next search.
+     const wait=language?0:Math.max(0,lastStarted+minIntervalMs-performance.now());
      if(wait)await untilAbort(sleep(wait),ownerSignal);
      if(ownerSignal.aborted || performance.now()>=deadline)return fallback||{status:'unavailable',choices:[]};
-     lastStarted=performance.now();
-     const url=new URL(endpoint);url.searchParams.set('q',query);url.searchParams.set('limit',String(PROVIDER_LIMIT));
+     lastStarted=language?Math.max(lastStarted+minIntervalMs,performance.now()):performance.now();
+     const url=new URL(endpoint);url.searchParams.set('q',requested?requested.name:query);url.searchParams.set('limit',String(PROVIDER_LIMIT));
      LAYERS.forEach(layer=>url.searchParams.append('layer',layer));
      // Never force the UI language on the canonical page (Göteborg != Gothenburg).
      if(language)url.searchParams.set('lang',language);
@@ -221,15 +247,22 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
       const choice=mapFeature(feature,context.language);if(!choice||seen.has(choice.candidate.osm_ref))continue;
       seen.add(choice.candidate.osm_ref);choices.push(choice);
      }
-     if(language)return {status:'ready',choices:rankChoices(augmentCanonical(canonical,choices,query,saturated,offlinePlaces?.populationFor),query,offlinePlaces?.populationFor)};
+     if(language)return {status:'ready',choices:rankChoices(augmentCanonical(canonical,choices,query,saturated,offlinePlaces?.populationFor,requested),query,offlinePlaces?.populationFor,major)};
      canonical=choices;
+     try{major=offlinePlaces?.exactMajor?.(query)||null;}catch{}
+     // The page lacks the city this name means: spend the second page on it,
+     // unless the name is only borrowed and an established place owns it.
+     if(major&&fold(major.name)!==fold(query)&&!choices.some(major.matches)&&
+      !(major.alternate&&choices.some(choice=>choice.established&&matchTier(choice.title,query)===0)))requested=major;
      saturated=data.features.length>=PROVIDER_LIMIT;
-     if(needsEnglishNames(choices,query,saturated)) {
+     if(requested||needsEnglishNames(choices,query,saturated)) {
       // Without matching names the native city may appear fuzzy. Keep Photon
-      // order instead of hiding it behind five exact-name smaller places.
-      fallback={status:'ready',choices:choices.slice(0,VISIBLE_LIMIT),cacheable:false};
+      // order instead of hiding it behind five exact-name smaller places,
+      // unless the register already knows which of these rows is meant.
+      fallback={status:'ready',cacheable:false,choices:major&&choices.some(major.matches)
+       ? rankChoices(choices,query,offlinePlaces.populationFor,major) : choices.slice(0,VISIBLE_LIMIT)};
       rememberFallback(fallback);
-     } else return {status:'ready',choices:rankChoices(choices,query,offlinePlaces?.populationFor)};
+     } else return {status:'ready',choices:rankChoices(choices,query,offlinePlaces?.populationFor,major)};
     }
    }catch(_){
     // A transport that failed or outlived the deadline is a provider failure;
@@ -314,6 +347,10 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
 }
 function resolveDefaultPlaceSuggestions(env=process.env) {
  if(['disabled','0','false'].includes(String(env.PARRANDA_PLACE_SUGGESTIONS||'').toLowerCase()))return null;
- return createPlaceSuggestions({endpoint:env.PARRANDA_PLACE_SUGGESTIONS_ENDPOINT||DEFAULT_ENDPOINT,offlinePlaces:createLazyGazetteer(defaultGazetteerFile(env))});
+ const offlinePlaces=createLazyGazetteer(defaultGazetteerFile(env));
+ // Read now: a search never waits for the register, so a lazy first read would
+ // leave the first visitor after every restart without it.
+ offlinePlaces?.warm();
+ return createPlaceSuggestions({endpoint:env.PARRANDA_PLACE_SUGGESTIONS_ENDPOINT||DEFAULT_ENDPOINT,offlinePlaces});
 }
 module.exports={createPlaceSuggestions,resolveDefaultPlaceSuggestions,mapFeature,matchTier};

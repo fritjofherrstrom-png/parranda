@@ -26,16 +26,18 @@ const NAME_WIDTHS = ["62%", "46%", "70%", "54%", "40%"];
 /**
  * `part` splits the shape around the anchor card, which stands between the
  * day's title and the rest while the day composes: "heading" goes above the
- * card, "body" below it.
+ * card, "body" below it. `note` is a line for a long wait: it takes the title
+ * bar's place in the same row, so nothing below it moves. The caller's live
+ * region says it; here it is only seen.
  */
-export default function DayPlaceholder({ status, inlineMap = true, part = "all" }: { status?: ReactNode; inlineMap?: boolean; part?: "all" | "heading" | "body" }) {
+export default function DayPlaceholder({ status, note, inlineMap = true, part = "all" }: { status?: ReactNode; note?: string | null; inlineMap?: boolean; part?: "all" | "heading" | "body" }) {
   const heading = (
       <div className="flex flex-col gap-4">
         {status}
         {/* DayHeader's title. Change is not drawn: while the day composes,
             the place card below already holds the real one. */}
         <div aria-hidden="true" data-day-shape="heading" className="flex min-h-9 items-center">
-          <div className={`${bar} h-7 w-3/5`} />
+          {note ? <p className="text-13 leading-snug text-parranda-ink-meta">{note}</p> : <div className={`${bar} h-7 w-3/5`} />}
         </div>
       </div>
   );

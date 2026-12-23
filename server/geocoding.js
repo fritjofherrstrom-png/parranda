@@ -59,6 +59,7 @@ function buildGeocodeQuery(options = {}) {
         "User-Agent": userAgent,
         Accept: "application/json",
       },
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!response.ok) {

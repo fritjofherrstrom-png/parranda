@@ -133,7 +133,9 @@ const fields = {
   WeatherRead: { provenance: r('WeatherProvenance') },
   Dayflow: { weather: n('WeatherRead') },
   DayWeatherSummary: { date: r('date'), max_temp: r('number'), condition: n(enumeration('sun','partly_cloudy','clouds','fog','rain','snow','thunderstorm','mixed')),
-    source: n('string'), fetched_at: n('instant'), stale: r('bool') },
+    source: n('string'), fetched_at: n('instant'), stale: r('bool'),
+    // Present only when the forecast covers the hours from here to midnight.
+    from_hour: o(enumeration(...Array.from({ length: 23 }, (_, hour) => hour + 1))) },
   Day: { date: r('date'), primary_route: rule('PrimaryRoute',true,true), experimental_agnostic_route_applied: o('bool'),
     experimental_agnostic_day: o('bool'), source: o('string'), manual_empty_day: o('bool'), dayflow_context: n('Dayflow'), weather_summary: n('DayWeatherSummary') },
   IntakeResolved: { label: r('label500'), place_ref: r('placeRef'), confidence: r('string'), provenance: n('string'), attribution: n('string'),

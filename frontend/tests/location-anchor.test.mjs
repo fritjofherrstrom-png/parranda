@@ -76,7 +76,7 @@ test("the planner consumes the handoff and never re-prompts on arrival", () => {
   assert.match(plannerSource, /consumeAnchorCoords\(\)/);
   assert.match(plannerSource, /if \(coords\) execute\(\{ coords \}, urlArrivalInputs\(\{ coords \}\)\)/);
   // Asking for the position again is only ever the answer to an explicit tap.
-  assert.equal(plannerSource.match(/requestPosition\(/g)?.length, 3, "only explicit location anchor, search narrowing and Blitz sharing ask for position");
+  assert.equal(plannerSource.match(/requestPosition\(/g)?.length, 4, "only explicit location anchor, search narrowing, Blitz sharing and Live near me ask for position");
   const narrowing = plannerSource.split("async function narrowPlaceSearch() {")[1]?.split("async function ")[0] ?? "";
   assert.match(narrowing, /await requestPosition\(\)/);
   assert.match(plannerSource.split("async function useLocationAgain() {")[1]?.split("\n  // AUTO-RECOMPOSE")[0] || "", /await requestPosition\(\)/);

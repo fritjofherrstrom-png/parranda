@@ -19,6 +19,7 @@ test('an HTML gateway failure while polling preserves the original server plan i
   let starts = 0;
   let token;
   let clock = 0;
+  let interval = 0;
   let polls = 0;
   let cancellations = 0;
   t.after(() => { resolveWork(); if (token) jobs.cancel(token); });
@@ -41,6 +42,7 @@ test('an HTML gateway failure while polling preserves the original server plan i
           return { status: 200, body: answer };
         });
         token = started.body.planner_lifecycle.token;
+        interval = started.body.planner_lifecycle.retry_after_ms;
         return json(started);
       }
       assert.equal(url, '/api/planner-status');
@@ -67,7 +69,8 @@ test('an HTML gateway failure while polling preserves the original server plan i
   assert.equal(polls, 2);
   assert.equal(cancellations, 0, 'transient status-read failure must not abandon healthy work');
   assert.ok(calls.slice(1).every(call => call.keys.length === 1 && call.keys[0] === 'token'), 'polling carries no replacement intent');
-  assert.equal(clock, 6000, 'reuse existing polling interval, not a new lifecycle budget');
+  assert.ok(interval >= 1000);
+  assert.equal(clock, 2 * interval, 'reuse existing polling interval, not a new lifecycle budget');
 });
 
 const testToken = 'b'.repeat(48);

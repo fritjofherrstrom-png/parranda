@@ -49,7 +49,7 @@ test("old persisted ambiguity is bypassed and the new decision survives restart"
   const candidates = await resolver("Stockholm");
   assert.equal(fetches, 1, "v2 medium-confidence ambiguity must not survive the semantics change");
   assert.deepEqual(candidates.map((c) => c.confidence), ["medium", "low"]);
-  assert.ok(readdirSync(join(cacheDir, "place-resolver-nominatim-v8")).some((file) => file.startsWith("v9_")));
+  assert.ok(readdirSync(join(cacheDir, "place-resolver-nominatim-v8")).some((file) => file.startsWith("v10_")));
   const restarted = resolverFor([], { cacheDir, fetcher: async () => { throw new Error("cache miss"); } });
   assert.deepEqual(await restarted("Stockholm"), candidates);
 });
@@ -259,4 +259,30 @@ test("two missing country identities cannot establish a town's administrative co
   delete municipality.address.country_code;
   const result = await resolveAgnosticIntake({ placeQuery: "Seatville", placeResolver: resolverFor([town, municipality]) });
   assert.deepEqual(result.intake.blockers, ["ambiguous_place"]);
+});
+
+// Recorded Nominatim answers: a capital's bounds are wider than a day's area.
+const { captures: namesakes } = require("./fixtures/nominatim-major-namesakes-20261223.json");
+const { deriveLocalAnchorSpatialScope, deriveSecondaryAnchors } = require("../server/place-candidates/spatial-scope");
+
+test("a city too wide to collect whole still competes for its own name", async () => {
+  const candidates = await resolverFor(namesakes.Cairo)("Cairo", { language: "en" });
+  assert.deepEqual(candidates.map((c) => [c.osm_ref, c.spatial_scope.kind, c.spatial_scope.collection_mode, c.confidence]), [
+    ["relation/5466227", "settlement", "broad_anchor_only", "medium"],
+    ["relation/4103336", "region", "broad_anchor_only", "low"],
+    ["relation/126071", "settlement", "regional_bounded", "medium"],
+  ]);
+  const result = await resolveAgnosticIntake({ placeQuery: "Cairo", placeLanguage: "en", placeResolver: resolverFor(namesakes.Cairo) });
+  assert.equal(result.anchor, null, "a village in Illinois is not silently chosen");
+  assert.deepEqual(result.intake.blockers, ["ambiguous_place"]);
+  assert.deepEqual(result.intake.candidates.map((c) => c.place_ref), ["r5466227", "r126071"]);
+});
+
+test("a broad settlement anchors at its own point and collects only around it", async () => {
+  const result = await resolveAgnosticIntake({ placeQuery: "Cairo", placeLanguage: "en", placeResolver: resolverFor(namesakes.Cairo.slice(0, 2)) });
+  const [city] = namesakes.Cairo;
+  assert.deepEqual(result.anchor, { lat: Number(city.lat), lng: Number(city.lon) });
+  assert.equal(result.spatialScope.collection_mode, "broad_anchor_only");
+  assert.deepEqual(deriveSecondaryAnchors(result.spatialScope, result.anchor), [], "the wide bounds never move the day elsewhere");
+  assert.equal(deriveLocalAnchorSpatialScope(result.spatialScope, result.anchor).collection_mode, "local_anchor");
 });

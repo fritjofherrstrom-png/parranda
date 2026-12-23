@@ -467,7 +467,8 @@ async function fetchText(url) {
       throw new Error(`Live events failed with status ${response.status}`);
     }
 
-    return response.text();
+    // Await here: the time limit must also cover reading the answer.
+    return await response.text();
   } finally {
     clearTimeout(timeout);
   }

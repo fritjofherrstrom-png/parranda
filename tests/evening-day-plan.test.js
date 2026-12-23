@@ -13,6 +13,7 @@ const { buildRouteDaypartHonesty } = require('../server/planner/agnostic-route-o
 const DATE = '2026-10-01'; // a Thursday
 const base = { lat: 55.6, lng: 13.0 };
 const EVENING = '2026-10-01T18:30:00Z'; // 20:30 in Stockholm
+const AT_1830 = '2026-10-01T16:30:00Z';
 
 const place = (id, type, tags, i, extra = {}) => ({
   ...externalRecord(id, `Source ${id}`, type, base.lat + i * 0.0012, base.lng + (i % 2) * 0.0008, tags), ...extra });
@@ -25,11 +26,11 @@ const day = (restaurantExtra = {}) => [
   place('statue', 'monument', ['monument'], 5),
 ];
 
-async function compose({ preferences, records = day(), date = DATE }) {
+async function compose({ preferences, records = day(), date = DATE, clock = EVENING, extra = {} }) {
   const server = buildApp({
     openDataLoader: makeLoader(records),
     weatherProvider: async () => null,
-    clock: () => new Date(EVENING),
+    clock: () => new Date(clock),
     placeResolver: async () => [{ label: 'Fixture place', ...base, confidence: 'high', provenance: 'test_resolver',
       timezone: 'Europe/Stockholm' }],
   }).listen(0);
@@ -37,7 +38,7 @@ async function compose({ preferences, records = day(), date = DATE }) {
     const response = await requestJson(server, { path: '/api/route-recommendations?lang=sv', body: {
       place: 'Fixture place', dates: [date], preferences, day_rhythm: 'balanced', leg_pacing: 'balanced',
       distance_mode: 'no_limit', start: { type: 'auto' }, end: { type: 'auto' }, home_base: { type: 'auto' },
-      experimental_agnostic_route_output: 1, include_external_candidates: 1, agnostic_engine_compose: 1,
+      experimental_agnostic_route_output: 1, include_external_candidates: 1, agnostic_engine_compose: 1, ...extra,
     } });
     assert.equal(response.status, 200);
     const route = response.body.days[0]?.primary_route;
@@ -84,6 +85,46 @@ test('a restaurant whose own hours end before tonight is not planned for tonight
   assert.ok(!ids.includes('restaurant'), summary(route));
   assert.ok(ids.includes('bistro'), summary(route));
   assert.equal(route.anchored_to_local_time, true);
+});
+
+// Review, 23 Dec 2026: the note vanished when the area also had an open place
+// for the pick that the day did not use. Only the shown stops can answer it.
+const FIKA_AND_SHOPS = [place('cafe', 'cafe', ['cafe'], 0), place('shop', 'vintage-shop', ['vintage-shop'], 1),
+  place('flea', 'vintage-shop', ['vintage-shop'], 2)];
+const away = (id, type, metres, opening_hours) => ({ ...place(id, type, [type], 0), lat: base.lat + metres / 111320, opening_hours });
+
+test('open places the day does not use never remove the unconfirmed note', async () => {
+  const alone = await compose({ preferences: ['fika', 'second_hand'], records: FIKA_AND_SHOPS, clock: AT_1830 });
+  const beside = await compose({ preferences: ['fika', 'second_hand'], clock: AT_1830, records: [...FIKA_AND_SHOPS,
+    away('closing-cafe', 'cafe', 1500, 'Mo-Su 09:00-19:00'), away('closing-shop', 'vintage-shop', -1500, 'Mo-Su 09:00-19:00')] });
+  assert.deepEqual(beside.main_stops.map(stop => stop.id), alone.main_stops.map(stop => stop.id), summary(beside));
+  assert.deepEqual(alone.unconfirmed_tonight_preferences, ['coffee', 'second_hand']);
+  assert.deepEqual(beside.unconfirmed_tonight_preferences, ['coffee', 'second_hand']);
+  assert.ok(beside.caveats.includes('picks_unconfirmed_tonight'), summary(beside));
+});
+
+test('an open museum the day does not use never confirms the museums it shows', async () => {
+  const route = await compose({ preferences: ['culture'], clock: AT_1830, records: [...day().slice(0, 2),
+    place('house', 'museum', ['museum'], 2), place('hall', 'museum', ['museum'], 3), place('annex', 'museum', ['museum'], 4),
+    away('open-museum', 'museum', 2000, 'Th 11:00-21:00')] });
+  assert.ok(!route.main_stops.some(stop => stop.id === 'open-museum'), summary(route));
+  assert.deepEqual(route.unconfirmed_tonight_preferences, ['museums'], summary(route));
+});
+
+test('a shown stop with known hours tonight confirms its own pick and no other', async () => {
+  const route = await compose({ preferences: ['fika', 'culture'], records: [
+    place('cafe', 'cafe', ['cafe'], 0, { opening_hours: 'Mo-Su 08:00-22:00' }), place('museum', 'museum', ['museum'], 1),
+    place('gallery', 'gallery', ['gallery'], 2)], clock: AT_1830 });
+  assert.ok(route.main_stops.some(stop => stop.id === 'cafe'), summary(route));
+  assert.deepEqual(route.unconfirmed_tonight_preferences, ['museums'], summary(route));
+});
+
+test('a kept museum that closes before the visit fits does not confirm the pick', async () => {
+  const route = await compose({ preferences: ['food', 'culture'], records: [place('eat', 'restaurant', ['restaurant'], 0),
+    place('grill', 'restaurant', ['restaurant'], 1), place('house', 'museum', ['museum'], 2),
+    place('closing', 'museum', ['museum'], 3, { opening_hours: 'Mo-Su 10:00-20:45' })], extra: { pinned_candidate_ids: ['closing'] } });
+  assert.equal(route.main_stops.find(stop => stop.id === 'closing')?.arrival_hours?.status, 'ended', summary(route));
+  assert.deepEqual(route.unconfirmed_tonight_preferences, ['museums'], summary(route));
 });
 
 test('tomorrow, planned in the evening, keeps its full day', async () => {

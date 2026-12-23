@@ -41,7 +41,7 @@ import type { DistrictArea } from "./types";
 import type { Translate } from "./copy";
 import type { PositionSession } from "./useFollowPosition";
 import { CloseIcon, CollapseIcon, ExpandIcon, IconSwap, LocationIcon, RouteIcon } from "../shared/icons";
-import { busyButton, pressable } from "../shared/ui";
+import { busyButton, buttonClass, pressable } from "../shared/ui";
 
 // Footprints the fit keeps clear of the controls, in px. A route marker's
 // visible disc is 30px (tailwind.css: the 44px `.route-map-marker`, its
@@ -69,6 +69,20 @@ type MapLibre = typeof import("maplibre-gl");
 type Tip = { name: string; x: number; y: number; direction: "left" | "right" } | null;
 
 let maplibreModule: Promise<MapLibre> | null = null;
+let mapWorkerUrl = "";
+let failedDownloads = 0;
+/** Browsers may remember a module that failed to download, by its address,
+ *  until the page is reloaded. After a failure the same file is therefore asked
+ *  for under a new query, or "Try again" would answer from that memory. */
+async function importAgain<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    const address = /https?:\/\/[^\s?'"]+\.m?js/.exec(String((error as Error)?.message))?.[0];
+    if (!failedDownloads || !address || new URL(address).origin !== window.location.origin) throw error;
+    return import(/* @vite-ignore */ `${address}?retry=${failedDownloads}`);
+  }
+}
 /** MapLibre and its worker, loaded once and only when a map is drawn. */
 // The entire 44px square is the touch target. One look with MapLibre's zoom
 // bar (tailwind.css `map-control`): a raised surface on the control shadow
@@ -114,13 +128,22 @@ function land(disc: Element | null | undefined, delay: number): void {
 
 function loadMapLibre(): Promise<MapLibre> {
   maplibreModule ??= Promise.all([
-    import("maplibre-gl"),
-    import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"),
+    importAgain(() => import("maplibre-gl")),
+    importAgain(() => import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url")),
   ]).then(([mod, worker]) => {
     mod.setWorkerUrl(worker.default);
+    mapWorkerUrl = worker.default;
     return mod;
   });
+  // A dropped download is not remembered: the next attempt asks again.
+  maplibreModule.catch(() => { maplibreModule = null; failedDownloads += 1; });
   return maplibreModule;
+}
+
+/** Fetch the map's code while the day is still being built, so it can draw at once. */
+export function preloadMap(): void {
+  if ((navigator as any).connection?.saveData) return;
+  loadMapLibre().then(() => mapWorkerUrl ? fetch(mapWorkerUrl) : null).catch(() => {});
 }
 
 /** A still map takes no pan or zoom gesture; its markers still take a tap. */
@@ -324,7 +347,13 @@ export default function RouteMap({
   // The map's own marks (location, route, expand) stand just above the
   // attribution, whatever its height (one line, or two with the walking credit).
   const [attribHeight, setAttribHeight] = useState(24);
-  const [mapFailed, setMapFailed] = useState(false);
+  const [mapFailed, setMapFailed] = useState<false | "unsupported" | "download">(false);
+  const [mapAttempt, setMapAttempt] = useState(0);
+  const retryMap = () => {
+    setMapFailed(false);
+    setMapDrawn(false);
+    setMapAttempt((attempt) => attempt + 1);
+  };
   const [tilesFailed, setTilesFailed] = useState(false);
   const [layoutCrowded, setLayoutCrowded] = useState(false);
   const position = positionEnabled && positionSession?.state.status === "tracking" ? positionSession.state.position : null;
@@ -602,7 +631,7 @@ export default function RouteMap({
       try {
         ml = await loadMapLibre();
       } catch {
-        if (!cancelled) { setMapFailed(true); setMapDrawn(true); }
+        if (!cancelled) { setMapFailed("download"); setMapDrawn(true); }
         return;
       }
       if (cancelled || !mapRef.current) return;
@@ -627,7 +656,7 @@ export default function RouteMap({
           });
         } catch {
           // No WebGL2, or the GPU refused: the day stays, the map does not.
-          setMapFailed(true);
+          setMapFailed("unsupported");
           setMapDrawn(true);
           return;
         }
@@ -671,7 +700,7 @@ export default function RouteMap({
             setTilesFailed(true);
           }
         });
-        map.getCanvas?.()?.addEventListener?.("webglcontextlost", () => setMapFailed(true));
+        map.getCanvas?.()?.addEventListener?.("webglcontextlost", () => setMapFailed("unsupported"));
         const ready = new Promise<void>((resolve) => {
           if (map.isStyleLoaded?.()) resolve();
           else map.once("style.load", () => resolve());
@@ -930,12 +959,17 @@ export default function RouteMap({
       setMapDrawn(true);
     }
     draw().catch(() => {
-      if (!cancelled) { setMapFailed(true); setMapDrawn(true); }
+      if (!cancelled) { setMapFailed("unsupported"); setMapDrawn(true); }
     });
     return () => {
       cancelled = true;
     };
-  }, [areas, primaryRoute, hasPrimaryRoute, routeStops, routeContextSuggestions, showContext, walkingPath]);
+  }, [areas, primaryRoute, hasPrimaryRoute, routeStops, routeContextSuggestions, showContext, walkingPath, mapAttempt]);
+  useEffect(() => {
+    if (mapFailed !== "download") return;
+    window.addEventListener("online", retryMap);
+    return () => window.removeEventListener("online", retryMap);
+  }, [mapFailed]);
 
   // Updating a disclosure should not rebuild or refit the map.
   useEffect(() => { layoutRef.current(); }, [selectedStopIndex, overviewZoomed]);
@@ -1127,10 +1161,18 @@ export default function RouteMap({
   if (mapFailed) {
     const failed = (
       <><p role="status" className="rounded-parranda bg-parranda-fill px-4 py-3 text-15 leading-relaxed text-parranda-ink-muted">
-        {hasPrimaryRoute
+        {mapFailed === "download"
+          ? hasPrimaryRoute
+            ? t("Kartan kunde inte laddas. Stoppen och Maps-rutten fungerar som vanligt.", "The map couldn't be loaded. The stops and the Maps route work as usual.")
+            : t("Kartan kunde inte laddas. Platser i närheten finns kvar i listan.", "The map couldn't be loaded. Nearby places are still listed.")
+          : hasPrimaryRoute
           ? t("Kartan kan inte visas i den här webbläsaren. Stoppen och Maps-rutten fungerar som vanligt.", "The map can't be shown in this browser. The stops and the Maps route work as usual.")
           : t("Kartan kan inte visas i den här webbläsaren. Platser i närheten finns kvar i listan.", "The map can't be shown in this browser. Nearby places are still listed.")}
-      </p>{locationStatus}{walkingLegend}</>
+      </p>{mapFailed === "download" && (
+        <button type="button" onClick={retryMap} className={buttonClass("quiet", "-ml-2 min-h-11 px-2 text-15 underline underline-offset-2")}>
+          {t("Försök igen", "Try again")}
+        </button>
+      )}{locationStatus}{walkingLegend}</>
     );
     // In the wide-screen pane the notice keeps a margin from the window's edges.
     return heightClass === "h-full" ? <div className="p-4">{failed}</div> : failed;

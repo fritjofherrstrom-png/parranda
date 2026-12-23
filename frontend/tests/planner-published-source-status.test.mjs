@@ -149,3 +149,30 @@ test('healthy complete day has no source recovery action', async t => {
   assert.doesNotMatch(h.text(), /Not every place/);
   assert.equal(button(h, 'Look for more places'), undefined);
 });
+
+for (const lang of ['en', 'sv']) {
+  test(`a day published before the map source answered says so and offers another look in ${lang}`, async t => {
+    const h = await mountPlanner({ url: `http://localhost/anywhere?place=Testville&prefs=culture&lang=${lang}`, props: { lang } });
+    t.after(() => h.unmount());
+    const answer = day(null, null);
+    Object.assign(answer.agnostic_route_output_experiment.source_status.collection,
+      { primary_collection: 'background_refresh', primary_collection_reason: 'no_answered_map_evidence' });
+    await h.fetchMock.respond(calls(h)[0], answer);
+    const header = h.container.querySelector('header');
+    assert.match(header.textContent, lang === 'en' ? /Not every place loaded in time\./ : /Inte alla platser hann läsas in\./);
+    assert.ok(button(h, lang === 'en' ? 'Look for more places' : 'Leta efter fler platser'));
+    assert.doesNotMatch(h.text(), /One or more place sources failed|En eller flera platskällor misslyckades/, 'nothing is known to have failed');
+  });
+}
+
+for (const kept of ['cached_supply', 'first_pass_while_expanding', 'neighbouring_budget_cache', null]) {
+  test(`map evidence from ${kept || 'an awaited answer'} is not called missing`, async t => {
+    const h = await mountPlanner({ url: 'http://localhost/anywhere?place=Testville&prefs=culture&lang=en' });
+    t.after(() => h.unmount());
+    const answer = day(null, null);
+    answer.agnostic_route_output_experiment.source_status.collection.primary_collection = kept;
+    await h.fetchMock.respond(calls(h)[0], answer);
+    assert.match(h.text(), /Museum 6/);
+    assert.equal(button(h, 'Look for more places'), undefined);
+  });
+}

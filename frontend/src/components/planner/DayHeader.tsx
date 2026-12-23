@@ -256,7 +256,16 @@ export default function DayHeader({
     : unconfirmedTonight[0] || "";
   const idea = dayIdea(primaryRoute, lang);
   const displayedDate = selectedDate(date);
-  const condition = WEATHER_CONDITIONS[String(weatherSummary?.condition || "")];
+  // Set when the forecast covers only the hours left of the day. Those can be
+  // dark, so a clear sky is not called sun then.
+  const forecastFromHour = Number.isInteger(weatherSummary?.from_hour) ? weatherSummary.from_hour : null;
+  const condition: [string, string] | undefined = forecastFromHour !== null && weatherSummary.condition === "sun"
+    ? ["Klart", "Clear"]
+    : WEATHER_CONDITIONS[String(weatherSummary?.condition || "")];
+  const forecastName = forecastFromHour !== null
+    ? t(`Prognosens högsta temperatur resten av dagen, från kl. ${String(forecastFromHour).padStart(2, "0")}`,
+      `Forecast high for the rest of the day, from ${String(forecastFromHour).padStart(2, "0")}:00`)
+    : t("Prognosens högsta temperatur", "Forecast high");
   const WeatherIcon = WEATHER_ICONS[String(weatherSummary?.condition || "")];
   const forecastFetchedAt = typeof weatherSummary?.fetched_at === "string" ? Date.parse(weatherSummary.fetched_at) : NaN;
   const forecastExpiresAt = forecastFetchedAt + FORECAST_FRESH_MS;
@@ -438,8 +447,8 @@ export default function DayHeader({
                 {/* Said as a sentence, as on the board: "Today, 5° and rain." */}
                 {displayedDate ? <span aria-hidden="true">{", "}</span> : null}
                 <span role="img" className="whitespace-nowrap text-parranda-ink"
-                  aria-label={t(`Prognosens högsta temperatur: ${weatherChip}C${condition ? `. ${condition[0]}` : ""}`, `Forecast high: ${weatherChip}C${condition ? `. ${condition[1]}` : ""}`)}
-                  title={condition ? t(condition[0], condition[1]) : t("Prognosens högsta temperatur", "Forecast high")}>
+                  aria-label={`${forecastName}: ${weatherChip}C${condition ? `. ${t(condition[0], condition[1])}` : ""}`}
+                  title={condition ? t(condition[0], condition[1]) : forecastName}>
                   {WeatherIcon && <WeatherIcon className="mr-1 h-3.5 w-3.5 align-[-0.125em]" />}
                   {weatherChip}
                 </span>

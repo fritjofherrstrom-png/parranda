@@ -103,7 +103,13 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   const [value, setValue] = useState("");
   const [selectedPlace, setSelectedPlace] = useState<PlaceSuggestion | null>(null);
   const [locating, setLocating] = useState(false);
-  const [geoDenied, setGeoDenied] = useState(false);
+  const [geoIssue, setGeoIssue] = useState<"denied" | "unavailable" | null>(null);
+  // Back from the planner may show this very page again, mid-request.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) setLocating(false); };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
   const inputRef = useRef<HTMLInputElement | null>(null);
   // The registry is injected by Express at serve time, so the STATIC BUILD
   // cannot see it: prerendering finds no cities and emits no curated section,
@@ -187,14 +193,14 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   async function useLocation() {
     if (locating) return;
     setLocating(true);
-    setGeoDenied(false);
+    setGeoIssue(null);
     try {
       const coords = await requestPosition();
       storeAnchorCoords(coords);
       window.location.href = `/anywhere?anchor=near&planner=open&lang=${lang}`;
-    } catch {
+    } catch (reason) {
       setLocating(false);
-      setGeoDenied(true);
+      setGeoIssue((reason as { code?: string } | null)?.code === "denied" ? "denied" : "unavailable");
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }
@@ -225,7 +231,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
               {t("Skriv en stad eller plats", "Type a city or place")}
             </label>
             <PlaceSearchField value={value} lang={lang} selected={selectedPlace} inputRef={inputRef}
-              onChange={onChange} geoDenied={geoDenied}
+              onChange={onChange} geoDenied={geoIssue !== null}
               onSelect={choice => { setSelectedPlace(choice); setValue(choice.query); inputRef.current?.focus(); }} />
             <button
               type="submit"
@@ -257,12 +263,17 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
             {t("Hela dagen planeras runt din position.", "The day is planned around where you are.")}
           </span>
 
-          {geoDenied && (
+          {geoIssue && (
             <p className="text-13 leading-relaxed text-parranda-ink-muted" aria-live="polite">
-              {t(
-                "Positionen blockerades — inga problem. Skriv en stad eller plats i stället.",
-                "Location was blocked — no problem. Type a city or place instead.",
-              )}
+              {geoIssue === "denied"
+                ? t(
+                  "Positionen blockerades — inga problem. Skriv en stad eller plats i stället.",
+                  "Location was blocked — no problem. Type a city or place instead.",
+                )
+                : t(
+                  "Hittade inte din position. Försök igen, eller skriv en stad eller plats.",
+                  "Couldn't find your location. Try again, or type a city or place.",
+                )}
             </p>
           )}
         </div>

@@ -5,11 +5,19 @@ const { SOURCE_COMPLETION, SOURCE_SNAPSHOT, SOURCE_PENDING } = require('../place
 const { normalizeUserIntents, matchCandidateToIntent } = require('../candidates/intent-vocabulary');
 
 const DEADLINE_MS = 90000;
-const POLL_MS = 3000;
+// The server holds a status read until the day is ready (at most STATUS_HOLD_MS),
+// so the pause between two reads is the longest a finished day stays unseen.
+const POLL_MS = 1000;
+const STATUS_HOLD_MS = 2500;
 const PARTIAL_WAIT_MS = 8000;
+const PARTIAL_RECHECK_MS = 2000;
 const COMPOSITION_RESERVE_MS = 15000;
 const MAX_POLLS = 30;
-const MAX_ACTIVE = 2;
+const MAX_ACTIVE = 4;
+// Abandoned work may still use the processor and its sources, so it keeps its
+// slot for a while. Never for good: a few stuck builds would refuse everyone
+// until the next restart.
+const ABANDON_GRACE_MS = 15000;
 const MAX_RETAINED = 32;
 const MAX_RESULT_BYTES = 2 * 1024 * 1024;
 const RETENTION_MS = 60000;
@@ -19,7 +27,7 @@ const failure = error => ({ status: 503, body: { error, days: [] } });
 // One server execution owns normalization, resolver anchor, acquisition and
 // composition. Polls only read that execution; no request/candidate replay.
 // Tokens are short-lived bearer capabilities, never URLs or persisted data.
-function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTIVE } = {}) {
+function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTIVE, abandonGraceMs = ABANDON_GRACE_MS } = {}) {
   const jobs = new Map();
   let active = 0;
   function remove(token) {
@@ -51,11 +59,24 @@ function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTI
       retry_after_ms: POLL_MS,
       remaining_ms: Math.max(0, job.deadline - Date.now()),
       max_polls: MAX_POLLS,
+      stage: job.stage,
     } } };
+  }
+  // One status read, answered when the day is ready rather than at the next poll.
+  async function readWhenSettled(token, { holdMs = STATUS_HOLD_MS, signal } = {}) {
+    const current = read(token);
+    if (current.status !== 202 || signal?.aborted) return current;
+    await new Promise(resolve => {
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+      const timer = setTimeout(done, holdMs);
+      signal?.addEventListener('abort', done, { once: true });
+      jobs.get(token).settled.then(done);
+    });
+    return read(token, false);
   }
   function cancel(token) {
     const job = jobs.get(token);
-    if (job) { job.controller.abort(); remove(token); }
+    if (job) { job.controller.abort(); remove(token); job.settle(); }
   }
   async function start(run, { signal } = {}) {
     sweep();
@@ -67,11 +88,23 @@ function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTI
     const token = randomBytes(24).toString('hex');
     const controller = new AbortController();
     const deadline = Date.now() + Math.min(DEADLINE_MS, deadlineMs);
-    const job = { controller, deadline, expiresAt: deadline + RETENTION_MS, result: null, polls: 0, cleanup: null };
+    const job = { controller, deadline, expiresAt: deadline + RETENTION_MS, result: null, polls: 0, cleanup: null, stage: 'finding_places' };
+    job.settled = new Promise(resolve => { job.settle = resolve; });
     jobs.set(token, job);
     job.cleanup = setTimeout(() => remove(token), Math.max(1, job.expiresAt - Date.now()));
     job.cleanup.unref?.();
     active++;
+    let holdsSlot = true;
+    let grace = null;
+    const releaseSlot = () => {
+      clearTimeout(grace);
+      if (holdsSlot) { holdsSlot = false; active--; }
+    };
+    controller.signal.addEventListener('abort', () => {
+      if (!holdsSlot) return;
+      grace = setTimeout(releaseSlot, abandonGraceMs);
+      grace.unref?.();
+    }, { once: true });
     let wake;
     const first = new Promise(resolve => { wake = resolve; });
     const abandon = () => { controller.abort(); remove(token); wake(); };
@@ -80,6 +113,7 @@ function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTI
     const timer = setTimeout(() => {
       job.result = failure('supply_wait_expired');
       controller.abort();
+      job.settle();
       wake();
     }, Math.max(1, deadline - Date.now()));
     timer.unref?.();
@@ -89,6 +123,7 @@ function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTI
         signal: controller.signal,
         deadline,
         warming() { if (!controller.signal.aborted) wake(); },
+        composing() { job.stage = 'composing_day'; },
       });
     }).then(result => {
       if (controller.signal.aborted) return;
@@ -97,8 +132,9 @@ function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTI
     }).catch(() => {
       if (!controller.signal.aborted) job.result = failure('planner_failed');
     }).finally(() => {
-      active--;
+      releaseSlot();
       clearTimeout(timer);
+      job.settle();
       wake();
     });
     await first;
@@ -107,7 +143,7 @@ function createPlannerLifecycle({ deadlineMs = DEADLINE_MS, maxActive = MAX_ACTI
     if (result.status !== 202) remove(token); // direct warm/error response needs no retention
     return result;
   }
-  return { start, read, cancel };
+  return { start, read, readWhenSettled, cancel };
 }
 
 // Stop the orchestration wait promptly even when a shared, independently
@@ -182,7 +218,7 @@ function lifecycleLoader(loader, context, { partialWaitMs = PARTIAL_WAIT_MS, res
               // supply. Keep the original execution alive for outstanding real
               // sources when no relevant partial exists, within the SAME budget.
               if (!readiness.ready && remaining > 0) {
-                timer = setTimeout(takeSnapshot, Math.min(partialWaitMs, remaining));
+                timer = setTimeout(takeSnapshot, Math.min(partialWaitMs, PARTIAL_RECHECK_MS, remaining));
                 return;
               }
               const snapshot = [...(Array.isArray(value) ? value : [])];
@@ -205,6 +241,7 @@ function lifecycleLoader(loader, context, { partialWaitMs = PARTIAL_WAIT_MS, res
       // The enrichment seam belongs to the real server loader, never payload.
       records = await enrichSnapshot(records, request);
       context.signal.throwIfAborted();
+      context.composing?.();
       return records;
     })());
     return loads.get(key);

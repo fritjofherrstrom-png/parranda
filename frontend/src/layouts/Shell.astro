@@ -26,6 +26,8 @@ const { title, description, lang = "en" } = Astro.props;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111012" media="(prefers-color-scheme: dark)" />
     <script is:inline>
       (function () {
         var theme = null;
@@ -37,16 +39,39 @@ const { title, description, lang = "en" } = Astro.props;
           var hour = new Date().getHours();
           theme = hour >= 6 && hour < 18 ? "day" : "night";
         }
-        document.documentElement.setAttribute("data-theme", theme);
+        var root = document.documentElement;
+        root.setAttribute("data-theme", theme);
+        // The browser's own bar follows the page's theme, not the phone's.
+        // The media pair above is what a reader without JavaScript gets.
+        var bars = document.querySelectorAll('meta[name="theme-color"]');
+        function paintBar() {
+          var colour = root.getAttribute("data-theme") === "night" ? "#111012" : "#FFFFFF";
+          bars.forEach(function (bar) {
+            bar.removeAttribute("media");
+            bar.setAttribute("content", colour);
+          });
+        }
+        paintBar();
+        new MutationObserver(paintBar).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
       })();
     </script>
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#111012" media="(prefers-color-scheme: dark)" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Parranda" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content="/assets/icons/icon-512.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png" />
     <slot name="head" />
   </head>
   <body>
     <slot />
+    <script>
+      import { keepPageOnDevice } from "../lib/offline-page.mjs";
+      keepPageOnDevice();
+    </script>
   </body>
 </html>

@@ -20,3 +20,12 @@ export function liveRejectedSentence(events, lang = 'en') {
   return lang === 'en' ? 'We found listings, but none met the checks for this view.'
     : 'Vi hittade listningar, men inga klarade kontrollerna för den här vyn.';
 }
+
+/** Rows were listed for today and every one of them is over. Rows the server
+ *  counted but did not send are named, never declared ended. */
+export function liveEndedSentence(events, lang = 'en') {
+  const more = events?.browse?.tonight?.hidden_count > 0;
+  return lang === 'en'
+    ? `The events listed here for today have ended.${more ? ' The sources listed more than is shown here.' : ''}`
+    : `Evenemangen som listades här för idag har slutat.${more ? ' Källorna hade fler än de som visas här.' : ''}`;
+}

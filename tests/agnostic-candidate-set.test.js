@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { selectAgnosticCandidateSet } = require("../server/planner/agnostic-candidate-set");
+const { selectBalancedDay } = require("../server/planner/day-composition-policy");
 
 function candidate(id, {
   lat,
@@ -214,6 +215,140 @@ test("equally relevant support stays compact around a different urban anchor", (
 
   assert.deepEqual(result.selected.map((entry) => entry.id).sort(), ["bar", "near-park"]);
   assert.equal(result.diagnostics.within_budget, true);
+});
+
+// Straight-line metres north of the anchor.
+const north = (anchor, metres) => ({ lat: anchor.lat + metres / 111195, lng: anchor.lng });
+
+test("without a walking target, places decide between days that are all an easy walk", () => {
+  const anchor = { lat: 55.6867, lng: 12.5701 };
+  const food = candidate("food", { ...anchor, role: "food_anchor", covered: ["food"], spine: true });
+  const corner = candidate("corner-museum", { ...north(anchor, 100), role: "culture_stop", covered: ["culture"] });
+  const better = candidate("better-museum", { ...north(anchor, 700), role: "culture_stop", covered: ["culture"] });
+  const far = candidate("far-museum", { ...north(anchor, 2600), role: "culture_stop", covered: ["culture"] });
+  const choose = (entries) => selectAgnosticCandidateSet({
+    rankedCandidates: entries, desiredCount: 2, requestedPreferences: ["food", "culture"], start: anchor, shape: "loop",
+  }).selected.map((entry) => entry.id).sort();
+
+  assert.deepEqual(choose([ranked(food), ranked(corner, 2), ranked(better, 5)]), ["better-museum", "food"],
+    "700 m is still an easy walk: the higher-ranked place wins over the nearer one");
+  assert.deepEqual(choose([ranked(food), ranked(corner, 2), ranked(far, 50)]), ["corner-museum", "food"],
+    "past an easy walk, rank alone never stretches the day");
+});
+
+test("two stops at one address lose to the same day with a stop of its own", () => {
+  const anchor = { lat: 40.7113, lng: -74.0066 };
+  const hotelBar = candidate("hotel-bar", { ...anchor, role: "evening_bar_option", covered: ["bars"], spine: true });
+  const hotelRestaurant = candidate("hotel-restaurant", { ...north(anchor, 10), role: "food_anchor", covered: ["food"] });
+  const restaurant = candidate("restaurant", { ...north(anchor, 300), role: "food_anchor", covered: ["food"] });
+  const select = (entries) => selectAgnosticCandidateSet({
+    rankedCandidates: entries, desiredCount: 2, requestedPreferences: ["bars", "food"], start: anchor, shape: "loop" });
+
+  const chosen = select([ranked(hotelBar), ranked(hotelRestaurant, 50), ranked(restaurant, 2)]);
+  assert.deepEqual(chosen.selected.map((entry) => entry.id).sort(), ["hotel-bar", "restaurant"]);
+  assert.equal(chosen.diagnostics.same_spot_pairs, 0);
+
+  const only = select([ranked(hotelBar), ranked(hotelRestaurant)]);
+  assert.equal(only.selected.length, 2, "a preference, not a filter: thin supply keeps both");
+  assert.equal(only.diagnostics.same_spot_pairs, 1);
+});
+
+test("an equally covering day without two stops at one address wins over one more core role", () => {
+  const anchor = { lat: 40.7113, lng: -74.0066 };
+  const restaurant = (id, metres, spine = false) =>
+    candidate(id, { ...north(anchor, metres), role: "food_anchor", covered: ["food"], spine });
+  const bar = (id, metres, spine = false) =>
+    candidate(id, { ...north(anchor, metres), role: "evening_bar_option", covered: ["bars"], spine });
+  const pool = [ranked(restaurant("hotel-restaurant", 0, true)), ranked(bar("hotel-bar", 2, true)),
+    ranked(restaurant("diner", 200)), ranked(bar("pub", 300))];
+  const choose = (extra = {}, entries = pool) => selectBalancedDay({ rankedCandidates: entries, preferences: ["food", "nightlife"],
+    selected: entries.slice(0, 2).map((entry) => entry.item), start: anchor, shape: "loop", ...extra }).map((entry) => entry.id).sort();
+
+  const chosen = choose();
+  assert.ok(!(chosen.includes("hotel-restaurant") && chosen.includes("hotel-bar")), `${chosen}`);
+  assert.equal(chosen.length, 2);
+  assert.deepEqual(choose({}, pool.slice(0, 2)), ["hotel-bar", "hotel-restaurant"], "nothing else: both stay");
+  assert.deepEqual(choose({ pinnedIds: ["hotel-restaurant", "hotel-bar"] }), ["hotel-bar", "hotel-restaurant"], "kept places stay");
+});
+
+test("one address is accepted when only that pair serves an interest, even partly", () => {
+  const anchor = { lat: 55.6, lng: 13 };
+  const cafe = candidate("park-cafe", { ...anchor, role: "coffee_fika_stop", covered: ["coffee"], spine: true });
+  const park = candidate("park", { ...north(anchor, 20), role: "scenic_anchor", partial: ["scenic"], spine: true });
+  const diner = candidate("diner", { ...north(anchor, 200), role: "food_anchor", covered: ["food"], spine: true });
+  const grill = candidate("grill", { ...north(anchor, 300), role: "food_anchor", covered: ["food"] });
+  const entries = [cafe, park, diner, grill].map((item) => ranked(item));
+  const chosen = selectBalancedDay({ rankedCandidates: entries, preferences: ["food", "fika", "views"],
+    selected: [cafe, park, diner], start: anchor, shape: "loop" }).map((entry) => entry.id).sort();
+  assert.deepEqual(chosen, ["diner", "park", "park-cafe"]);
+});
+
+test("near the visitor's own position a far repeat of an interest loses, a far only place does not", () => {
+  const anchor = { lat: 51.5246, lng: -0.0794 };
+  const view = (id, metres) => candidate(id, { ...north(anchor, metres), role: "scenic_anchor", covered: ["scenic"] });
+  const museum = (id, metres) => candidate(id, { ...north(anchor, metres), role: "culture_stop", covered: ["culture"] });
+  const choose = (items, extra = {}) => {
+    const result = selectAgnosticCandidateSet({ rankedCandidates: items.map((item) => ranked(item)), desiredCount: 4,
+      requestedPreferences: ["culture", "views"], start: anchor, shape: "loop", nearOrigin: true, ...extra });
+    return { ids: result.selected.map((entry) => entry.id).sort(), repeats: result.diagnostics.far_repeat_count };
+  };
+  const [near, far] = [view("near-view", 400), view("far-view", 2300)];
+  const museums = [museum("museum", 300), museum("house", 500), museum("hall", 600)];
+
+  assert.deepEqual(choose([near, far, ...museums]).ids, ["hall", "house", "museum", "near-view"]);
+  assert.deepEqual(choose([near, far, ...museums], { nearOrigin: false }).ids.filter((id) => id.endsWith("view")), ["far-view", "near-view"]);
+  assert.ok(choose([far, ...museums]).ids.includes("far-view"), "the only view is worth the walk");
+  assert.equal(choose([near, far, museums[0]]).ids.length, 3, "a preference, never a filter");
+  assert.equal(choose([near, far, museums[0]]).repeats, 1);
+  assert.equal(choose([near, far, museums[0]], { targetKm: 6 }).repeats, 0, "a chosen walking distance decides for itself");
+  assert.equal(choose([near, far, museums[0]], { nearOrigin: false }).repeats, 0, "a typed place is not where the visitor stands");
+});
+
+test("skipping far museums never fills the day with a third restaurant", () => {
+  const start = { lat: 55.6, lng: 13 };
+  const items = [...[100, 400, 700, 1000].map((metres, index) =>
+    candidate(`eat-${index}`, { ...north(start, metres), role: "food_anchor", covered: ["food"] })),
+  ...[600, 1800, 2100].map((metres, index) =>
+    candidate(`museum-${index}`, { ...north(start, metres), role: "culture_stop", covered: ["culture"] }))];
+  const context = { rankedCandidates: items.map((item) => ranked(item)), start, shape: "loop", nearOrigin: true };
+  const { selected } = selectAgnosticCandidateSet({ ...context, desiredCount: 5, requestedPreferences: ["food", "culture"] });
+  const day = selectBalancedDay({ ...context, selected, preferences: ["food", "culture"] }).map((entry) => entry.id);
+  assert.equal(day.length, 5);
+  assert.equal(day.filter((id) => id.startsWith("eat")).length, 2, `${day}`);
+});
+
+test("leaving out far repeats never makes the walk longer", () => {
+  const start = { lat: 55.6, lng: 13 };
+  const at = (metresNorth, metresEast) => ({ lat: start.lat + metresNorth / 111195, lng: start.lng + metresEast / 62822 });
+  const shops = [0, 90, 180].map((east, index) => candidate(`shop-${index}`, { ...at(1700, east), role: "vintage_second_hand_option", covered: ["second_hand"] }));
+  const eats = [[1500, 0], [1400, 100], [0, 1400], [-1400, 0]].map(([n, e], index) => candidate(`eat-${index}`, { ...at(n, e), role: "food_anchor", covered: ["food"] }));
+  const context = { rankedCandidates: [...shops, ...eats].map((item) => ranked(item)), start, shape: "loop" };
+  const preferences = ["food", "second_hand"];
+  for (const [label, choose] of [
+    ["set", (nearOrigin) => selectAgnosticCandidateSet({ ...context, nearOrigin, desiredCount: 4, requestedPreferences: preferences }).selected],
+    ["balanced day", (nearOrigin) => selectBalancedDay({ ...context, nearOrigin, selected: [...shops.slice(0, 2), ...eats.slice(0, 2)], preferences })],
+  ]) {
+    const walk = (selected) => selectAgnosticCandidateSet({ rankedCandidates: selected.map((item) => ranked(item)),
+      desiredCount: 4, requestedPreferences: preferences, start, shape: "loop" }).diagnostics.estimated_km;
+    const [own, typed] = [choose(true), choose(false)];
+    assert.ok(walk(own) <= walk(typed), `${label}: ${walk(own)} km for ${own.map((item) => item.id)}, ${walk(typed)} km for ${typed.map((item) => item.id)}`);
+  }
+});
+
+test("avoiding two stops at one address costs neither the chosen walk nor a third restaurant", () => {
+  const start = { lat: 55.6, lng: 13 };
+  const eat = (id, metres) => candidate(id, { ...north(start, metres), role: "food_anchor", covered: ["food"] });
+  const choose = (items, preferences, selected, extra = {}) => selectBalancedDay({ rankedCandidates: items.map((item) => ranked(item)),
+    selected: items.slice(0, selected), preferences, start, shape: "loop", ...extra });
+
+  const bar = (id, metres) => candidate(id, { ...north(start, metres), role: "evening_bar_option", covered: ["bars"] });
+  const day = choose([eat("diner", 0), bar("diner-bar", 10), bar("pub", 900), eat("grill", 1000)], ["food", "nightlife"], 3, { targetKm: 2 });
+  assert.equal(selectAgnosticCandidateSet({ rankedCandidates: day.map((item) => ranked(item)), desiredCount: 3,
+    requestedPreferences: ["food", "nightlife"], start, shape: "loop", targetKm: 2 }).diagnostics.within_budget, true, `${day.map((item) => item.id)}`);
+
+  const museum = (id, metres) => candidate(id, { ...north(start, metres), role: "culture_stop", covered: ["museums"] });
+  const mixed = choose([eat("eat-0", 0), eat("eat-1", 500), museum("museum-0", 250), museum("museum-1", 290), eat("eat-2", -80)], ["food", "culture"], 4);
+  assert.equal(mixed.filter((item) => item.id.startsWith("eat")).length, 2, `${mixed.map((item) => item.id)}`);
 });
 
 test("selection is deterministic across candidate input order and never mutates inputs", () => {
