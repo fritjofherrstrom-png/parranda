@@ -84,3 +84,5 @@ export function excerptCredit(about: StopAboutExcerpt, lang: MediaLang): Excerpt
 export function otherLanguageExcerptLabel(textLang: MediaLang, lang: MediaLang): string;
 export function wikidataCredit(lang: MediaLang): { text: string; href: string; license: 'CC0'; licenseHref: string | null };
 export function dayMediaCredits<T extends object>(stops: readonly T[] | null | undefined): DayMediaCredit[];
+
+export function rowTeaser(about: { text: string; lang: "sv" | "en" } | null, subtitle: { text: string; lang: "sv" | "en" } | null, lang: "sv" | "en"): { text: string; lang: "sv" | "en" } | null;

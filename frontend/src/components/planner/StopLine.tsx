@@ -25,7 +25,8 @@ import VenueMentions from "./VenueMentions";
 import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
 import { mapsPlaceUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
-import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
+import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
+  stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
 import { walkingDistanceLabel, walkingLegDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import {
   CheckIcon,
@@ -41,6 +42,7 @@ import {
   RouteIcon,
   ShuffleIcon,
   TrashIcon,
+  SightIcon,
   WalkIcon,
 } from "../shared/icons";
 import {
@@ -60,8 +62,9 @@ import { canCommitTo, type Commitments } from "./commitments";
 import StopCategory, { stopCategoryLabel } from "./StopCategory";
 import type { PositionSession } from "./useFollowPosition";
 import WalkingContinuation from "./WalkingContinuation";
-import { dayHasPhotos, normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle } from "../../lib/place-media.mjs";
-import { StopPhotoFigure, StopPhotoTile } from "./StopPhoto";
+import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, rowTeaser } from "../../lib/place-media.mjs";
+import { StopPhotoBand, StopPhotoFigure } from "./StopPhoto";
+import { dayClock, dayClockNote } from "../../lib/day-clock.mjs";
 import StopAbout from "./StopAbout";
 import DayCredits from "./DayCredits";
 
@@ -186,6 +189,8 @@ export default function StopLine({
   newStopIdentities = NO_NEW_STOPS,
   routeLineIsSketch,
   dayContextNote,
+  dayDate = null,
+  placeNow = null,
   assemblyNotes = [],
   split,
   routeStops,
@@ -232,6 +237,9 @@ export default function StopLine({
   newStopIdentities?: ReadonlySet<string>;
   routeLineIsSketch: boolean;
   dayContextNote: string | null | undefined;
+  /** The day's date and the place's local time when it was built: what the times start from. */
+  dayDate?: string | null;
+  placeNow?: string | null;
   /** Where the places came from and how the day sits on the clock. */
   assemblyNotes?: string[];
   split: { core: any[]; woven: any[] };
@@ -281,9 +289,14 @@ export default function StopLine({
   const opensWithDaypart = Boolean(firstDaypart && label(DAYPART_LABELS, firstDaypart, lang));
   const legLabel = (leg: Leg) =>
     `${leg.minutes != null ? `${leg.minutes} min` : ""}${leg.minutes != null && leg.km != null ? " · " : ""}${leg.km != null ? walkingLegDistanceLabel(leg.km, lang) : ""}`;
-  // Place media (docs/PLACE_MEDIA.md): rows carry a tile only on a day with at
-  // least one photo; a day without photos renders exactly as before.
-  const withPhotos = dayHasPhotos(split.core);
+  // About when the day reaches each stop, or null (lib/day-clock.mjs). The
+  // stops and the legs are the published day's own; nothing is asked of a source.
+  const clock = dayClock({
+    stops: split.core,
+    walks: split.core.map((stop: any, i: number) => (i === 0 ? startLeg?.minutes ?? 0 : legForStop(stop)?.minutes ?? null)),
+    date: dayDate,
+    now: placeNow,
+  });
 
   // SCROLL STABILITY. Opening a stop closes the one that was open; when that
   // one sat above, its panel (photo, words, actions: easily 650px) left the
@@ -409,7 +422,7 @@ export default function StopLine({
                 : null;
 
   const headingRow = opensWithDaypart || canFollow;
-  const leadIn = Boolean(headingRow || followStatus || notes || startLeg || (continuationAllowed && canFollowToday && following && !stale));
+  const leadIn = Boolean(headingRow || followStatus || notes || startLeg || clock || (continuationAllowed && canFollowToday && following && !stale));
 
   // HOW THE DAY WAS ASSEMBLED — one line, opened on request, said once where
   // the line ends: it qualifies the stops, their walks and the map above
@@ -594,6 +607,9 @@ export default function StopLine({
           <WalkingContinuation t={t} stops={routeStops} follow={follow}
             enabled={continuationAllowed && canFollowToday && following && !stale} destination={walkingDestination} />
           {notes && <div data-day-notes="" className="flex flex-col pb-1 pl-14">{notes}</div>}
+          {clock && (
+            <p data-day-clock="" className={`${dataLine} mb-1 pl-14 text-pretty${stale ? " opacity-45" : ""}`}>{dayClockNote(clock, lang)}</p>
+          )}
           {startLeg && (
             <p className={`${dataLine} flex min-h-8 flex-wrap items-center gap-x-1.5 pl-14`}>
               <WalkIcon className="h-3.5 w-3.5" />
@@ -651,6 +667,9 @@ export default function StopLine({
           const subtitle = normalizeStopSubtitle(stop);
           // A curated visit note wins over the excerpt (the normalizer agrees).
           const about = visitContent ? null : normalizeStopAbout(stop);
+          const teaser = rowTeaser(about, subtitle, lang);
+          const significanceLabel = stopSignificanceLabel(stop, lang);
+          const at = clock?.times[i] ?? null;
           const partialLabels = partialPreferenceLabels(stop, selected, lang);
           const matchedLabels = stopMatchedPreferences(stop, selected).map((key) => pickLabel(key, lang));
           const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
@@ -764,8 +783,7 @@ export default function StopLine({
                     middle of everything under it, so a stop with a note still
                     starts at its station: the 44px slot centred on the name's
                     first line (17px, leading-tight: (44 - 21.25) / 2 ≈ 11px).
-                    The photo and the chevron belong to the whole row and stay
-                    centred on it. */}
+                    The chevron stands level with the name too. */}
                 <span className="type-data relative z-(--p-z-raised) -mt-[11px] flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
                   <span
                     className={`flex h-8 w-8 items-center justify-center rounded-full border-3 text-13 font-bold transition-[background-color,border-color,color,scale] duration-150 ease-out motion-safe:group-active:scale-95 ${disc}${ring}`}
@@ -784,7 +802,7 @@ export default function StopLine({
                   </span>
                 </span>
                 <span className={"relative flex min-w-0 flex-1 flex-col gap-1 transition-opacity" + (stale ? " opacity-45" : "")}>
-                  <span className={"flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere text-17 font-bold leading-tight " + (behind ? "text-parranda-ink-meta" : "text-parranda-ink")}>
+                  <span className={"flex flex-wrap items-center gap-x-2 gap-y-1 pr-7 wrap-anywhere text-17 font-bold leading-tight " + (behind ? "text-parranda-ink-meta" : "text-parranda-ink")}>
                     {name}
                     {/* Named by the change line above ("4 stops swapped"):
                         which ones are new, for as long as that line stands. */}
@@ -802,9 +820,14 @@ export default function StopLine({
                       a control; the whole row stays the one disclosure. Kept
                       and source-closed facts stay visible as statuses; other
                       hours wait inside the place. */}
-                  {(stopKindLabel || kept) && (
+                  {(at || stopKindLabel || kept) && (
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      {stopKindLabel && <StopCategory type={stop?.type} label={stopKindLabel} glyph={!withPhotos} />}
+                      {at && (
+                        <span data-stop-time="" className="type-data text-13 font-semibold text-parranda-ink">
+                          {t("ca", "about")} {at}
+                        </span>
+                      )}
+                      {stopKindLabel && <StopCategory type={stop?.type} label={stopKindLabel} />}
                       {kept && (
                         // Clay only on the sign: clay text on the chip's fill
                         // falls under 4.5:1 in day mode; an icon needs 3:1.
@@ -838,18 +861,16 @@ export default function StopLine({
                       {arrivalNote.text}
                     </span>
                   )}
+                  {/* The place before its facts: what it looks like and one
+                      line of what it is. Opening the stop hands both over to
+                      the panel, where they stand in full with their credits. */}
+                  {media && !expanded && <StopPhotoBand key={media.media_id} media={media} type={stop?.type} muted={behind} />}
+                  {!expanded && (teaser
+                    ? <span data-stop-teaser="" lang={teaser.lang} className="mt-1 line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
+                    : significanceLabel && <span data-stop-teaser="known" className="mt-1 text-15 leading-snug text-parranda-ink-soft">{significanceLabel}</span>)}
                 </span>
-                {/* The photo sits between the name and the chevron; the
-                    station and the chevron stay where they are. While the
-                    stop is open its figure shows the photo, so the tile steps
-                    out of sight and keeps its width. */}
-                {withPhotos && (
-                  <span className={"relative shrink-0 self-center transition-opacity" + (stale ? " opacity-45" : "") + (expanded && media ? " invisible" : "")}>
-                    <StopPhotoTile key={media?.media_id ?? "glyph"} media={media} type={stop?.type} muted={behind} />
-                  </span>
-                )}
                 <ChevronRightIcon
-                  className={"relative h-3.5 w-3.5 shrink-0 self-center transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
+                  className={"absolute right-1 top-3 h-3.5 w-3.5 transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
                 />
               </button>
               {expanded && (
@@ -870,7 +891,7 @@ export default function StopLine({
                       local day, never an "open now" claim. The walk into the
                       stop is already on the line above the row, read out with
                       where it starts. */}
-                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || placeDetails.address || hoursLabel || hoursUnknown) && (
+                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || significanceLabel || placeDetails.address || hoursLabel || hoursUnknown) && (
                     <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-13 leading-snug text-parranda-ink-soft">
                       {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0) && (
                         <>
@@ -887,6 +908,8 @@ export default function StopLine({
                           </span>
                         </>
                       )}
+                      {significanceLabel && <SightIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />}
+                      {significanceLabel && <span>{significanceLabel}</span>}
                       {placeDetails.address && <LocationIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />}
                       {placeDetails.address && <span>{placeDetails.address}</span>}
                       {hoursLabel && <ClockIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />}

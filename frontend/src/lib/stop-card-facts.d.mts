@@ -26,5 +26,6 @@ export function stopWebsiteUrl(stop: StopCardFactsInput | null | undefined): str
 export function stopMatchedPreferences(stop: StopCardFactsInput | null | undefined, selected: string[] | null | undefined): string[];
 
 export function stopPlaceDetails(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): { kindLabel: string | null; address: string | null };
+export function stopSignificanceLabel(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): string | null;
 export function stopRowKindLabel(stop: StopCardFactsInput | null | undefined, broadLabel: string | null | undefined, lang?: "sv" | "en"): string;
 export function stopSourceLabel(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): string;

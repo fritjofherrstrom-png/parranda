@@ -3795,6 +3795,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           newStopIdentities={newStopIdentities}
           routeLineIsSketch={routeLineIsSketch}
           dayContextNote={dayContextNote}
+          dayDate={typeof shownDate === "string" ? shownDate : null}
+          placeNow={safeResponse?.agnostic_route_output_experiment?.context?.time?.now ?? null}
           assemblyNotes={dayAssemblyNotes(t, { sourceBackedDay, timeAnchoring, eveningIsTonight, eveningDate: shownDate, lang })}
           split={split}
           routeStops={routeStops}
