@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { RouteEnd, WalkingRoutePart } from "../../lib/maps-links.mjs";
-import { routeUnconfirmedTonightPicks, walkingDistanceLabel } from "../../lib/route-context-view.mjs";
+import { routeIsEvening, routeUnconfirmedTonightPicks, walkingDistanceLabel } from "../../lib/route-context-view.mjs";
 import { CheckIcon, ClockIcon, CloudIcon, CloudSunIcon, ExternalIcon, FogIcon, HalfCircleIcon, IconSwap, MinusIcon, RainIcon, ShareIcon, SnowIcon, StarIcon, SunIcon, ThunderstormIcon, WalkIcon } from "../shared/icons";
 import { busyButton, buttonClass, Eyebrow, inlineLinkTarget, labelChip } from "../shared/ui";
 import { pickLabel, type Lang, type Translate } from "./copy";
@@ -187,6 +187,7 @@ export default function DayHeader({
   overview = null,
   picksInControls = false,
   relativeDay = null,
+  onPlanTomorrow,
   rhythmKey = null,
   coreCount,
   wovenCount,
@@ -225,6 +226,8 @@ export default function DayHeader({
   picksInControls?: boolean;
   /** 0 today, 1 tomorrow, null for any other day: the facts line says the day the way a person would. */
   relativeDay?: 0 | 1 | null;
+  /** One press to a full day tomorrow, offered under an evening. The evening itself is never moved. */
+  onPlanTomorrow?: () => void;
   /** The day rhythm the shown day was built with, said in the facts line. */
   rhythmKey?: string | null;
   coreCount: number;
@@ -255,6 +258,7 @@ export default function DayHeader({
     ? `${unconfirmedTonight.slice(0, -1).join(", ")} ${t("och", "and")} ${unconfirmedTonight[unconfirmedTonight.length - 1]}`
     : unconfirmedTonight[0] || "";
   const idea = dayIdea(primaryRoute, lang);
+  const isEvening = routeIsEvening(primaryRoute);
   const displayedDate = selectedDate(date);
   // Set when the forecast covers only the hours left of the day. Those can be
   // dark, so a clear sky is not called sun then.
@@ -429,8 +433,8 @@ export default function DayHeader({
         <div className="@container flex items-start justify-between gap-3 [&>a]:mt-[calc((1.625rem*0.95_-_2.75rem)/2)] sm:[&>a]:mt-[calc((2rem*0.95_-_2.75rem)/2)]">
           <h1 ref={headingRef} tabIndex={-1} className="type-title min-w-0 wrap-anywhere text-[1.625rem] text-parranda-ink sm:text-[2rem]">
             {mode === "near_me" && !placeLabel
-              ? t("En dag nära dig", "A day near you")
-              : `${t("En dag i", "A day in")} ${anchorLabel}`}
+              ? isEvening ? t("En kväll nära dig", "An evening near you") : t("En dag nära dig", "A day near you")
+              : `${isEvening ? t("En kväll i", "An evening in") : t("En dag i", "A day in")} ${anchorLabel}`}
           </h1>
           {titleAction}
         </div>
@@ -439,7 +443,7 @@ export default function DayHeader({
             {daySummary({ stops: coreCount, live: wovenCount, distance: distance ? walkingDistanceLabel(primaryRoute.estimated_km, lang) : null, lang })}
           </p>
           <p className="type-data text-13 text-parranda-ink-meta">
-            {displayedDate && <time dateTime={date!}>{relativeDay === 0 ? t("Idag", "Today") : relativeDay === 1 ? t("Imorgon", "Tomorrow") : dayDateLabel(displayedDate, lang)}</time>}
+            {displayedDate && <time dateTime={date!}>{relativeDay === 0 ? (isEvening ? t("I kväll", "Tonight") : t("Idag", "Today")) : relativeDay === 1 ? t("Imorgon", "Tomorrow") : dayDateLabel(displayedDate, lang)}</time>}
             {/* The selected date's forecast, said after the date: the sky's
                 icon, the high and the sky in words. Only a fresh reading. */}
             {weatherChip && (
@@ -467,6 +471,12 @@ export default function DayHeader({
             <span className="font-semibold text-parranda-ink-soft">{idea.headline}.</span>
             {idea.journey ? <> {idea.journey}</> : null}
           </p>
+        )}
+        {isEvening && relativeDay === 0 && onPlanTomorrow && canUpdateSaved && (
+          <button type="button" data-plan-tomorrow="" {...busyButton(staleNotice === "updating", onPlanTomorrow)}
+            className={buttonClass("quiet", "mt-1 min-h-11 self-start px-0 text-15 underline underline-offset-2 aria-disabled:opacity-60")}>
+            {t("Planera hela morgondagen", "Plan all of tomorrow")}
+          </button>
         )}
       </div>
       {tail}

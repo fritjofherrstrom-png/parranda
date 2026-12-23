@@ -12,7 +12,8 @@ number or a promise that the place is open or worth it.
 1. English Wikipedia's geosearch around the anchor (2.5 km) gives articles, their language counts and Wikidata ids.
    Fewer than 4 languages is not read further. A dense centre is read again in four quarters.
 2. Wikidata gives each entity's kinds, whether it has ended, its coordinate and its map links.
-3. A map object must state the same Wikidata id. It gives the name, the position, the hours and the address. An
+3. A map object must state the same Wikidata id. It gives the name, the hours and the address. Among several, the one
+   that is the same kind of place wins, and a restaurant, shop, hotel or car park inside a sight is never the sight. An
    encyclopedia entry alone never becomes a stop: `knowledge_only_requires_independent_place_evidence` still holds.
 
 `KINDS` is a closed list. A kind without words here is dropped. Gone, ruined-castle, university, station and hotel
@@ -26,12 +27,20 @@ entities are vetoed. Bridges, squares, towers, monuments and the like count as c
 | fewer | 0 | as before |
 
 Rank decides after requested coverage, never before it, and never against pins, edits, closures, chains or the walking
-checks. The sum over a day is capped, so a day is not a list of the most famous places. The published stop carries
+checks. The sum over a day is capped, so a day is not a list of the most famous places.
+
+A sight buys a detour in proportion to how far people travel for it, measured against the day that would do without it:
+about 0.5 km for rank 1, 2 km for rank 2 and 4 km for rank 3, less on a day of few stops (`SIGHT_DETOUR_KM` in
+`server/planner/agnostic-candidate-set.js`). The best known are placed first, so three lesser sights never add up to
+the one everybody comes for. The published stop carries
 `significance: { languages, source: 'wikipedia' }`; the page says "Described in 31 languages on Wikipedia".
 
 The source follows `PARRANDA_WIKIDATA_SOURCE` and is turned off by `PARRANDA_PLACE_SIGNIFICANCE=disabled`. Answers are
-kept 14 days. A request waits at most 6 s; a later answer is kept for the next view. A failure is silent and rests the
-services for 20 s. Only coordinates and Wikidata/OpenStreetMap ids leave the server.
+kept 14 days. A request waits at most 6 s, and an answer that arrives while the map is still being read joins the day; a
+later one is there for the next view. An article question left hanging for 2.5 s is asked once more. A failure is silent
+and rests that place for 20 s, and every place after two in a row. An answer that lacks a part (a quarter that failed, or the
+map graph replaced by the map's own lookup) is used for ten minutes and never stored. That lookup waits in the same
+one-a-second queue as every place search. Only coordinates and Wikidata/OpenStreetMap ids leave the server.
 
 ## Local kitchens (`server/place-candidates/table-character.js`)
 
@@ -42,12 +51,19 @@ gives to another country comes after one that says nothing. Unknown stays
 unknown. Without a trusted time zone no national kitchen is called local; the city context's default zone is never used.
 
 A day with food and another interest may walk up to 0.6 km further, and never a quarter more, to keep two meals apart.
-With a street router that walk is measured on the streets: one extra route, only when two meals ended up side by side,
-and the first day stands if it does not hold. When only dinner is left of today, one table is enough and the second gives
+A day that stays under 3 km may take all of the 0.6 km. When two tables cannot be apart within that, one table and one
+more place is tried. With a street router each alternative is measured on the streets, only when two meals ended up side by
+side, and the first day stands if neither holds. When only dinner is left of today, one table is enough and the second gives
 way to another place.
 A day that starts today is ordered so that its table falls at lunch (11:15–14:30) or dinner (17:30–21:15) and museums
 with unknown hours before evening, when the walk is no longer for it (`server/planner/mealtimes.js`). Known hours, source
-windows and the order of an edited day come first.
+windows and the order of an edited day come first. An everyday format never carries the day's meal role past another
+kitchen, whatever hours it states.
+
+From 18:00 today is an evening, not the rest of a day: about one stop per 40 minutes until 22:45, never fewer than three
+or fewer than the picks. A place that closes before a visit fits makes room for one that is open, unless the person kept it.
+Places that exist only indoors and state no hours come after every other choice from 17:00. The page calls it an evening
+and offers the whole of tomorrow with one press; it never moves the day by itself.
 
 ## The day's clock (`frontend/src/lib/day-clock.mjs`)
 

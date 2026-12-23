@@ -3515,6 +3515,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           overview={mapOverview}
           picksInControls={shownPickCoverage.length > 0}
           relativeDay={shownDay ? shownDay.activeOffset : null}
+          onPlanTomorrow={() => { chooseDay(1); }}
           rhythmKey={shownPickCoverage.length > 0 ? (shownInterestInputs?.walkKey ?? walkKey) : null}
           coreCount={split.core.length}
           wovenCount={split.woven.length}

@@ -224,6 +224,19 @@ test("a lock whose owner died does not switch the search off for good", async t 
   assert.deepEqual(fs.readdirSync(dir).filter(name => name.includes("lock")), [], "nothing is left behind");
 });
 
+test("many callers finding a dead lock together never take each other's", async t => {
+  for (let round = 0; round < 25; round += 1) {
+    const dir = tempDir();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const lock = path.join(dir, "nominatim.lock"), owner = path.join(lock, "1-dead.owner"), old = new Date(Date.now() - 3 * 60_000);
+    fs.mkdirSync(lock); fs.writeFileSync(owner, ""); fs.utimesSync(owner, old, old); fs.utimesSync(lock, old, old);
+    let inside = 0, most = 0;
+    const gates = Array.from({ length: 6 }, () => createSharedRateGate({ dir, name: "nominatim", intervalMs: 1 }));
+    await Promise.all(gates.map(gate => gate.run(async () => { inside += 1; most = Math.max(most, inside); await new Promise(resolve => setImmediate(resolve)); inside -= 1; return true; })));
+    assert.equal(most, 1);
+  }
+});
+
 test("an old lock with a fresh sign of life keeps its owner", async t => {
   const dir = tempDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

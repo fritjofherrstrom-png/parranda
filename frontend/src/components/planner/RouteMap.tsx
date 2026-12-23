@@ -705,10 +705,12 @@ export default function RouteMap({
           if (map.isStyleLoaded?.()) resolve();
           else map.once("style.load", () => resolve());
         }).then(() => {
+          // Drawn in its own colour from the first frame: without one the map
+          // starts black and fades, which on a slow line is a black route.
           map.addSource(ROUTE_SOURCE, { type: "geojson", data: emptyCollection });
           map.addSource(CONTEXT_SOURCE, { type: "geojson", data: emptyCollection });
           map.addSource(CANDIDATE_SOURCE, { type: "geojson", data: emptyCollection });
-          map.addLayer({ id: "route-line", type: "line", source: ROUTE_SOURCE, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-width": 5, "line-opacity": 0.95 } });
+          map.addLayer({ id: "route-line", type: "line", source: ROUTE_SOURCE, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": roleColour("--p-color-ember", "#e8431d"), "line-width": 5, "line-opacity": 0.95 } });
           map.addLayer({ id: "context-dots", type: "circle", source: CONTEXT_SOURCE, paint: { "circle-radius": 5, "circle-stroke-width": 1.5, "circle-opacity": 0.6, "circle-stroke-opacity": 0.75 } });
           map.addLayer({ id: "candidate-dots", type: "circle", source: CANDIDATE_SOURCE, paint: { "circle-radius": 5, "circle-stroke-width": 2 } });
           applyTheme(map);

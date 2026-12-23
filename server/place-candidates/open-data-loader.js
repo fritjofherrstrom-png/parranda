@@ -2230,7 +2230,7 @@ function resolveDefaultOpenDataLoader(env = process.env) {
   const significanceFlag = String(env?.PARRANDA_PLACE_SIGNIFICANCE || "").trim().toLowerCase();
   const significanceSource = wikiEnabled && !["disabled", "off", "false", "0"].includes(significanceFlag)
     ? createCachedPlaceSignificanceSource({
-        source: createPlaceSignificanceSource({ mapElement: mapOsmElement }),
+        source: createPlaceSignificanceSource({ mapElement: mapOsmElement, lookup: require("./place-resolver").createSharedMapLookup({ env }) }),
         attest: rows => attestPublicPlaceRecords(rows, "osm"),
         prepare: rows => require("../place-media/prepare").prepareSightMedia(rows),
         cache: createSourceCache({
@@ -2459,6 +2459,12 @@ function composeOpenDataLoaders(
         Promise.resolve().then(() => source.load(primaryAnchor, request)).catch(failedSourceValue),
       );
     }
+    // A source that joins the day waited a bounded time for its own answer. The
+    // map often takes longer; what has arrived since then belongs to the day.
+    const joinedRows = async source => {
+      const rows = await eagerLoads.get(source);
+      return rows?.length ? rows : source.readCached(primaryAnchor, request);
+    };
     const silence = place ? silentPlaces.get(place) : null;
     const paused = Boolean(silence && Date.now() - silence.since < silentPauseMs &&
       silence.order > (answeredInBound.get(place) || 0));
@@ -2519,8 +2525,7 @@ function composeOpenDataLoaders(
       for (const source of sources) {
         if (source?.eager === true && source.primaryRescue !== false) continue; // already in the rescue
         if (source?.joinsRescue === true) {
-          const joined = await eagerLoads.get(source);
-          if (Array.isArray(joined)) held.push(...joined);
+          held.push(...await joinedRows(source));
           continue;
         }
         const cached = typeof source?.readCached === "function"
@@ -2634,7 +2639,7 @@ function composeOpenDataLoaders(
           ? (typeof source.readCached === "function" ? source.readCached(wikiAnchor, request) : [])
           : rescue
             ? (typeof source === "function" ? source(wikiAnchor) : source.load(wikiAnchor, request))
-            : eagerResult || (typeof source === "function" ? source(wikiAnchor) : source.load(wikiAnchor, request)),
+            : (eagerResult && source?.joinsRescue === true ? joinedRows(source) : eagerResult) || (typeof source === "function" ? source(wikiAnchor) : source.load(wikiAnchor, request)),
       ).catch(failedSourceValue);
       if (Array.isArray(loaded)) backgroundGroups.push(loaded);
       if (loaded?.source_error) backgroundFailures.push(safeLoaderToken(loaded.source_error));

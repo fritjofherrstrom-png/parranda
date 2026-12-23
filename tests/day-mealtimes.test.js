@@ -68,3 +68,38 @@ test('a day with only dinner ahead has one table', async () => {
   assert.equal(meals(output).filter(Boolean).length, 1, output.stops.map(s => s.id).join());
   assert.ok(output.stops.length >= 4, 'the second table gives way to another place, not to a shorter day');
 });
+
+test('a day that starts at 19:50 is an evening: a table at dinner time, a few places that are there, home before midnight', async () => {
+  const pool = [...rows('museum', 'museum', 6), ...rows('bridge', 'bridge', 3, 1), ...rows('view', 'viewpoint', 3, 2), ...rows('table', 'restaurant', 4, 1)];
+  const evening = await compose(pool, ['food', 'views'], at27('2026-10-27T18:50:00Z'));
+  assert.equal(evening.stops.length, 3, evening.stops.map(s => s.id).join());
+  assert.equal(evening.stops[0].type, 'restaurant');
+  assert.equal(evening.stops.some(stop => stop.type === 'museum'), false);
+  assert.ok(evening.stops.every(stop => stop.daypart === 'evening'));
+  const tomorrow = await compose(pool, ['food', 'views'], { ...at27('2026-10-27T18:50:00Z'), date: '2026-10-28' });
+  assert.ok(tomorrow.stops.length >= 5, 'another day keeps its full length');
+});
+
+test('an evening is never shorter than the picks, and only today has one', () => {
+  const { eveningStopCap } = require('../server/planner/mealtimes');
+  const at = (time, date = '2026-10-27') => ({ date, nowLocalIso: `2026-10-27T${time}:00` });
+  assert.deepEqual(['17:59', '18:00', '19:00', '19:50', '21:30'].map(time => eveningStopCap(at(time))), [null, 6, 5, 3, 3]);
+  assert.equal(eveningStopCap(at('21:30'), 5), 5);
+  assert.equal(eveningStopCap(at('21:30', '2026-10-28')), null);
+  assert.equal(eveningStopCap(null), null);
+});
+
+test('kitchens about to close make room for one that is open, instead of a day without a table', async () => {
+  const closing = Array.from({ length: 8 }, (_, i) => record(`closing-${i}`, 'restaurant', i * 0.2, { opening_hours: 'Mo-Su 11:00-20:00' }));
+  const open = record('open', 'restaurant', 9, { opening_hours: 'Mo-Su 11:00-23:00' });
+  const day = await compose([...closing, open, ...rows('bridge', 'bridge', 3, 1), ...rows('view', 'viewpoint', 3, 2)],
+    ['food', 'views'], at27('2026-10-27T18:50:00Z'));
+  assert.deepEqual(day.stops.filter(stop => stop.type === 'restaurant').map(stop => stop.id), ['open']);
+});
+
+test('a full food-first day at 14:35 keeps lunch now and dinner later', async () => {
+  const pool = [record('table-a', 'restaurant', 0), record('table-b', 'restaurant', 8), record('table-c', 'restaurant', 12), ...rows('museum', 'museum', 4, 2), record('cafe', 'cafe', 7)];
+  const day = await compose(pool, ['food', 'culture'], { ...at27('2026-10-27T13:35:00Z'), preferencePriority: ['food'], dayRhythm: 'full' });
+  assert.equal(meals(day).filter(Boolean).length, 2, day.stops.map(s => s.id).join());
+  assert.deepEqual([meals(day)[0], meals(day).at(-1)], [true, true]);
+});

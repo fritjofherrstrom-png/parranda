@@ -12,9 +12,9 @@
  */
 const NATIONAL = Object.entries({
   se: 'swedish', dk: 'danish smørrebrød', no: 'norwegian', fi: 'finnish', is: 'icelandic', gb: 'british english scottish welsh',
-  ie: 'irish', fr: 'french breton lyonnaise alsatian brasserie bouchon', be: 'belgian flemish', nl: 'dutch', de: 'german bavarian swabian franconian',
+  ie: 'irish', fr: 'french breton lyonnaise alsatian brasserie bouchon', be: 'belgian flemish friture fries', nl: 'dutch', de: 'german bavarian swabian franconian',
   at: 'austrian viennese', ch: 'swiss', it: 'italian roman sicilian neapolitan venetian tuscan pizza italian_pizza trattoria pasta',
-  es: 'spanish basque catalan galician tapas andalusian', pt: 'portuguese', gr: 'greek cretan', mt: 'maltese', tr: 'turkish',
+  es: 'spanish basque catalan galician tapas andalusian', pt: 'portuguese', gr: 'greek cretan', mt: 'maltese', tr: 'turkish kebab doner doner_kebab',
   pl: 'polish', cz: 'czech', sk: 'slovak slovakian', hu: 'hungarian', si: 'slovenian', hr: 'croatian dalmatian', rs: 'serbian',
   ba: 'bosnian', ro: 'romanian', bg: 'bulgarian', ua: 'ukrainian', ee: 'estonian', lv: 'latvian', lt: 'lithuanian', ge: 'georgian',
   us: 'american burger steak_house texmex barbecue', mx: 'mexican taco', ar: 'argentinian argentine', pe: 'peruvian', br: 'brazilian',
@@ -47,6 +47,19 @@ function normalizeTable(value) {
   return table.regional || table.everyday || countries.length ? table : null;
 }
 
+// One zone has several names (Asia/Kolkata, Asia/Calcutta), and lists and
+// resolvers do not agree on which. Both sides are read under one of them.
+const canonical = new Map();
+function canonicalZone(zone) {
+  if (!canonical.has(zone)) {
+    let name = zone;
+    try { name = new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone; } catch { /* an unknown name stands for itself */ }
+    if (canonical.size > 600) canonical.clear();
+    canonical.set(zone, name);
+  }
+  return canonical.get(zone);
+}
+
 const zones = new Map();
 function zonesOf(country) {
   if (!zones.has(country)) {
@@ -55,7 +68,7 @@ function zonesOf(country) {
       const locale = new Intl.Locale(`und-${country.toUpperCase()}`);
       list = locale.getTimeZones?.() || locale.timeZones || [];
     } catch { list = []; }
-    zones.set(country, new Set(list));
+    zones.set(country, new Set(list.map(canonicalZone)));
   }
   return zones.get(country);
 }
@@ -66,7 +79,7 @@ const EVERYDAY_RANK = 3;
 function tableRank(value, timezone) {
   const table = normalizeTable(value);
   if (!table) return 1;
-  const home = Boolean(timezone) && table.countries.some(country => zonesOf(country).has(timezone));
+  const home = Boolean(timezone) && table.countries.some(country => zonesOf(country).has(canonicalZone(timezone)));
   if (table.everyday && !home) return EVERYDAY_RANK;
   if (table.regional || home) return 0;
   return timezone && table.countries.length ? 2 : 1;

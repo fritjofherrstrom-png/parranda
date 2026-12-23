@@ -92,6 +92,7 @@ function buildAgnosticEngineCityConfig({
   label = "Nearby",
   key = AGNOSTIC_ENGINE_CITY_KEY,
   dayProfile = null,
+  stopCap = null,
   preferencePriority = [],
   preferFirstChoice = false,
   dayEdit = null,
@@ -154,7 +155,9 @@ function buildAgnosticEngineCityConfig({
     // Trusted server-local date/time only; the public request cannot set it.
     __mealContext: mealContext ? { date: mealContext.date, nowLocalIso: mealContext.nowLocalIso,
       fullDay: mealContext.fullDay === true } : null,
-    __mealSpacing: mealSpacing === true,
+    __mealSpacing: mealSpacing === 'one_table' ? mealSpacing : mealSpacing === true,
+    // How many stops are left room for when the day starts in the evening.
+    __stopCap: Number.isInteger(stopCap) && stopCap > 0 ? stopCap : null,
     __orderOnStopChain: orderOnStopChain === true,
     __nearOrigin: nearOrigin === true,
     // Never part of the pool the engine selects from: only the same-role

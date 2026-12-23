@@ -659,3 +659,13 @@ test("day-value repair cannot turn a coherent base into a backtracking daypart r
   assert.equal(result.diagnostics.repair_applied, false);
   assert.equal(result.diagnostics.daypart_walkable, true);
 });
+
+test("the sight everybody comes for is not traded for several lesser ones", () => {
+  const place = (id, type, dLat, dLng, languages = 0) => ({ score: 10, item: { ...candidate(id, { lat: 55.6 + dLat, lng: 13 + dLng }), type, coveredPreferences: type === "restaurant" ? ["food"] : ["museums"],
+    ...(languages ? { significance: { languages, source: "wikipedia" } } : {}) } });
+  const pool = [place("table", "restaurant", 0, 0), place("castle", "castle", 0.003, 0, 29), place("palace", "palace", 0, 0.004, 33), place("shrine", "temple", 0.003, 0.004, 27),
+    place("temple", "temple", -0.009, 0.002, 78), place("plain", "museum", 0.001, 0.001)];
+  const { selected } = selectAgnosticCandidateSet({ rankedCandidates: pool, desiredCount: 4, requestedPreferences: ["culture", "food"], start: { lat: 55.6, lng: 13 } });
+  assert.ok(selected.some(item => item.id === "temple"), selected.map(item => item.id).join());
+  assert.ok(selected.some(item => item.id === "table"));
+});

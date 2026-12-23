@@ -28,7 +28,6 @@
 const WIKIPEDIA_ENDPOINT = 'https://en.wikipedia.org/w/api.php';
 const WIKIDATA_QUERY_ENDPOINT = 'https://query.wikidata.org/sparql';
 const OSM_QUERY_ENDPOINT = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
-const OSM_LOOKUP_ENDPOINT = 'https://nominatim.openstreetmap.org/lookup';
 const USER_AGENT = 'Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)';
 const SIGNIFICANCE_CACHE_NAMESPACE = 'place-significance-v1';
 const RADIUS_M = 2500;
@@ -216,14 +215,20 @@ function mapLookupObjects(payload) {
 }
 
 // Several map objects may carry one identity (the building, its square, a bus
-// stop named after it). Take the one that describes a place to visit best.
-function bestObject(objects) {
+// stop named after it, the restaurant in its cellar). A business inside a sight
+// is not the sight. Take the object that is the same kind of place, then the
+// one that describes a place to visit best.
+const INSIDE = { amenity: /^(restaurant|cafe|bar|pub|fast_food|ice_cream|food_court|biergarten|nightclub|parking.*|bicycle_.*|toilets|bank|atm|pharmacy|post_office|car_.*|charging_station|taxi)$/,
+  tourism: /^(hotel|hostel|guest_house|apartment|motel|information)$/ };
+const isBusinessInside = tags => Boolean(tags.shop || tags.office) || Object.entries(INSIDE).some(([key, values]) => values.test(tags[key] || ''));
+function bestObject(objects, kind = null) {
+  const agrees = tags => { const own = kindOf([], tags); return own && own === kind ? 2 : own ? 1 : 0; };
   const score = ({ type, tags }) => (['tourism', 'amenity', 'historic', 'leisure', 'man_made'].some(key => tags[key]) ? 8 : 0) +
     (tags.opening_hours ? 4 : 0) + (tags.website || tags['contact:website'] ? 2 : 0) + (type === 'node' ? 0 : 1);
   return objects
-    .filter(({ tags }) => tags.name && !tags.boundary && !tags.railway && !tags.public_transport && !tags.highway?.includes('bus') &&
+    .filter(({ tags }) => tags.name && (kindOf([], tags) || !isBusinessInside(tags)) && !tags.boundary && !tags.railway && !tags.public_transport && !tags.highway?.includes('bus') &&
       !Object.keys(tags).some(key => RUINED.has(key.split(':', 1)[0]) && tags[key] !== 'no'))
-    .sort((a, b) => score(b) - score(a) || a.type.localeCompare(b.type) || a.id - b.id)[0] || null;
+    .sort((a, b) => agrees(b.tags) - agrees(a.tags) || score(b) - score(a) || a.type.localeCompare(b.type) || a.id - b.id)[0] || null;
 }
 
 function composeSights({ articles, entities, objects, mapElement }) {
@@ -235,7 +240,7 @@ function composeSights({ articles, entities, objects, mapElement }) {
   const rows = [];
   for (const [qid, languages] of articles) {
     const entity = entities.get(qid);
-    const object = bestObject(byIdentity.get(qid) || []);
+    const object = entity ? bestObject(byIdentity.get(qid) || [], kindOf([...entity.classes], {})) : null;
     if (!entity || entity.ended || entity.lat === null || !object) continue;
     const type = kindOf([...entity.classes], object.tags);
     if (!type) continue;
@@ -259,7 +264,11 @@ const mapQuery = ids => 'PREFIX key: <https://osm2rdf.cs.uni-freiburg.de/rdf/key
 function createPlaceSignificanceSource({
   fetcher = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null,
   mapElement,
+  // `async ids → rows|null` through the queue every other call to that service
+  // waits in. Without it the fallback is not asked.
+  lookup = null,
   stepTimeoutMs = STEP_TIMEOUT_MS,
+  secondAskMs = 2500,
 } = {}) {
   if (typeof fetcher !== 'function' || typeof mapElement !== 'function') return null;
   const read = async (endpoint, params, signal, accept = 'application/json') => {
@@ -271,21 +280,40 @@ function createPlaceSignificanceSource({
       if (signal?.aborted) return null;
       const response = await fetcher(`${endpoint}?${new URLSearchParams(params)}`, {
         headers: { 'User-Agent': USER_AGENT, Accept: accept }, signal: controller.signal });
-      return response?.ok === true ? await response.json() : null;
+      const body = response?.ok === true ? await response.json() : null;
+      // The article service reports many failures as an ordinary answer.
+      return body?.error ? null : body;
     } catch { return null; } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
     }
   };
+  // The first question about a place is sometimes left hanging while the same
+  // question asked again is answered at once. One more try, first answer wins;
+  // a refusal is an answer and is not asked again.
+  const askAgain = ask => new Promise(resolve => {
+    let open = 1;
+    const done = answer => {
+      open -= 1;
+      if (!answer && open) return;
+      clearTimeout(timer);
+      resolve(answer);
+    };
+    const timer = setTimeout(() => { open += 1; ask().then(done); }, secondAskMs);
+    ask().then(done);
+  });
+  // Good enough for this day, but not the whole answer: never kept for long.
+  const partial = rows => Object.defineProperty(rows, 'partial', { value: true });
   const failed = () => Object.defineProperty([], 'source_error', { value: 'fetch_error' });
   return async function loadSignificantPlaces({ lat, lng, signal } = {}) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
-    const near = (atLat, atLng, radius) => read(WIKIPEDIA_ENDPOINT, { action: 'query', format: 'json', formatversion: '2',
+    const near = (atLat, atLng, radius) => askAgain(() => read(WIKIPEDIA_ENDPOINT, { action: 'query', format: 'json', formatversion: '2',
       generator: 'geosearch', ggscoord: `${atLat.toFixed(4)}|${atLng.toFixed(4)}`, ggsradius: String(radius),
-      ggslimit: String(ARTICLE_LIMIT), prop: 'pageprops|langlinkscount', ppprop: 'wikibase_item' }, signal);
+      ggslimit: String(ARTICLE_LIMIT), prop: 'pageprops|langlinkscount', ppprop: 'wikibase_item' }, signal));
     const found = await near(lat, lng, RADIUS_M);
     if (!found) return failed();
     const pages = found.query?.pages || [];
+    let whole = true;
     if (pages.length >= ARTICLE_LIMIT) {
       // A dense centre: the nearest 500 articles end a few streets away. Ask
       // the four quarters of the same circle too; one that fails is left out.
@@ -293,10 +321,11 @@ function createPlaceSignificanceSource({
       const ring = await Promise.all([[dLat, 0], [-dLat, 0], [0, dLng], [0, -dLng]]
         .map(([north, east]) => near(lat + north, lng + east, RADIUS_M - RING_M)));
       for (const part of ring) pages.push(...(part?.query?.pages || []));
+      whole = ring.every(Boolean);
     }
     const articles = mapArticles({ query: { pages } });
     const ids = [...articles.keys()];
-    if (!ids.length) return [];
+    if (!ids.length) return whole ? [] : failed();
     const sparql = 'application/sparql-results+json';
     const [entityRows, graph] = await Promise.all([
       read(WIKIDATA_QUERY_ENDPOINT, { format: 'json', query: entityQuery(ids) }, signal, sparql),
@@ -309,34 +338,39 @@ function createPlaceSignificanceSource({
       // The map graph is one public service. Without it, ask the map's own
       // lookup for the objects the entities point at; it answers the identity.
       const links = ids.flatMap(id => [...(entities.get(id)?.links || [])].slice(0, 1)).slice(0, LOOKUP_LIMIT);
-      const looked = links.length ? await read(OSM_LOOKUP_ENDPOINT, { format: 'jsonv2', extratags: '1', namedetails: '1',
-        osm_ids: links.join(',') }, signal) : null;
+      const looked = links.length && typeof lookup === 'function' ? await lookup(links, { signal }).catch(() => null) : null;
       if (!looked) return failed();
+      whole = false;
       objects = mapLookupObjects(looked);
     }
-    return composeSights({ articles, entities, objects, mapElement });
+    const rows = composeSights({ articles, entities, objects, mapElement });
+    return whole ? rows : partial(rows);
   };
 }
 
 /**
  * The composer's view of the source: one bounded read per place, started with
  * the map read. A request waits at most `waitMs`; a slower answer keeps running,
- * is cached, and is there for the next view. After a failure the services are
- * left alone for a minute.
+ * is cached, and is there for the next view. After a failure the place is left
+ * alone for a moment, and after two in a row every place is; an answer that lacks a part is used for a while and
+ * then asked for again.
  */
 function createCachedPlaceSignificanceSource({ source, cache, attest = rows => rows, prepare = null, waitMs = 6000, pauseMs = 20000,
-  now = Date.now } = {}) {
+  partialMs = 10 * 60_000, now = Date.now } = {}) {
   if (typeof source !== 'function' || typeof cache?.get !== 'function') return null;
   const keyFor = ({ lat, lng }) => `${lat.toFixed(3)},${lng.toFixed(3)}`;
   const located = anchor => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng);
-  let pausedUntil = 0;
+  let pausedUntil = 0, failures = 0;
   // Told as soon as the sights are known, while the day is still being built.
   const announce = rows => {
     if (rows.length && typeof prepare === 'function') try { prepare(rows); } catch { /* never the day's problem */ }
     return rows;
   };
+  const brief = new Map();
   const readCached = (anchor = {}) => {
-    const rows = located(anchor) ? cache.peek?.(keyFor(anchor)) : null;
+    if (!located(anchor)) return [];
+    const held = brief.get(keyFor(anchor));
+    const rows = held && held.until > now() ? held.rows : cache.peek?.(keyFor(anchor));
     return Array.isArray(rows) ? attest(rows) : [];
   };
   return {
@@ -349,11 +383,17 @@ function createCachedPlaceSignificanceSource({ source, cache, attest = rows => r
     async load(anchor = {}) {
       if (!located(anchor)) return [];
       const held = readCached(anchor);
-      if (held.length || now() < pausedUntil) return announce(held);
+      if (held.length || now() < pausedUntil || brief.get(keyFor(anchor))?.until > now()) return announce(held);
       const { lat, lng } = anchor;
-      const work = cache.get(keyFor(anchor), () => source({ lat, lng }), { shouldStore: rows => Array.isArray(rows) && !rows.source_error })
+      const work = cache.get(keyFor(anchor), () => source({ lat, lng }), { shouldStore: rows => Array.isArray(rows) && !rows.source_error && !rows.partial })
         .then(rows => {
-          if (rows?.source_error) pausedUntil = now() + pauseMs;
+          if (rows?.partial || rows?.source_error) {
+            brief.delete(keyFor(anchor));
+            brief.set(keyFor(anchor), { rows: [...rows], until: now() + (rows.partial ? partialMs : pauseMs) });
+            if (brief.size > 60) brief.delete(brief.keys().next().value);
+          }
+          failures = rows?.source_error ? failures + 1 : 0;
+          if (failures > 1) pausedUntil = now() + pauseMs;
           return Array.isArray(rows) ? announce(attest([...rows])) : [];
         }).catch(() => []);
       let timer;

@@ -289,7 +289,8 @@ export default function StopLine({
     `${leg.minutes != null ? `${leg.minutes} min` : ""}${leg.minutes != null && leg.km != null ? " · " : ""}${leg.km != null ? walkingLegDistanceLabel(leg.km, lang) : ""}`;
   // About when the day reaches each stop, or null (lib/day-clock.mjs). The
   // stops and the legs are the published day's own; nothing is asked of a source.
-  const clock = dayClock({
+  // A Live stop has its own hour, so no others are estimated around it.
+  const clock = split.woven.length ? null : dayClock({
     stops: split.core,
     walks: split.core.map((stop: any, i: number) => (i === 0 ? startLeg?.minutes ?? 0 : legForStop(stop)?.minutes ?? null)),
     date: dayDate,
@@ -676,7 +677,8 @@ export default function StopLine({
           const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
           const hoursUnknown = stopHoursUnknown(stop);
           // The source's "closed that day" already says more than any arrival.
-          const arrivalNote = hoursClosed && hoursLabel ? null : stopArrivalNote(stop, lang);
+          // Beside a time that keeps the opening hour, "opens later" would contradict it.
+          const arrivalNote = (hoursClosed && hoursLabel) || (at && ["wait", "opens_later"].includes(stop?.arrival_hours?.status)) ? null : stopArrivalNote(stop, lang);
           const sourceLabel = stopSourceLabel(stop, lang);
           // The row badge already names the kind; the open stop repeats it only
           // when the row kept something else (a specific second-hand category).
@@ -864,10 +866,11 @@ export default function StopLine({
                   )}
                   {/* The place before its facts: what it looks like and one
                       line of what it is. Opening the stop hands both over to
-                      the panel, where they stand in full with their credits. */}
+                      the panel, where they stand in full with their credits;
+                      read aloud there, not as part of this button's name. */}
                   {media && !expanded && <StopPhotoBand key={media.media_id} media={media} type={stop?.type} muted={behind} />}
                   {!expanded && (teaser
-                    ? <span data-stop-teaser="" lang={teaser.lang} className="mt-1 line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
+                    ? <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className="mt-1 line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
                     : significanceLabel && <span data-stop-teaser="known" className="mt-1 text-15 leading-snug text-parranda-ink-soft">{significanceLabel}</span>)}
                 </span>
                 <ChevronRightIcon

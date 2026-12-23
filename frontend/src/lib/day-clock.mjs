@@ -40,8 +40,13 @@ export const usualStay = (stop) => STAY[String(stop?.type || "")] ?? DEFAULT_STA
 function hoursAllow(stop, arrival) {
   const hours = stop?.selected_day_hours;
   if (hours?.status === "closed") return false;
-  if (hours?.status !== "known" || hours.all_day === true || !Array.isArray(hours.windows)) return true;
-  const spans = hours.windows.map((window) => [minutes(window?.opens), minutes(window?.closes)]);
+  // A holiday leaves today's hours unconfirmed, but the card still shows the
+  // regular ones. A time must not contradict them either.
+  const regular = hours?.status === "unknown" ? hours.ordinary_status : null;
+  if (regular === "closed") return false;
+  const windows = regular === "known" ? hours.ordinary_windows : hours?.status === "known" && hours.all_day !== true ? hours.windows : null;
+  if (!Array.isArray(windows)) return true;
+  const spans = windows.map((window) => [minutes(window?.opens), minutes(window?.closes)]);
   if (!spans.length || spans.some(([opens, closes]) => opens === null || closes === null)) return true;
   const need = Math.min(SHORT_VISIT, usualStay(stop));
   return spans.some(([opens, closes]) => arrival >= opens && arrival + need <= (closes <= opens ? closes + 1440 : closes));
@@ -95,8 +100,11 @@ export function dayClock({ stops, walks, date = null, now = null }) {
     const begins = five(Number(local[2]) * 60 + Number(local[3]));
     const times = walkDay(stops, walks, begins);
     // The day is already under way: its times are said as they fall, late or
-    // not. Only an hour the source states can take them away.
-    if (allowed(stops, times)) start = begins;
+    // not. Only an hour the source states can take them away, or a dinner the
+    // day keeps for the evening that these stays would reach in the afternoon.
+    // In the small hours there is no day to put on a clock.
+    const early = stops.some((stop, index) => MEALS.has(String(stop?.type || "")) && stop?.daypart === "evening" && times[index] < BANDS.evening[0]);
+    if (begins >= BANDS.morning[0] && !early && allowed(stops, times)) start = begins;
   } else {
     for (let begins = FIRST_START; begins <= LAST_START && start === null; begins += 15) {
       const times = walkDay(stops, walks, begins);

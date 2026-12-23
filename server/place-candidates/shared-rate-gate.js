@@ -15,7 +15,7 @@
  * while it holds it, and no hold outlives one bounded request, so a lock that
  * has been silent for two minutes has no owner left: a restart in the middle of
  * a request used to switch place search off until someone cleaned the volume.
- * Such a lock is moved aside (atomic, one winner) and the next caller goes on.
+ * Such a lock is removed by one caller at a time and the next caller goes on.
  * A process that was frozen all that time finds its ownership gone and commits
  * nothing; the most it can cost is one request beside another. PIDs cannot
  * identify owners across Docker namespaces, so they are not consulted.
@@ -60,12 +60,19 @@ function createSharedRateGate({
   async function removeAbandoned() {
     const sign = await lastSign();
     if (!sign.at || Date.now() - sign.at < ABANDONED_AFTER_MS) return;
-    const aside = `${lockPath}.abandoned-${randomUUID()}`;
-    // Look again just before moving it, so a successor's fresh lock is left alone.
-    const again = await lastSign();
-    if (again.files !== sign.files || again.at !== sign.at) return;
-    await fs.rename(lockPath, aside).catch(() => {});
-    await fs.rm(aside, { recursive: true, force: true }).catch(() => {});
+    // One caller at a time may clear it, and looks again once it is alone: a
+    // second one could otherwise move away the first one's fresh lock. A
+    // clearing that itself died is dropped after the same silence.
+    const clearing = `${lockPath}.clearing`;
+    try { await fs.mkdir(clearing); } catch {
+      const at = await fs.stat(clearing).then(stat => stat.mtimeMs, () => 0);
+      if (at && Date.now() - at >= ABANDONED_AFTER_MS) await fs.rmdir(clearing).catch(() => {});
+      return;
+    }
+    try {
+      const again = await lastSign();
+      if (again.files === sign.files && again.at === sign.at) await fs.rm(lockPath, { recursive: true, force: true });
+    } catch { /* the next caller tries again */ } finally { await fs.rmdir(clearing).catch(() => {}); }
   }
 
   async function withLock(update) {

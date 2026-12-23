@@ -126,8 +126,9 @@ test('a recomposed day is accepted only as a confirmed whole-route improvement',
   assert.equal(acceptMealSpacing({ baseRoute: base, spacedRoute: spaced, preferences }), true, 'apart, same size, same walk');
   assert.equal(acceptMealSpacing({ baseRoute: base, spacedRoute: route(spaced.main_stops, 2.4), preferences }), true, 'a shorter walk');
   assert.equal(acceptMealSpacing({ baseRoute: base, spacedRoute: route(spaced.main_stops, 3.6), preferences }), true, 'one more short walk');
-  assert.equal(acceptMealSpacing({ baseRoute: route(base.main_stops, 1), spacedRoute: route(spaced.main_stops, 1.4), preferences }), false,
-    'a short day never grows by more than a quarter');
+  assert.equal(acceptMealSpacing({ baseRoute: route(base.main_stops, 1), spacedRoute: route(spaced.main_stops, 1.6), preferences }), true,
+    'a day that stays an easy walk may take one more short leg');
+  assert.equal(acceptMealSpacing({ baseRoute: route(base.main_stops, 1), spacedRoute: route(spaced.main_stops, 1.7), preferences }), false, 'and no more');
   const refused = {
     'a walk longer than one more short leg': [base, route(spaced.main_stops, 3.7)],
     'meals still side by side': [base, route([art('g1'), art('g2'), meal('r1'), meal('r3')], 2.0)],
@@ -191,7 +192,7 @@ test('an alternative that looks shorter but walks further once validated never r
   const calls = [];
   const day = await compose(clusteredPool(), ['culture', 'views', 'food'], { ...FINAL_WALK, walkingRouter: walkingRouter('longer', calls) });
   assert.deepEqual(day.stops.map(stop => stop.id), CLUSTERED_MAIN, 'the original day is published');
-  assert.ok(calls.filter(labels => labels.includes('gallery-b')).length <= 1, 'the alternative costs at most one route');
+  assert.ok(calls.filter(labels => labels.includes('gallery-b')).length <= 1, 'the same alternative is never routed twice');
 });
 
 test('on real streets too, the alternative wins when its measured walk holds', async () => {
@@ -210,10 +211,11 @@ test('when the alternative would fail its final validation, the original day sur
   assert.equal(day.experiment.eligibility.eligible, true);
 });
 
-test('a Live weave that would differ for the alternative keeps the original, with its event', async () => {
+test('an alternative that cannot take the evening event never replaces the day; one that can, may', async () => {
   // main's calm Food + Culture day here ends at restaurant-3-2; the meal
   // alternative ends at museum-3-0, 2.85 km away. The evening event sits
-  // about 0.5 km beyond restaurant-3-2, so only the original can take it.
+  // about 0.5 km beyond restaurant-3-2, so that alternative loses it. Since
+  // 23 Dec one table and one more place is tried next, and it keeps the event.
   const event = { id: 'ev-meal', title: 'Evening concert', cultural_tier: 'cultural',
     starts_at: '2026-10-22T18:00:00Z', ends_at: '2026-10-22T20:00:00Z', starts_on: '2026-10-22', ends_on: '2026-10-22',
     occurrence_date: '2026-10-22', timezone: 'Europe/Stockholm',
@@ -222,7 +224,8 @@ test('a Live weave that would differ for the alternative keeps the original, wit
   const day = await compose(seededPool(3), ['food', 'culture'], { dayRhythm: 'calm',
     eveningEventStructure: { provenance: 'agnostic_anchor', district_day: { areas: [], evening_event: event } } });
   const core = day.stops.filter(stop => stop.is_live_event !== true).map(stop => stop.id);
-  assert.deepEqual(core, ['museum-3-1', 'museum-3-0', 'restaurant-3-0', 'restaurant-3-2'], 'main\'s day, kept whole');
+  assert.equal(core.length, 4);
+  assert.equal(adjacentMeals(day.stops), false, core.join());
   assert.equal(day.stops.filter(stop => stop.is_live_event === true).length, 1, 'with its woven evening event');
 });
 
@@ -257,4 +260,54 @@ test('the final acceptance compares only like with like, on the walk that would 
     true, 'the same event on both, a shorter walk');
   assert.equal(acceptMealSpacedFinal({ original: { ...original, validation: walk(3.0, false) }, trial, preferences }), false,
     'an original that fails is never swapped; the existing rejection stands');
+});
+
+// The router the site runs with asks its street service at most once a second
+// and answers with a straight-line estimate in between.
+function boundedRouter(longer, asked, { down = false } = {}) {
+  const { createBoundedWalkingRouter } = require('../server/walking-runtime');
+  let clock = 1000;
+  return createBoundedWalkingRouter({ ...FINAL_WALK.walkingConfig, osrmBaseUrl: 'https://streets.example/' }, {
+    now: () => clock, wait: async ms => { clock += ms; },
+    fetchImpl: async url => {
+      const points = decodeURIComponent(new URL(url).pathname).split('/').pop().split(';').map(pair => pair.split(',').map(Number));
+      asked.push(points);
+      if (down) throw new Error('down');
+      const through = points.some(([lng, lat]) => Math.abs(lat - 55.6016) < 1e-6 && Math.abs(lng - 13) < 1e-6);
+      const legs = points.slice(1).map((point, i) => {
+        const metres = legKm({ lng: points[i][0], lat: points[i][1] }, { lng: point[0], lat: point[1] }) * 1000 * (through && longer ? 3 : 1.05);
+        return { distance: metres, duration: metres / 1.3, steps: [] };
+      });
+      const total = legs.reduce((sum, leg) => sum + leg.distance, 0);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 'Ok', waypoints: points.map(location => ({ location, distance: 0 })),
+        routes: [{ distance: total, duration: total / 1.3, legs, geometry: { type: 'LineString', coordinates: points } }] }) };
+    },
+  });
+}
+
+test('with the once-a-second street router the alternative is measured on streets, and the day keeps its street walk', async () => {
+  for (const longer of [false, true]) {
+    const asked = [];
+    const day = await compose(clusteredPool(), ['culture', 'views', 'food'], { ...FINAL_WALK, walkingRouter: boundedRouter(longer, asked) });
+    assert.equal(day.stops.some(stop => stop.id === 'gallery-b'), !longer, order(day.stops));
+    assert.equal(asked.length, 2, 'the held day and the alternative, neither routed twice');
+    assert.equal(day.route.geometry_source, 'osrm');
+  }
+});
+
+test('when the street service is down the held day stands after one attempt', async () => {
+  const asked = [];
+  const day = await compose(clusteredPool(), ['culture', 'views', 'food'], { ...FINAL_WALK, walkingRouter: boundedRouter(false, asked, { down: true }) });
+  assert.deepEqual(day.stops.map(stop => stop.id), CLUSTERED_MAIN);
+  assert.equal(asked.length, 1);
+});
+
+test('when two tables cannot be apart within the walk, the second gives way to another place', async () => {
+  // Restaurants together at one end; a second table elsewhere is far away.
+  const pool = [at('museum', 'museum', 0), at('gallery-a', 'gallery', 0.002, 0.001), at('gallery-b', 'gallery', 0.004), at('gallery-c', 'gallery', 0.0055, 0.0015),
+    at('gallery-d', 'gallery', 0.0068, 0.001), at('rest-a', 'restaurant', 0.008), at('rest-b', 'restaurant', 0.0088), at('rest-far', 'restaurant', 0.03, 0.02)];
+  const day = await compose(pool, ['culture', 'food'], { dayRhythm: 'balanced' });
+  assert.equal(adjacentMeals(day.stops), false, order(day.stops));
+  assert.ok(meals(day.stops).length >= 1);
+  assert.equal(day.stops.some(stop => stop.id === 'rest-far'), false);
 });

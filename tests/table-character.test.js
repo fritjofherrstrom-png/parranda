@@ -51,3 +51,19 @@ test('a meal is the local kitchen first, and the everyday format last even with 
   // zone no national kitchen is called local.
   assert.deepEqual(food({}).find(([name]) => name === 'Krogen'), ['Krogen', 1]);
 });
+
+test("a falafel stand with stated hours does not carry the dinner past a kitchen of the place", () => {
+  const { selectAgnosticCandidateSet } = require("../server/planner/agnostic-candidate-set");
+  const table = (id, tableRank, reservoirSpine) => ({ item: { id, kind: "restaurant", lat: 55.6, lng: 13, routeRoles: ["food_anchor"], coveredPreferences: ["food"], tableRank, reservoirSpine }, score: 5 });
+  const spine = entry => selectAgnosticCandidateSet({ rankedCandidates: [entry], desiredCount: 1, requestedPreferences: ["food"] }).diagnostics.spine_role_count;
+  assert.deepEqual([table("everyday", 3, true), table("stated", 2, true), table("local", 0, false), table("silent", 1, false)].map(spine), [0, 1, 1, 0]);
+});
+
+test("a kitchen is at home whatever name its time zone goes by, and kebab is at home in Turkey", () => {
+  const { osmTable, tableRank } = require("../server/place-candidates/table-character");
+  for (const [cuisine, zone] of [["indian", "Asia/Kolkata"], ["indian", "Asia/Calcutta"], ["ukrainian", "Europe/Kyiv"], ["vietnamese", "Asia/Ho_Chi_Minh"],
+    ["argentinian", "America/Argentina/Buenos_Aires"], ["burger", "America/Indiana/Indianapolis"], ["kebab", "Europe/Istanbul"], ["friture", "Europe/Brussels"]]) {
+    assert.equal(tableRank(osmTable({ cuisine }), zone), 0, `${cuisine} in ${zone}`);
+  }
+  assert.equal(tableRank(osmTable({ cuisine: "kebab" }), "Europe/Stockholm"), 3);
+});
