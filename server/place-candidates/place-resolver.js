@@ -353,7 +353,8 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
         Boolean(candidate.osm_ref) &&
         Boolean(candidate.admin_context) &&
         ["settlement", "district", "municipality", "region"].includes(candidate.spatial_scope?.kind) &&
-        candidate.spatial_scope?.collection_mode !== "broad_anchor_only"
+        // How much area a day may collect does not decide which city was named.
+        (candidate.spatial_scope.collection_mode !== "broad_anchor_only" || candidate.spatial_scope.kind === "settlement")
       ))
     : [];
   if (exactStructuralMatches.length > 0) {
@@ -376,17 +377,21 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
     }, query);
     const translatedLeader = !String(query).includes(",") && !ownName(leader) &&
       identities.length > 1;
-    const dominant = !translatedLeader && runnerUp &&
+    const leads = Boolean(runnerUp) &&
       identities.every((candidate) => candidate.importance !== null) &&
       leader.importance >= JUNK_IMPORTANCE_FLOOR &&
       // Decimal boundary scores can round to a gap just above the margin.
       // Require a lead beyond floating-point noise before weakening a rival.
       leader.importance - runnerUp.importance > AMBIGUITY_MARGIN +
         Number.EPSILON * Math.max(1, Math.abs(leader.importance), Math.abs(runnerUp.importance));
+    const dominant = !translatedLeader && leads;
     const exact = new Set(local.length === 1 ? local : dominant ? [leader] : identities);
     return sorted.map((candidate) => ({
       ...candidate,
       confidence: exact.has(candidate) ? "medium" : "low",
+      // Order only: the reader is still asked, with this city offered first.
+      ...(candidate === leader && exact.size > 1 && leads && candidate.osm_class === "place" &&
+        candidate.spatial_scope.kind === "settlement" ? { clear_leader: true } : {}),
     }));
   }
 
@@ -470,6 +475,7 @@ function finalizeCandidate(candidate) {
     ...(candidate.osm_class ? { osm_class: candidate.osm_class } : {}),
     // Deliberately NO timezone — the resolver does not do coordinate→timezone lookup.
   };
+  if (candidate.clear_leader) out.clear_leader = true;
   if (candidate.admin_context) out.admin_context = candidate.admin_context;
   if (candidate.spatial_scope) out.spatial_scope = candidate.spatial_scope;
   return out;
@@ -782,9 +788,9 @@ function createNominatimPlaceResolver({
     if (!endpointValid) return { status: 'unavailable', candidates: [] };
     const context = { language: normalizeLanguage(options.language), near: normalizeBias(options.near), purpose: options.purpose === "event_venue" ? "event_venue" : "place" };
     const queryIdentity = createHash("sha256").update(JSON.stringify([query.toLowerCase(), context.language, context.near, context.purpose])).digest("hex");
-    // Search-only revision: bypass formerly cached malformed-as-empty replies.
+    // Search-only revision: bypass verdicts that left out broad settlements.
     // Keep the namespace and lookup/reverse keys so exact identity paths stay unchanged.
-    const key = `v9:${endpointIdentity}:${queryIdentity}`;
+    const key = `v10:${endpointIdentity}:${queryIdentity}`;
     const result = await cache.get(
       key,
       () => enqueueProviderTask(() => fetchAndMapQueued(query, context)),

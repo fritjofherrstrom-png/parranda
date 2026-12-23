@@ -24,10 +24,11 @@ test('saturated homonym page retrieves absent corroborated English-owned identit
  assert.equal(result.choices[0].candidate.provenance, 'photon_osm');
  assert.equal(result.choices[0].candidate.lat, 60);
 });
-test('nonmajor boundary settlement keeps native name and ranks by same-identity English alias', async () => {
+test('nonmajor boundary settlement shows its verified Latin name beside the native one and ranks by it', async () => {
  const native = feature(100, '原名', 60, { osm_key: 'boundary' });
  const result = await run([feature(1, 'Velora', 30), native], [feature(100, 'Velora', 60, { osm_key: 'boundary' })]);
- assert.equal(result.choices[0].title, '原名');
+ assert.equal(result.choices[0].title, 'Velora');
+ assert.match(result.choices[0].context, /原名/);
  assert.equal(result.choices[0].candidate.osm_ref, 'node/100');
 });
 for (const mode of ['absent', 'hung', 'missing', 'ambiguous', 'wrong-country']) test(`${mode} register cannot admit a new English identity`, async () => {

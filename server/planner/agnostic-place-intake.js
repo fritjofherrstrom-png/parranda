@@ -222,9 +222,11 @@ function choiceTitle(candidate) {
 // 166609c (2026-10-18): point nodes led "Gamla stan" (Vyborg, Porvoo) and
 // "Möllevången" (an Östra Grevie hamlet) by importance, ahead of the Stockholm,
 // Kalmar, Malmö and Lund areas; "Lisbon" (all areas) keeps Lisboa first.
+// A city point the resolver marks as clearly leading ("Athens", Greece) is no
+// near-tie and stays first.
 // Ordering only; neither bounded membership nor automatic anchors change.
 function orderChoices(candidates) {
-  const pointOnly = candidate => /^node\//.test(candidate?.osm_ref || "") ? 1 : 0;
+  const pointOnly = candidate => /^node\//.test(candidate?.osm_ref || "") && candidate.clear_leader !== true ? 1 : 0;
   return candidates.map((candidate, index) => ({ candidate, index }))
     .sort((a, b) => pointOnly(a.candidate) - pointOnly(b.candidate) || a.index - b.index)
     .map(entry => entry.candidate);

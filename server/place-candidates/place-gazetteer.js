@@ -133,6 +133,9 @@ function distanceKm(a, b) {
 }
 
 const MAJOR_POPULATION = 100000;
+// Two sources can put one large city's point several kilometres apart. The
+// wider radius applies only where name and country already agree.
+const MAJOR_MATCH_KM = 10;
 // An alternate name may be a former name ("York" for a town in Ohio) or a
 // rare transliteration ("Kyoln" for Köln). It finds a major place by prefix
 // only once the query says enough, and a minor place only by its exact name.
@@ -192,29 +195,56 @@ function searchColumns({ ids, lat, lng, population, code, country, region, timez
       kind: codes[code[row]] === 'PPLX' ? 'district' : 'settlement', major: major(row), candidate };
   }
 
-  // Corroborate population only, never the provider's identity or coordinates.
-  // More than one nearby same-country/name row is not a safe join.
-  function populationFor(choice) {
-    if (choice?.kind !== 'settlement') return 0;
+  // Entries of `keyRows` whose name is exactly this folded name.
+  function entriesNamed(name) {
+    let low = 0, high = keyRows.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (key(mid) < name) low = mid + 1; else high = mid;
+    }
+    const entries = [];
+    for (let i = low; i < keyRows.length && key(i) === name; i++) {
+      entries.push({ alternate: keyRows[i] < 0, row: keyRows[i] < 0 ? -keyRows[i] - 1 : keyRows[i] });
+    }
+    return entries;
+  }
+
+  // Register settlements that share a name and country with a provider's choice
+  // and lie close to it. More than one is not a safe join.
+  function nearbyRows(choice, km) {
+    const rows = new Set();
+    if (choice?.kind !== 'settlement') return rows;
     const candidate = choice.candidate;
     const countryCode = candidate?.admin_context?.country_code?.toUpperCase();
-    const matching = new Set([choice.title, ...(choice.matchNames || [])].map(fold).filter(Boolean));
-    const rows = new Set();
-    for (const name of matching) {
-      let low = 0, high = keyRows.length;
-      while (low < high) {
-        const mid = (low + high) >> 1;
-        if (key(mid) < name) low = mid + 1; else high = mid;
-      }
-      for (let i = low; i < keyRows.length && key(i) === name; i++) {
-        const row = keyRows[i] < 0 ? -keyRows[i] - 1 : keyRows[i];
+    for (const name of new Set([choice.title, ...(choice.matchNames || [])].map(fold).filter(Boolean))) {
+      for (const { row } of entriesNamed(name)) {
         if (codes[code[row]] === 'PPLX' || countries[country[row]] !== countryCode) continue;
-        if (distanceKm(candidate, { lat: lat[row], lng: lng[row] }) <= 5) rows.add(row);
+        if (distanceKm(candidate, { lat: lat[row], lng: lng[row] }) <= km) rows.add(row);
       }
     }
+    return rows;
+  }
+
+  // Corroborate population only, never the provider's identity or coordinates.
+  function populationFor(choice) {
+    const rows = nearbyRows(choice, 5);
     if (rows.size !== 1) return 0;
     const value = population[[...rows][0]];
     return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
+  // The major city an exact name means, in any language the register knows; a
+  // city's own name comes before another city's former or foreign one. This only
+  // points at provider rows through `matches`; it is never a place itself.
+  function exactMajor(raw) {
+    const [best] = entriesNamed(fold(raw)).filter(({ row }) => major(row) && codes[code[row]] !== 'PPLX')
+      .sort((a, b) => Number(a.alternate) - Number(b.alternate) || population[b.row] - population[a.row] || ids[a.row] - ids[b.row]);
+    if (!best) return null;
+    const matches = choice => {
+      const rows = nearbyRows(choice, MAJOR_MATCH_KM);
+      return rows.size === 1 && rows.has(best.row);
+    };
+    return { name: names[best.row], population: population[best.row], alternate: best.alternate, matches };
   }
   const searchGazetteer = function(raw, { language, near } = {}) {
     const query = fold(raw);
@@ -252,6 +282,7 @@ function searchColumns({ ids, lat, lng, population, code, country, region, timez
     return choices;
   };
   searchGazetteer.populationFor = populationFor;
+  searchGazetteer.exactMajor = exactMajor;
   return searchGazetteer;
 }
 
@@ -269,6 +300,7 @@ function createLazyGazetteer(file, { readFile = fs.promises.readFile } = {}) {
   const search = (query, context) => load().then(found => (found ? found(query, context) : null));
   // Healthy answers never await optional disk I/O, even if it never settles.
   search.populationFor = choice => { load(); return ready ? ready.populationFor(choice) : 0; };
+  search.exactMajor = query => { load(); return ready ? ready.exactMajor(query) : null; };
   // One transition only: healthy cold results remain cacheable, but cannot
   // mask newly available population for the rest of the suggestion-cache TTL.
   search.populationReady = () => ready !== null;
