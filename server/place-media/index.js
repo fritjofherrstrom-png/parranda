@@ -17,7 +17,7 @@ const LEARNED_FILE = 'learned-v1.jsonl';
 // Photos that stopped being a place's current photo (index rebuilt, record
 // relearned). A shared day keeps showing the photo it was published with, so
 // a retired photo stays servable well past the longest share lifetime
-// (published-day-store ttlMs, 7 days by default), then is forgotten.
+// (a day as a finished day, then 7 days: shared-day-store.js), then is forgotten.
 const RETAINED_FILE = 'retained-v1.jsonl';
 const RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_RETAINED = 50000;

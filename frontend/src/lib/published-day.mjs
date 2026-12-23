@@ -19,11 +19,28 @@ const list = (v, max, valid) => Array.isArray(v) && v.length <= max && new Set(v
 function lifetime(v,now) {
   return instant(v?.created_at) && instant(v?.expires_at) && Date.parse(v.created_at) <= now && Date.parse(v.expires_at) > now && Date.parse(v.expires_at) > Date.parse(v.created_at);
 }
+const RECEIPT = ['version','state','ref','created_at','expires_at'];
+/** `omitted_live_event_count` says how many Live events the shared copy leaves out; absent when none. */
 export function readyPublishedDay(value, now = Date.now()) {
-  return keys(value,['version','state','ref','created_at','expires_at']) && value.version === 1 && value.state === 'ready' && typeof value.ref === 'string' && REF.test(value.ref) && lifetime(value,now) ? value : null;
+  return keys(value,[...RECEIPT,'omitted_live_event_count'],RECEIPT) && (value.omitted_live_event_count === undefined || (Number.isSafeInteger(value.omitted_live_event_count) && value.omitted_live_event_count > 0)) && value.version === 1 && value.state === 'ready' && typeof value.ref === 'string' && REF.test(value.ref) && lifetime(value,now) ? value : null;
 }
 export function publishedDayHref(ref, lang) {
   return typeof ref === 'string' && REF.test(ref) && ['en','sv'].includes(lang) ? `/anywhere?snapshot=${ref}&lang=${lang}` : null;
+}
+/**
+ * Ask the server to keep a finished day for the full share lifetime. Nothing
+ * about the day is sent, only its reference.
+ *   { kind: 'kept', expires_at }  the link now lasts that long
+ *   { kind: 'gone' }              the day is no longer stored: the link is dead
+ *   { kind: 'unkept' }            no confirmation: the link lasts as before
+ */
+export async function keepSharedDay(ref, { fetch = globalThis.fetch, signal, now = Date.now } = {}) {
+  try {
+    const response = await fetch(`/api/shared-days/${ref}`, { method: 'POST', signal });
+    if (response.status === 404 || response.status === 410) return { kind: 'gone' };
+    const kept = response.ok ? readyPublishedDay(await response.json(), now()) : null;
+    return kept?.ref === ref ? { kind: 'kept', expires_at: kept.expires_at } : { kind: 'unkept' };
+  } catch { return { kind: 'unkept' }; }
 }
 function boundedGraph(value) {
   let count = 0;

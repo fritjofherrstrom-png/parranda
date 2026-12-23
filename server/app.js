@@ -55,10 +55,10 @@ const { createPlannerLifecycle, lifecycleLoader } = require('./planner/cold-life
 const { createPlannerSnapshotAssessor, memoizePlannerWeather } = require('./planner/source-snapshot-readiness');
 const { resolveAgnosticContext, defaultWeatherProvider } = require('./planner/agnostic-route-context');
 const { createLiveCompletionStore } = require('./planner/live-completion');
-const { createPublishedDayStore } = require('./planner/published-day-store');
-const { createPublishedDayReadHandler } = require('./planner/published-day-http');
+const { createSharedDayStore } = require('./planner/shared-day-store');
+const { createPublishedDayHandler } = require('./planner/published-day-http');
 const { createDayPublication, publishTerminalDay } = require('./planner/published-day-publication');
-const { publicLiveSourceUrls } = require('./place-candidates/live-source-destination-evidence');
+const { provenLiveSourceUrls } = require('./place-candidates/live-source-destination-evidence');
 const { retainComposition, createRouteUpgrade } = require('./planner/live-route-upgrade');
 const { MUSIC_ROUTE_ALTERNATIVES, weaveEveningEvent } = require("./candidates/evening-event-weave");
 const { nearbyCuratedSupply } = require('./planner/nearby-curated-supply');
@@ -1536,7 +1536,7 @@ function buildApp({
   openDataLoader = resolveDefaultOpenDataLoader(),
   placeResolver = resolveDefaultPlaceResolver(),
   placeSelectionStore = createPlaceSelectionStore({ cacheDir: process.env.PARRANDA_CACHE_DIR }),
-  publishedDayStore = createPublishedDayStore({ directory: process.env.PARRANDA_CACHE_DIR }),
+  publishedDayStore = createSharedDayStore({ directory: process.env.PARRANDA_CACHE_DIR }),
   placeSuggestions = resolveDefaultPlaceSuggestions(),
   eventSupply,
   sourceCatalog,
@@ -1614,7 +1614,7 @@ function buildApp({
   // enough that a person planning days never notices it.
   app.use(createPublicAccessGuard({ env: process.env }));
   app.use(createOwnerRoutes({ auth: ownerAuth, corrections: ownerCorrections, reports: placeReports, env: process.env }));
-  app.use('/api/shared-days', createPublishedDayReadHandler(publishedDayStore));
+  app.use('/api/shared-days', createPublishedDayHandler(publishedDayStore));
   app.post('/api/place-suggestions', async (request, response) => {
     const query = typeof request.body?.query === 'string' ? request.body.query.trim().replace(/\s+/g, ' ') : '';
     if (query.length > 200) return response.status(400).json({ error: 'invalid_query' });
@@ -2803,7 +2803,7 @@ function buildApp({
               // never reuse the original route's ref or reacquire source facts.
               outcome.result.day_snapshot = await publishTerminalDay(
                 { ...publicationContext, published: outcome.result }, live, current, publishedDayStore);
-              if (publicLiveSourceUrls(live) === null)
+              if (provenLiveSourceUrls(live) === null)
                 outcome.result.day_snapshot = { version: 1, state: 'unavailable' };
             }
             return outcome;

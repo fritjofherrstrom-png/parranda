@@ -364,7 +364,7 @@ test('store failure is shared once and fail-soft without changing healthy termin
   assert.deepEqual(await fs.readdir(h.directory), []);
 });
 
-test('actual unsupported retained terminal event URL refuses whole snapshot without removing facts, health or upgrade', async t => {
+test('an unsupported event URL is left out of the shared day, but a route that ends at that event is not shared', async t => {
   const date = new Date().toISOString().slice(0,10);
   const h = await setup(t, { rows: eventRows, appOptions: { clock: { now: () => `${date}T10:00:00.000Z` } } });
   const original = await request(h.server, { body: originalBody(date) });
@@ -376,12 +376,14 @@ test('actual unsupported retained terminal event URL refuses whole snapshot with
   assert.equal(terminal.body.live_events.acquisition.source_health.result, 'events_found');
   assert.ok(JSON.stringify(terminal.body.live_events).includes('https://example.org/private-concert?ticket=controlled'));
   assert.ok(terminal.body.live_events.tonight.some(row => row.title === 'Original concert'));
-  assert.deepEqual(terminal.body.day_snapshot, { version: 1, state: 'unavailable' });
+  assert.equal(terminal.body.day_snapshot.state, 'ready');
+  assert.equal(terminal.body.day_snapshot.omitted_live_event_count, 1);
+  assert.ok(!JSON.stringify((await h.store.read(terminal.body.day_snapshot.ref)).body).includes('ticket=controlled'));
   const upgrade = await request(h.server, { url: '/api/planner-live-route-upgrade', body: { token } });
   assert.equal(upgrade.status, 200); assert.equal(upgrade.body.live_route_upgrade.state, 'applied');
   assert.ok(upgrade.body.result.days[0].primary_route.main_stops.some(s => s.event_id === 'roma-original-concert'));
   assert.deepEqual(upgrade.body.result.day_snapshot, { version: 1, state: 'unavailable' });
-  assert.equal(h.counts().puts, 0); assert.equal(h.counts().supplies, 1); assert.equal(h.counts().collections, 1);
+  assert.equal(h.counts().puts, 1); assert.equal(h.counts().supplies, 1); assert.equal(h.counts().collections, 1);
 });
 
 test('original private source-pending frame cannot be made terminal by a completed Live calendar', async t => {
@@ -762,7 +764,7 @@ test('nonempty approved-source store failure is optional and attempted once with
   }
 });
 
-test('mixed approved/unsupported actual Wix claims refuse terminal and warm snapshots with zero writes, without losing Live', async t => {
+test('mixed approved/unsupported actual Wix claims share only the approved event, terminal and warm, without losing Live', async t => {
   const unsupported = 'https://www.visitystadosterlen.se/evenemang-1/z-unsupported.slug/202';
   const h = await setup(t, { wix: true, transport: (_options, url, original) => url === WIX_CHILD ? { ...original,
     text: async () => `<urlset generatedBy="WIX"><url><loc>${WIX_EVENT}</loc></url><url><loc>${unsupported}</loc></url></urlset>` }
@@ -774,12 +776,18 @@ test('mixed approved/unsupported actual Wix claims refuse terminal and warm snap
   assert.equal(terminal.body.live_events.acquisition.source_health.accepted_event_count, 2);
   const retained = [...terminal.body.live_events.tonight, ...terminal.body.live_events.this_week];
   assert.deepEqual(retained.map(row => row.source_url).sort(), [WIX_EVENT, unsupported].sort());
-  assert.equal(terminal.body.day_snapshot.state, 'unavailable'); assert.equal(h.counts().puts, 0);
+  const onlyApproved = async snapshot => {
+    assert.equal(snapshot.state, 'ready'); assert.equal(snapshot.omitted_live_event_count, 1);
+    const { result } = (await h.store.read(snapshot.ref)).body, live = result.live_events;
+    assert.deepEqual([...live.tonight, ...live.this_week].map(row => row.source_url), [WIX_EVENT]);
+    assert.equal(live.omitted_event_count, 1); assert.ok(!JSON.stringify(result).includes(unsupported));
+  };
+  await onlyApproved(terminal.body.day_snapshot);
   const counts = h.counts();
   const warm = await request(h.server, { body }); accepted(warm.body);
-  assert.equal(warm.body.day_snapshot.state, 'unavailable'); assert.equal(h.counts().puts, 0);
+  await onlyApproved(warm.body.day_snapshot); assert.equal(h.counts().puts, 2);
   assert.equal(h.counts().collections, counts.collections); assert.equal(h.counts().transports, counts.transports);
-  assert.equal(h.counts().venueLookups, counts.venueLookups); assert.deepEqual(await fs.readdir(h.directory), []);
+  assert.equal(h.counts().venueLookups, counts.venueLookups);
 });
 
 test('nonempty source proof never grants publication to a request without the original snapshot opt-in', async t => {

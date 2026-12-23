@@ -15,7 +15,7 @@ import { navigationAddress, navigationHref, navigationHistoryState, saveNavigati
 const require = createRequire(import.meta.url);
 require('../../tests/helpers/no-live-network.js');
 const { buildApp } = require('../../server/app.js');
-const { createPublishedDayStore } = require('../../server/planner/published-day-store.js');
+const { createSharedDayStore } = require('../../server/planner/shared-day-store.js');
 const { createWikidataSource } = require('../../server/place-candidates/wikidata-source.js');
 const { mockStableWeatherFetch } = require('../../tests/helpers/planner-reservoir-compare.js');
 const click = (h, element) => h.act(() => {
@@ -46,12 +46,12 @@ async function setup(t) {
       itemLabel: { value: `Collection ${i+1}` }, lat: { value: String(41.9+(i%6)*.0008) },
       lng: { value: String(12.49+Math.floor(i/6)*.0008) }, classRoot: { value: 'http://www.wikidata.org/entity/Q33506' } })) } }) }) });
   const records = await source({ lat: 41.9, lng: 12.49 });
-  const store = createPublishedDayStore({ directory });
+  const store = createSharedDayStore({ directory });
   const server = buildApp({ openDataLoader: async () => { loads++; return records; },
     placeResolver: async () => { resolutions++; return [{ label: 'Roma, Italia', lat: 41.9, lng: 12.49,
       confidence: 'high', provenance: 'offline_fixture', timezone: 'Europe/Rome', osm_class: 'place', osm_ref: 'relation/41485' }]; },
     placeSuggestions: null, reviewedPlaceSource: null, sourceCatalog: null, eventSupply: null,
-    placeSelectionStore: { issue: () => null }, publishedDayStore: { read: store.read, async put(value) { puts++; return store.put(value); } },
+    placeSelectionStore: { issue: () => null }, publishedDayStore: { ...store, async put(value) { puts++; return store.put(value); } },
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => { await new Promise(r => server.close(r)); global.fetch = originalFetch; await rm(directory, { recursive: true, force: true }); });
@@ -86,9 +86,15 @@ test('mounted original → real publication/store → Share → empty-profile GE
     assert.equal(copied.length, 1);
     href = copied[0];
     assert.equal(href, `http://localhost/anywhere?snapshot=${original.day_snapshot.ref}&lang=en`);
-    assert.equal(first.fetchMock.calls.length, 1, 'Share never composes or uploads');
-    const stored = JSON.parse(await readFile(join(backend.directory, 'published-days-v1', `${original.day_snapshot.ref}.json`), 'utf8'));
-    assert.ok(JSON.stringify(stored).includes(original.day_snapshot.ref), 'actual atomic file exists before Share');
+    const file = space => readFile(join(backend.directory, space, `${original.day_snapshot.ref}.json`), 'utf8').then(JSON.parse);
+    assert.ok(JSON.stringify(await file('finished-days-v1')).includes(original.day_snapshot.ref), 'actual atomic file exists before Share');
+    await assert.rejects(file('published-days-v1'), { code: 'ENOENT' }, 'only Share keeps the day');
+    const [, keep, ...others] = first.fetchMock.calls;
+    assert.deepEqual([keep.method, keep.url, keep.body, others], ['POST', `/api/shared-days/${original.day_snapshot.ref}`, null, []], 'Share never composes or uploads');
+    const kept = await relay(first, backend.server, keep);
+    assert.equal(Date.parse(kept.expires_at) - Date.parse(kept.created_at) >= 7 * 86400000, true, 'seven days from Share');
+    assert.ok(JSON.stringify(await file('published-days-v1')).includes(original.day_snapshot.ref));
+    assert.doesNotMatch(first.text(), /could not be kept|Exact sharing is unavailable/, 'an ordinary Share needs no explanation');
   } finally { await first.unmount(); }
   const counts = backend.counts();
   const recipient = await mountPlanner({ url: href });
@@ -123,6 +129,7 @@ test('real acknowledged priorities/rhythm/pin reason survive public language/rel
   const original = JSON.parse(result.text);
   assert.equal(original.day_snapshot?.state,'ready');
   const ref = original.day_snapshot.ref;
+  assert.equal((await request(backend.server, { method:'POST', url:`/api/shared-days/${ref}`, body:null })).status, 200, 'a public link is a shared day');
   const href = `http://localhost/anywhere?snapshot=${ref}&lang=en`;
   let envelope, expected, svHref;
   const h = await mountPlanner({url:href});
@@ -379,6 +386,27 @@ test('Share rechecks expiry at the actual click and refuses truthfully without a
     await click(h,share);
     assert.deepEqual(copied,[]);assert.equal(h.fetchMock.calls.length,1);
     assert.match(h.text(),/Exact sharing is unavailable/i);
+  }finally{await h.unmount();}
+});
+
+test('Share says when the link could not be kept, and withdraws a link the server no longer has',async t=>{
+  const {backend}=await actualEnvelope(t);
+  const h=await mountPlanner({url:'http://localhost/anywhere?place=Roma&prefs=culture&lang=en'});
+  try{
+    await relay(h,backend.server,h.fetchMock.calls[0]);
+    const copied=[];Object.defineProperty(h.window.navigator,'clipboard',{value:{writeText:async s=>copied.push(s)}});
+    const answer=async(status,body)=>{
+      await click(h,button(h,/^Share/));
+      await h.act(()=>h.fetchMock.calls.at(-1).resolveResponse(new Response(JSON.stringify(body),{status})));
+    };
+    await answer(429,{error:'day_share_rate_limited'});
+    assert.equal(copied.length,1);
+    assert.match(h.text(),/works for now, but could not be kept for seven days/);
+    assert.ok(button(h,/^Share/),'the day can be shared again');
+    await answer(404,{error:'day_snapshot_unavailable'});
+    assert.match(h.text(),/this day's link has expired\. Rebuild the day to share it/);
+    assert.doesNotMatch(h.text(),/Link copied|works for now/);
+    assert.ok(!button(h,/^Share/));
   }finally{await h.unmount();}
 });
 
