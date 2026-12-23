@@ -54,6 +54,7 @@ const {
 } = require("../place-candidates/opening-hours");
 const { normalizeSelectedHoursCalendar, resolveCandidateDayHours } = require('../place-candidates/opening-hours-calendar');
 const { validateAgnosticWalkingOrder } = require("./agnostic-route-walking-validation");
+const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
 const { eveningStopCap } = require("./mealtimes");
 const { closureAtArrival } = require("./arrival-estimate");
@@ -1341,6 +1342,8 @@ async function composeAgnosticRouteOutputCore({
     dayRhythm,
   });
   const helpers = { ...resolvedTrusted.helpers, curated_candidates: curatedCandidates };
+  // Which of the known places are areas, for every walking check of this day.
+  walkingConfig = { ...walkingConfig, areaPoints: areaPointsOf(resolvedTrusted.trustedRecords) };
   const loadedCandidateIds = [
     ...curatedCandidates.map(candidate => candidate.id),
     ...(Array.isArray(resolvedTrusted.trustedRecords)

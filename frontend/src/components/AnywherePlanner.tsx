@@ -46,6 +46,7 @@ import {
   routePreferenceCoverage,
   routeTimeAnchoring,
   routeEveningIsTonight,
+  routeIsEvening,
   walkingDistanceLabel,
 } from "../lib/route-context-view.mjs";
 import {
@@ -3610,8 +3611,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       <p ref={resultStatusRef} tabIndex={-1} role="status" className="sr-only">
         {noDay ? noDayText : !interestFailure && (livePlanPending ? t("Planerar dagen med det valda evenemanget.", "Planning the day with the chosen event.") : phase === "done" && dayWithRoute && staleNotice !== "updating"
           ? t(
-              `En dag ${anchorIsPosition ? "nära dig" : `i ${anchorLabel}`} är klar: ${routeStops.length} stopp.`,
-              `A day ${anchorIsPosition ? "near you" : `in ${anchorLabel}`} is ready: ${routeStops.length} ${routeStops.length === 1 ? "stop" : "stops"}.`,
+              `${routeIsEvening(primaryRoute) ? "En kväll" : "En dag"} ${anchorIsPosition ? "nära dig" : `i ${anchorLabel}`} är klar: ${routeStops.length} stopp.`,
+              `${routeIsEvening(primaryRoute) ? "An evening" : "A day"} ${anchorIsPosition ? "near you" : `in ${anchorLabel}`} is ready: ${routeStops.length} ${routeStops.length === 1 ? "stop" : "stops"}.`,
             )
           : unavailableMessage)}
       </p>
