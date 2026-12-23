@@ -347,6 +347,10 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
 }
 function resolveDefaultPlaceSuggestions(env=process.env) {
  if(['disabled','0','false'].includes(String(env.PARRANDA_PLACE_SUGGESTIONS||'').toLowerCase()))return null;
- return createPlaceSuggestions({endpoint:env.PARRANDA_PLACE_SUGGESTIONS_ENDPOINT||DEFAULT_ENDPOINT,offlinePlaces:createLazyGazetteer(defaultGazetteerFile(env))});
+ const offlinePlaces=createLazyGazetteer(defaultGazetteerFile(env));
+ // Read now: a search never waits for the register, so a lazy first read would
+ // leave the first visitor after every restart without it.
+ offlinePlaces?.warm();
+ return createPlaceSuggestions({endpoint:env.PARRANDA_PLACE_SUGGESTIONS_ENDPOINT||DEFAULT_ENDPOINT,offlinePlaces});
 }
 module.exports={createPlaceSuggestions,resolveDefaultPlaceSuggestions,mapFeature,matchTier};

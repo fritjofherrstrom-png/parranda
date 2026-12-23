@@ -15,3 +15,18 @@ test('cold register cannot lock a namesake misranking into the cache after popul
  assert.equal((await suggestions('Same')).choices[0].candidate.osm_ref,'node/20','next actual search must use available population, not the cold cache');
  await suggestions('Same');assert.equal(calls,2,'warm cache is reused');assert.equal(reads,1);
 });
+
+test('the server reads the register before anyone searches, so the first search after a restart has it',async t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+ const {resolveDefaultPlaceSuggestions}=require('../server/place-candidates/place-suggestions');
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'parranda-register-'));
+ t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+ const file=path.join(directory,'register.json');fs.writeFileSync(file,'{}');
+ const reads=[],readFile=fs.promises.readFile;
+ fs.promises.readFile=(...args)=>{reads.push(args[0]);return readFile(...args);};
+ t.after(()=>{fs.promises.readFile=readFile;});
+ assert.equal(typeof resolveDefaultPlaceSuggestions({PARRANDA_PLACE_GAZETTEER:file}),'function');
+ await new Promise(setImmediate);
+ assert.deepEqual(reads,[file],'read once at start, without a search');
+ assert.equal(typeof resolveDefaultPlaceSuggestions({}),'function','no register configured is still a working search');
+});
