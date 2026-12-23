@@ -230,7 +230,7 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     localQuality += Math.max(0, 3 - feelRank);
     trustQuality += candidateTrustRank(item);
     sightQuality += significanceRank(item.significance);
-    if (Number.isFinite(item.tableRank)) tableQuality += 1 - item.tableRank;
+    if (Number.isFinite(item.tableRank)) tableQuality += [1, 0, -0.5, -1][item.tableRank] ?? 0;
     operationalQuality += operationalRank(item);
     individualScore += Number.isFinite(score) ? score : 0;
   }

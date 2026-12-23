@@ -11,7 +11,9 @@ const at = (cuisine, timezone) => tableRank(osmTable({ cuisine }), timezone);
 
 test('the food of a place is local there and nowhere else', () => {
   assert.equal(at('portuguese', 'Europe/Lisbon'), 0);
-  assert.equal(at('portuguese', 'Europe/Stockholm'), 1);
+  assert.equal(at('portuguese', 'Europe/Stockholm'), 2);
+  assert.equal(at('chinese', 'Europe/Lisbon'), 2, 'a noodle bar in Porto comes after a table that says nothing');
+  assert.equal(at('regional;chinese', 'Europe/Lisbon'), 0);
   assert.equal(at('regional', 'Europe/Oslo'), 0);
   assert.equal(tableRank(overtureTable('swedish_restaurant'), 'Europe/Stockholm'), 0);
   assert.equal(tableRank(overtureTable('danish_restaurant'), 'Europe/Copenhagen'), 0);
@@ -19,10 +21,10 @@ test('the food of a place is local there and nowhere else', () => {
 
 test('an everyday format is local only where it is from', () => {
   assert.equal(at('pizza', 'Europe/Rome'), 0);
-  assert.equal(at('pizza', 'Europe/Stockholm'), 2);
-  assert.equal(at('burger;steak_house', 'Europe/Copenhagen'), 2);
-  assert.equal(tableRank(osmTable({ amenity: 'fast_food' }), 'Europe/Paris'), 2);
-  assert.equal(tableRank(overtureTable('chicken_restaurant'), 'Europe/Paris'), 2);
+  assert.equal(at('pizza', 'Europe/Stockholm'), 3);
+  assert.equal(at('burger;steak_house', 'Europe/Copenhagen'), 3);
+  assert.equal(tableRank(osmTable({ amenity: 'fast_food' }), 'Europe/Paris'), 3);
+  assert.equal(tableRank(overtureTable('chicken_restaurant'), 'Europe/Paris'), 3);
 });
 
 test('silence stays silence', () => {
@@ -38,13 +40,13 @@ test('a meal is the local kitchen first, and the everyday format last even with 
     tags: { name, amenity: 'restaurant', ...(cuisine ? { cuisine } : {}), ...extra } });
   const dataset = [
     place(1, 'Longhorn', 'steak_house', { website: 'https://longhorn.example/', opening_hours: 'Mo-Su 11:00-23:00' }),
-    place(2, 'Stället', null), place(3, 'Krogen', 'swedish'),
+    place(2, 'Stället', null), place(3, 'Krogen', 'swedish'), place(4, 'Nudlar', 'chinese'),
   ];
   const food = helpers => selectPlannerRoleCandidates({ key: 'x', timezone: 'Europe/Stockholm', center: { lat: 55.7, lng: 13.19 }, todayIsoDate: () => '2027-01-09',
     getCatalog: () => [] }, { preferences: ['food'], include_external_candidates: 1, limitPerRole: 6 }, {
     external_provider: { dataset }, curated_candidates: [], experimentalAdmitCandidate: () => ({ allowed: true }), ...helpers,
   }).roles.find(role => role.role === 'food_anchor').candidates.map(candidate => [candidate.label, candidate.table_rank]);
-  assert.deepEqual(food({ placeTimezone: 'Europe/Stockholm' }), [['Krogen', 0], ['Stället', 1], ['Longhorn', 2]]);
+  assert.deepEqual(food({ placeTimezone: 'Europe/Stockholm' }), [['Krogen', 0], ['Stället', 1], ['Nudlar', 2], ['Longhorn', 3]]);
   // The context's zone may be a default city's: without the place's own trusted
   // zone no national kitchen is called local.
   assert.deepEqual(food({}).find(([name]) => name === 'Krogen'), ['Krogen', 1]);

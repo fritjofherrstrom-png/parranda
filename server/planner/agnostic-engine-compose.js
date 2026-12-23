@@ -31,6 +31,7 @@ const { normalizeSelectedDayHoursFact } = require("../place-candidates/opening-h
 const { normalizeSourceWebsite } = require("../lib/source-website");
 const { copyReviewedVenueMentions } = require("../place-candidates/venue-mentions");
 const { plannerUsableOptionsForRole } = require("./candidate-combination");
+const { EVERYDAY_RANK } = require("../place-candidates/table-character");
 const { isIndividuallyAdmitted, explicitAdmissionByIdentity } = require("./explicit-selection-admission");
 const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target");
 
@@ -788,7 +789,7 @@ function sameActivityDepthTier(candidate, reference) {
     candidate.operational_viability?.rank === reference.operational_viability?.rank &&
     candidate.local_feel_rank === reference.local_feel_rank &&
     (candidate.significance_rank || 0) === (reference.significance_rank || 0) &&
-    (candidate.table_rank === 2) === (reference.table_rank === 2) &&
+    (candidate.table_rank === EVERYDAY_RANK) === (reference.table_rank === EVERYDAY_RANK) &&
     candidate.candidate_status === reference.candidate_status &&
     candidate.confidence === reference.confidence && candidate.origin === reference.origin &&
     candidate.provenance?.source_tier === reference.provenance?.source_tier &&

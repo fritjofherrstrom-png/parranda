@@ -23,7 +23,7 @@ const { calibrateSource } = require("../candidates/source-calibration");
 const { normalizeWalkingTargetBand } = require("../place-candidates/day-capacity");
 const { normalizeSourceWebsite } = require("../lib/source-website");
 const { normalizeSignificance, significanceRank } = require("../place-candidates/place-significance");
-const { tableRank } = require("../place-candidates/table-character");
+const { tableRank, EVERYDAY_RANK } = require("../place-candidates/table-character");
 const {
   distanceKm,
   sanitizeCandidateReachPolicy,
@@ -668,7 +668,7 @@ function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = 
     const groups = new Map();
     for (const entry of bucket) {
       const feel = Number.isFinite(entry.local_feel_rank) ? entry.local_feel_rank : 0;
-      const key = `${covers(entry) ? 0 : 1}:${3 - (entry.significance_rank || 0)}:${entry.table_rank === 2 ? 1 : 0}:${
+      const key = `${covers(entry) ? 0 : 1}:${3 - (entry.significance_rank || 0)}:${entry.table_rank === EVERYDAY_RANK ? 1 : 0}:${
         operationalViabilityRank(entry)}:${entry.table_rank ?? 0}:${feel}`;
       const group = groups.get(key) || [];
       group.push(entry);

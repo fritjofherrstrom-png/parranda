@@ -32,6 +32,7 @@
 const { resolveHonestyTargetRoles } = require("./dayflow-honesty");
 const { normalizeSelectedDayHoursFact } = require("../place-candidates/opening-hours");
 const { normalizeSourceWebsite } = require("../lib/source-website");
+const { EVERYDAY_RANK } = require("../place-candidates/table-character");
 
 const DEFAULT_TOP_K = 3;
 // All six v0 roles × topK=3 = 729 combinations — cheap. The cap exists only
@@ -147,7 +148,7 @@ function plannerUsableOptionsForRole(role = {}) {
   const knownPool = best ? coveragePool.filter((candidate) => significance(candidate) === best) : coveragePool;
   // An everyday format is a meal only where nothing else cooks. Present only on
   // the food role.
-  const cooked = knownPool.filter((candidate) => candidate.table_rank !== 2);
+  const cooked = knownPool.filter((candidate) => candidate.table_rank !== EVERYDAY_RANK);
   const significantPool = cooked.length ? cooked : knownPool;
   const operationalRanks = significantPool
     .map((candidate) => candidate?.operational_viability?.rank)

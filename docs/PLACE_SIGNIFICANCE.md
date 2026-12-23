@@ -37,7 +37,8 @@ services for 20 s. Only coordinates and Wikidata/OpenStreetMap ids leave the ser
 
 Read only from the source's own category (OSM `cuisine`, Overture's primary label), never from a name. A kitchen is
 local when the source says regional or traditional, or names a country that contains the place's trusted time zone.
-Everyday formats (burger, kebab, pizza outside Italy, fast food) come after everything else that cooks. Unknown stays
+Everyday formats (burger, kebab, pizza outside Italy, fast food) come after everything else that cooks. A kitchen the source
+gives to another country comes after one that says nothing. Unknown stays
 unknown. Without a trusted time zone no national kitchen is called local; the city context's default zone is never used.
 
 A day with food and another interest may walk up to 0.6 km further, and never a quarter more, to keep two meals apart.

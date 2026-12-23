@@ -60,13 +60,16 @@ function zonesOf(country) {
   return zones.get(country);
 }
 
-/** 0 the food of this place, 1 nothing said either way, 2 an everyday format. */
+/** 0 the food of this place, 1 nothing said either way, 2 another country's
+ *  kitchen (known only with a trusted zone), 3 an everyday format. */
+const EVERYDAY_RANK = 3;
 function tableRank(value, timezone) {
   const table = normalizeTable(value);
   if (!table) return 1;
   const home = Boolean(timezone) && table.countries.some(country => zonesOf(country).has(timezone));
-  if (table.everyday && !home) return 2;
-  return table.regional || home ? 0 : 1;
+  if (table.everyday && !home) return EVERYDAY_RANK;
+  if (table.regional || home) return 0;
+  return timezone && table.countries.length ? 2 : 1;
 }
 
-module.exports = { osmTable, overtureTable, normalizeTable, tableRank };
+module.exports = { osmTable, overtureTable, normalizeTable, tableRank, EVERYDAY_RANK };
