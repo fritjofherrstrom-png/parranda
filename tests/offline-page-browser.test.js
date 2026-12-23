@@ -109,7 +109,10 @@ test('the browser bar follows the theme the page shows, also after the switch', 
 test('a dropped map download is named as such and can be tried again', { timeout: 60000 }, async t => {
   const { page, origin } = await setup(t, { serviceWorkers: 'block' });
   let refuse = true;
-  await page.route(/\/_astro\/maplibre-gl\.[^/]+\.js/, route => refuse ? route.abort() : route.continue());
+  await page.route(/\/_astro\/maplibre-gl\.[^/]+\.js/, route =>
+    // The first address stays refused: that is what a browser that remembers
+    // failed modules answers until the page is reloaded.
+    refuse || !new URL(route.request().url()).search ? route.abort() : route.continue());
   await page.goto(`${origin}/anywhere?place=Fixture%20Area&lang=en&prefs=culture&day=1`);
   await page.getByText("The map couldn't be loaded.", { exact: false }).waitFor({ timeout: 25000 });
   assert.equal(await page.getByText("can't be shown in this browser", { exact: false }).count(), 0);
