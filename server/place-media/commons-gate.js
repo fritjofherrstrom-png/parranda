@@ -21,6 +21,11 @@ const VIAS = new Set(['p18', 'p5775', 'osm_commons']);
 // place, whatever their licence. Matched as whole words in the file title, in
 // the languages Parranda's regions name files in.
 const NOT_A_PHOTO = /(?:^|[^\p{L}\p{N}])(?:map|maps|mapa|karta|kartta|kort|carte|karte|stadtplan|plan|plano|planta|pianta|grundriss|floor ?plan|site ?plan|logo|logotyp|logotype|logotipo|flag|flagga|flagge|bandera|drapeau|bandiera|coat of arms|arms|vapen|vapensköld|wappen|escudo|blason|stemma|emblem|emblema|seal|diagram|diagramm|schema|scheme|locator|location)(?=$|[^\p{L}\p{N}])/iu;
+// A photo whose subject has been painted over: Commons keeps such copies where
+// the work itself may not be shown ("conforme à la loi danoise"). The place is
+// the part that is missing.
+const MASKED = /(?:^|[^\p{L}\p{N}])(?:censored|censurée?|censurerad|censureret|zensiert|blurred|masked|redacted|blacked out|whited out|conforme à la loi|no fop|without copyrighted)(?=$|[^\p{L}\p{N}])/iu;
+const isMasked = title => MASKED.test(String(title || '').replace(/_+/g, ' '));
 const SIGNATURE_STAMP = /\s*(?:--\s*)?\d{1,2}:\d{2},\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\(UTC\)\s*$/;
 const SIGNATURE_TALK = /\s*\((?:talk|diskussion)\)\s*$/i;
 function withoutSignature(text) {
@@ -96,7 +101,8 @@ function gateCommonsPage(page, { via } = {}) {
   const ii = Array.isArray(page.imageinfo) ? page.imageinfo[0] : null;
   if (!ii) return { rejected: 'missing' };
   const title = page.title;
-  if (NOT_A_PHOTO.test(title.slice(5).replace(/[_]+/g, ' ').replace(/\.[a-z0-9]+$/i, ''))) return { rejected: 'not_a_photo' };
+  const bareTitle = title.slice(5).replace(/[_]+/g, ' ').replace(/\.[a-z0-9]+$/i, '');
+  if (NOT_A_PHOTO.test(bareTitle) || isMasked(title)) return { rejected: 'not_a_photo' };
   const mime = String(ii.mime || '').toLowerCase();
   if (!MIMES.has(mime)) return { rejected: 'mime' };
   const width = Number(ii.width);
@@ -155,4 +161,4 @@ function gateCommonsPage(page, { via } = {}) {
   };
 }
 
-module.exports = { gateCommonsPage, stripHtml, NOT_A_PHOTO_TITLE: NOT_A_PHOTO, MIN_WIDTH };
+module.exports = { gateCommonsPage, stripHtml, NOT_A_PHOTO_TITLE: NOT_A_PHOTO, isMasked, MIN_WIDTH };

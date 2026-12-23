@@ -80,6 +80,20 @@ function readOnlyMap(entries) {
 }
 const REJECT_CLASSES = readOnlyMap(REJECT_ENTRIES.map(([qid, label, reason]) => [qid, Object.freeze({ label, reason })]));
 
+// The same class is no mismatch when it is what the stop itself is: a square
+// that is the stop, a bridge that is the stop, an old quarter that is the sight.
+// Every other check (name, distance, one stop per identity) still applies.
+const OWN_KIND_ENTRIES = [
+  ['Q174782', ['square']],
+  ['Q12280', ['bridge']],
+  ['Q123705', ['historic-site', 'landmark']],
+  ['Q2983893', ['historic-site', 'landmark']],
+];
+const OWN_KIND = new Map(OWN_KIND_ENTRIES.map(([qid, types]) => [qid, new Set(types)]));
+/** Whether an entity of these classes can never be any stop: nothing about it is worth reading. */
+const neverAStop = p31 => (p31 || []).some(q => REJECT_CLASSES.has(q) && !OWN_KIND.has(q));
+const needsOwnKind = p31 => (p31 || []).some(q => OWN_KIND.has(q));
+
 // P31 classes that are a venue (the business in front of the reader, not the
 // building around it). Direct P31 match only. Labels checked on wikidata.org
 // (2026-11-24). Two contract QIDs are wrong and deliberately left out: Q11410
@@ -200,6 +214,17 @@ function nameMatches(stopNorm, names) {
   return false;
 }
 
+// "SMK - Statens Museum for Kunst" is a sign that says its own name twice: one
+// whole half equal to the item's name is that name. Never for a venue, where the
+// other half is often the square or building it sits in, and never one word.
+function signNames(stop, names) {
+  if (isVenueStop(stop)) return false;
+  const halves = stopName(stop).split(/\s+[-–—|]\s+|\s*[()]\s*/).map(normalizeName).filter(half => half.includes(' '));
+  if (!halves.length || normalizeName(stopName(stop)) === halves[0]) return false;
+  const known = new Set(names.map(normalizeName));
+  return halves.some(half => known.has(half));
+}
+
 /** { ok: true } or { ok: false, reason } for one stop and one index record. */
 function gateEntityForStop(stop, record) {
   if (!stop || typeof stop !== 'object') return { ok: false, reason: 'no_facts' };
@@ -213,10 +238,10 @@ function gateEntityForStop(stop, record) {
   if (stop.chain === true) return { ok: false, reason: 'brand' };
   for (const q of entity.p31) {
     const reject = REJECT_CLASSES.get(q);
-    if (reject) return { ok: false, reason: reject.reason };
+    if (reject && !OWN_KIND.get(q)?.has(stopType(stop))) return { ok: false, reason: reject.reason };
   }
   const names = [...Object.values(entity.labels), ...entity.aliases].filter(v => typeof v === 'string');
-  if (!nameMatches(normalizeName(stopName(stop)), names)) return { ok: false, reason: 'name' };
+  if (!nameMatches(normalizeName(stopName(stop)), names) && !signNames(stop, names)) return { ok: false, reason: 'name' };
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return { ok: false, reason: 'distance' };
   const limit = isNatureStop(stop) ? MAX_NATURE_DISTANCE_M : MAX_DISTANCE_M;
   if (!(haversineM(stop.lat, stop.lng, entity.coord.lat, entity.coord.lng) <= limit)) return { ok: false, reason: 'distance' };
@@ -251,4 +276,6 @@ module.exports = {
   stopMediaQid,
   gateEntityForStop,
   dropAmbiguous,
+  neverAStop,
+  needsOwnKind,
 };

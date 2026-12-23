@@ -32,6 +32,8 @@
 const { createSourceCache } = require("./source-cache");
 const { createBackgroundSource, SOURCE_COMPLETION, SOURCE_SNAPSHOT, SOURCE_PENDING } = require("./background-source");
 const { createWikidataSource, WIKIDATA_CACHE_NAMESPACE } = require("./wikidata-source");
+const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, SIGNIFICANCE_CACHE_NAMESPACE } = require("./place-significance");
+const { osmTable } = require("./table-character");
 const { createWikidataAttestingCache, createOsmAttestingCache, attestPublicPlaceRecords, MAX_CONTEXT_RECORDS } = require('./source-url-evidence');
 const { normalizeSourceNameAliases } = require("./source-name-aliases");
 const { createOvertureSource } = require("./overture-source");
@@ -63,6 +65,8 @@ const {
   walkingReachRing,
 } = require("./day-capacity");
 
+// How widely a place is written about changes over years, not hours.
+const SIGNIFICANCE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const DEFAULT_OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter";
 // Mirror failover is a MECHANISM, not a free fix. The loader can try several
 // Overpass endpoints in order, failing over on a transport/parse error (never on
@@ -1898,18 +1902,21 @@ function classifyFetchError(error) {
   return "fetch_error";
 }
 
-function mapOsmElement(element) {
+// `given` classifies a row another source identified on the map (see
+// place-significance.js); everything else about the row is read the same way.
+function mapOsmElement(element, given = null) {
   if (!element || typeof element !== "object") return null;
   const tags = element.tags && typeof element.tags === "object" ? element.tags : null;
   if (!tags) return null;
 
-  const name = typeof tags.name === "string" ? tags.name.trim() : "";
+  const name = typeof tags.name === "string" ? tags.name.replace(/\s+/g, " ").trim() : "";
   if (!name) return null; // no name → not a place
 
   const coords = resolveElementCoords(element);
   if (!coords) return null; // no coords → cannot become a place target
 
-  const mapping = findOsmMapping(tags);
+  // Often passed straight to Array.map, whose second argument is an index.
+  const mapping = given && typeof given === "object" ? given : findOsmMapping(tags);
   if (!mapping) return null; // not an intent-mapped category
 
   const elementType = String(element.type || "node").toLowerCase();
@@ -1979,6 +1986,7 @@ function mapOsmElement(element) {
     ...(website ? { website } : {}),
     ...(sourceAddress ? { source_address: sourceAddress } : {}),
     ...(details ? { place_details: details } : {}),
+    ...(["restaurant", "street-food"].includes(mapping.type) && osmTable(tags) ? { table: osmTable(tags) } : {}),
     ...(sourceNameAliases.length ? { source_name_aliases: sourceNameAliases } : {}),
     ...(openingHours ? { opening_hours: openingHours } : {}),
     ...(tags.amenity === "marketplace" ? {
@@ -2217,8 +2225,24 @@ function resolveDefaultOpenDataLoader(env = process.env) {
     });
   }
 
-  const loader = !wikiSource && !overtureSource && !visitSwedenSource
-    ? osmLoader : composeOpenDataLoaders(osmLoader, wikiSource, overtureSource, visitSwedenSource);
+  // Which of the places nearby people travel to see. Follows the Wikidata
+  // switch (the same family of services) unless it is turned off by name.
+  const significanceFlag = String(env?.PARRANDA_PLACE_SIGNIFICANCE || "").trim().toLowerCase();
+  const significanceSource = wikiEnabled && !["disabled", "off", "false", "0"].includes(significanceFlag)
+    ? createCachedPlaceSignificanceSource({
+        source: createPlaceSignificanceSource({ mapElement: mapOsmElement }),
+        attest: rows => attestPublicPlaceRecords(rows, "osm"),
+        prepare: rows => require("../place-media/prepare").prepareSightMedia(rows),
+        cache: createSourceCache({
+          namespace: SIGNIFICANCE_CACHE_NAMESPACE,
+          dir: env?.PARRANDA_CACHE_DIR || null,
+          ttlMs: SIGNIFICANCE_TTL_MS,
+        }),
+      })
+    : null;
+
+  const loader = !wikiSource && !overtureSource && !visitSwedenSource && !significanceSource
+    ? osmLoader : composeOpenDataLoaders(osmLoader, wikiSource, overtureSource, visitSwedenSource, { significanceSource });
   const { createOperatorVisitEnricher } = require('./operator-visit-evidence');
   loader.enrich = createOperatorVisitEnricher({ env });
   // The Live schedule reader reuses this same cached map acquisition without
@@ -2341,6 +2365,7 @@ function composeOpenDataLoaders(
   overtureSource = null,
   visitSwedenSource = null,
   {
+    significanceSource = null,
     primaryWaitMs = DIRECTORY_PRIMARY_WAIT_MS,
     silentGraceMs = SILENT_PRIMARY_GRACE_MS,
     silentPauseMs = SILENT_PRIMARY_PAUSE_MS,
@@ -2371,7 +2396,7 @@ function composeOpenDataLoaders(
     if ((silentPlaces.get(place)?.order || 0) <= order) silentPlaces.delete(place);
   };
   const composedLoader = async function loadComposedOpenData(request = {}) {
-    const sources = [wikiSource, overtureSource, visitSwedenSource].filter(Boolean);
+    const sources = [wikiSource, overtureSource, visitSwedenSource, significanceSource].filter(Boolean);
     const primaryAnchor = { lat: request.lat, lng: request.lng };
     const place = silentPlaceKey(primaryAnchor);
     const order = ++primaryOrder;
@@ -2399,8 +2424,12 @@ function composeOpenDataLoaders(
       if (!failed && Date.now() - cacheReadStartedAt <= primaryWaitMs) recordPrimaryAnswer(place, order);
       const selected = primaryCached?.loader_metadata?.regional_scout?.selected_anchor_coords;
       const sameAnchor = !selected || (selected.lat === primaryAnchor.lat && selected.lng === primaryAnchor.lng);
-      const cachedGroups = await Promise.all(sources.map(source => typeof source.readCached === 'function'
-        ? source.readCached(primaryAnchor, request) : []));
+      // Significance is the exception: held rows answer at once, and a place that
+      // was cached without them gets its one bounded read here, or it would
+      // keep the lesser day for as long as the map answer lives.
+      const cachedGroups = await Promise.all(sources.map(source => source.joinsRescue === true
+        ? source.load(primaryAnchor, request)
+        : typeof source.readCached === 'function' ? source.readCached(primaryAnchor, request) : []));
       const selectedGroups = cachedGroups.map(rows => retainCorroboratingRows(rows, primaryCached));
       const cached = [...primaryCached, ...selectedGroups.flat()];
       const rescue = [...primaryCached, ...selectedGroups.filter((_, index) => sources[index].primaryRescue !== false).flat()];
@@ -2489,6 +2518,11 @@ function composeOpenDataLoaders(
       const held = [];
       for (const source of sources) {
         if (source?.eager === true && source.primaryRescue !== false) continue; // already in the rescue
+        if (source?.joinsRescue === true) {
+          const joined = await eagerLoads.get(source);
+          if (Array.isArray(joined)) held.push(...joined);
+          continue;
+        }
         const cached = typeof source?.readCached === "function"
           ? await Promise.resolve(source.readCached(primaryAnchor, request)).catch(() => []) : [];
         if (Array.isArray(cached)) held.push(...retainCorroboratingRows(cached, mapEvidence || []));

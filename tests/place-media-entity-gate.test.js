@@ -206,3 +206,23 @@ test('class lists cannot be changed at runtime', () => {
   assert.throws(() => VENUE_CLASSES.clear(), TypeError);
   assert.ok(VENUE_CLASSES.has('Q11707'));
 });
+
+test('a class that is the stop itself is no mismatch; the same class under anything else is', () => {
+  const square = { v: 1, qid: 'Q102', checked_on: '2026-12-23', entity: { p31: ['Q174782'], labels: { en: 'Place Bellevue' }, aliases: [],
+    coord: { lat: 45.77, lng: 4.83 } }, photo: null, subtitle: {}, about: {} };
+  const at = (type, label = 'Place Bellevue') => gateEntityForStop(stop({ id: 'osm-way-1', label, lat: 45.77, lng: 4.83, type, qid: 'Q102' }), square);
+  assert.deepEqual(at('square'), { ok: true });
+  for (const type of ['restaurant', 'bakery', 'viewpoint', 'museum']) assert.equal(at(type).reason, 'p31_rejected', type);
+  assert.equal(at('square', 'Place des Terreaux').reason, 'name');
+});
+
+test('a sign in two halves is known by one whole half, never by one word and never for a venue', () => {
+  const museum = { v: 1, qid: 'Q671384', checked_on: '2026-12-23', entity: { p31: ['Q207694'], labels: { sv: 'Statens Museum for Kunst' },
+    aliases: ['SMK'], coord: { lat: 55.689, lng: 12.578 } }, photo: null, subtitle: {}, about: {} };
+  const at = (label, type = 'museum') => gateEntityForStop(stop({ id: 'osm-way-2', label, lat: 55.689, lng: 12.578, type, qid: 'Q671384' }), museum);
+  assert.deepEqual(at('SMK - Statens Museum for Kunst'), { ok: true });
+  assert.deepEqual(at('Statens Museum for Kunst (SMK)'), { ok: true });
+  assert.equal(at('SMK - Butiken').reason, 'name');
+  assert.equal(at('Café ved Statens Museum for Kunst').reason, 'name');
+  assert.equal(at('SMK - Statens Museum for Kunst', 'cafe').reason, 'name');
+});

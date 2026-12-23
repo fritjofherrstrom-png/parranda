@@ -309,6 +309,8 @@ function toSourceCandidate({
     reconciliation: rich?.reconciliation || null,
     ...(website ? { website } : {}),
     ...(rich?.place_details ? { place_details: rich.place_details } : {}),
+    ...(rich?.significance ? { significance: rich.significance } : {}),
+    ...(Number.isFinite(rich?.table_rank) ? { table_rank: rich.table_rank } : {}),
     ...(selectedDayHours ? { selected_day_hours: selectedDayHours } : {}),
     // Keep the server's remaining-day availability verdict separate from the
     // public selected-day hours fact. Typical role timing cannot override an
@@ -785,6 +787,8 @@ function sameActivityDepthTier(candidate, reference) {
   return isExperimentallyAdmitted(candidate) === isExperimentallyAdmitted(reference) &&
     candidate.operational_viability?.rank === reference.operational_viability?.rank &&
     candidate.local_feel_rank === reference.local_feel_rank &&
+    (candidate.significance_rank || 0) === (reference.significance_rank || 0) &&
+    (candidate.table_rank === 2) === (reference.table_rank === 2) &&
     candidate.candidate_status === reference.candidate_status &&
     candidate.confidence === reference.confidence && candidate.origin === reference.origin &&
     candidate.provenance?.source_tier === reference.provenance?.source_tier &&

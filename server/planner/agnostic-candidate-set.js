@@ -11,6 +11,7 @@
 const { daypartSlotForRole } = require("./agnostic-route-ordering");
 const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target");
 const { normalizeUserIntents } = require("../candidates/intent-vocabulary");
+const { significanceRank } = require("../place-candidates/place-significance");
 
 const { matchesPreferenceFocus } = require("./preference-focus");
 
@@ -187,6 +188,10 @@ function repairReasons(base, repaired) {
   return reasons;
 }
 
+// Two major sights carry a day on foot. Past that, more fame is a checklist,
+// so it stops counting and everyday quality decides.
+const MAX_SIGHT_QUALITY = 6;
+
 function describeSet(entries, preferences, { start, end, shape, targetKm, nearOrigin = false }) {
   const exactByPreference = new Map(preferences.map((preference) => [preference, 0]));
   const partialByPreference = new Map(preferences.map((preference) => [preference, 0]));
@@ -200,6 +205,8 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
   let trustQuality = 0;
   let operationalQuality = 0;
   let individualScore = 0;
+  let sightQuality = 0;
+  let tableQuality = 0;
 
   for (const { item, score } of entries) {
     const covered = candidatePreferences(item, "coveredPreferences", "covered_preferences");
@@ -222,6 +229,8 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     const feelRank = Number.isFinite(item.localFeelRank) ? item.localFeelRank : item.chain === true ? 2 : 0;
     localQuality += Math.max(0, 3 - feelRank);
     trustQuality += candidateTrustRank(item);
+    sightQuality += significanceRank(item.significance);
+    if (Number.isFinite(item.tableRank)) tableQuality += 1 - item.tableRank;
     operationalQuality += operationalRank(item);
     individualScore += Number.isFinite(score) ? score : 0;
   }
@@ -277,7 +286,8 @@ function describeSet(entries, preferences, { start, end, shape, targetKm, nearOr
     unique_family_count: families.size,
     duplicate_family_count: duplicateFamilyCount,
     chain_count: chainCount,
-    local_quality: localQuality,
+    sight_quality: Math.min(MAX_SIGHT_QUALITY, sightQuality),
+    local_quality: localQuality + tableQuality,
     trust_quality: trustQuality,
     operational_quality: operationalQuality,
     within_budget: withinBudget,
@@ -315,6 +325,7 @@ function scoreSet(diagnostics) {
     diagnostics.daypart_walkable ? 1 : 0,
     diagnostics.daypart_count,
     diagnostics.within_target_band ? 1 : 0,
+    diagnostics.sight_quality,
     diagnostics.bounded_exact_hits,
     diagnostics.role_count,
     diagnostics.unique_family_count,

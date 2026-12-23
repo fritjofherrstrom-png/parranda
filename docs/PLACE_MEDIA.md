@@ -30,8 +30,11 @@ Live-event stops (`is_live_event`) never get media.
   square Q174782, bus stop Q953806, tram stop Q2175765, railway station Q55488, bridge Q12280,
   neighbourhood Q123705, district Q149621, brand Q431289, business chain Q507619, restaurant chain Q18534524,
   retail chain Q507619-like (keep the list in one exported constant; extend with reasons in comments).
+  A square, bridge or neighbourhood passes when the stop itself is that kind (`OWN_KIND_ENTRIES`: a `square` stop, a
+  `bridge` stop, an old quarter shown as a `historic-site`). A street never does.
 - Name: after `normalizeName` (lowercase, NFKD, strip diacritics/punctuation, collapse spaces), some label or
-  alias equals the stop name, or contains the whole stop name as a word sequence. Only that direction.
+  alias equals the stop name, or contains the whole stop name as a word sequence. Only that direction. A sign in two halves ("SMK - Statens Museum for Kunst")
+  passes when one whole half of at least two words equals a label or alias; never for food, drink and shops.
 - Distance: haversine(stop lat/lng, coord) <= 250 m, or <= 500 m when the stop is a park/garden/nature type.
 - Venue gate: if the stop type is food, drink or shop (cafe, restaurant, bar, pub, bakery, shop, second hand,
   market stall...), at least one P31 must be in `VENUE_CLASSES` (restaurant Q11707, café Q30022, bar Q187456,
@@ -79,7 +82,8 @@ readers only behind "Visa beskrivningen på engelska" (never translated).
 
 ## Wikimedia client (`server/place-media/wikimedia-client.js`)
 
-Injectable `fetcher`. Serial (concurrency 1), User-Agent
+Injectable `fetcher`. Serial per service (concurrency 1 per host; the Swedish text, the English text and the photo
+facts are read side by side), User-Agent
 `Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda) place-media`, gzip, 4 s timeout per call,
 honours `Retry-After`, circuit breaker: 5 failures/429s in a row → open for 10 min. Batched calls only:
 `wbgetentities` (≤50 ids, props claims|labels|aliases|descriptions|sitelinks, languages sv|en),
@@ -87,10 +91,17 @@ Commons `imageinfo` (≤50 titles, iiprop url|size|mime|sha1|extmetadata), Wikip
 (exintro, explaintext, ≤20 titles per language, plus `pageprops` for disambiguation + `revisions` ids, or
 REST summary per title when batching is impossible). Only QIDs and file/article titles are sent upstream.
 
+## Head start (`server/place-media/prepare.js`)
+
+A new city used to show its first day without photos: reading began when the day was finished and had 1.5 s left.
+Reading now starts as soon as the place's sights are known (the 16 best known) and again for the stops of the first
+composition, while opening hours are checked. It is fire and forget. `ensure` shares one fetch per QID, so the final
+hydration waits for work already under way. Which photo a stop may show is decided by the same gates as before.
+
 ## Place media service (`server/place-media/index.js`)
 
 ```js
-createPlaceMedia({ dir, fetcher, waitMs = 1500, clock }) -> {
+createPlaceMedia({ dir, fetcher, waitMs = 2500, clock }) -> {
   peek(qid) -> record | undefined,          // sync; index + learned + in-memory
   ensure(qids, { signal }) -> Promise<void>,   // dedupes in flight; persists to learned-v1.jsonl
   byMediaId(media_id) -> photo | undefined,  // for /media route
@@ -157,15 +168,16 @@ Upstream down and not cached → fast 503. `public-access-guard.js`: prefix rule
 
 - `frontend/src/lib/place-media.mjs` (+ `.d.mts`, generics `T extends object`): normalizers mirroring the schema,
   `mediaSrc(media, w)`, `dayHasPhotos(stops)`, credit strings.
-- `StopPhoto.tsx`: 56×56 row tile (radius 10, `alt=""`, fades in 180 ms, none under reduced motion, paper-2 placeholder,
-  `onError` → glyph tile); panel figure 3:2 full width (`onError` → the same 3:2 box with a quiet glyph, no credit;
+- `StopPhoto.tsx`: the closed row's band, as wide as the names' column (16:9; an upright photo 3:2, kept to its upper
+  part), `alt=""`, 500/960 px srcset, `onError` → the same box with a quiet glyph; panel figure 3:2 full width (`onError` → the same 3:2 box with a quiet glyph, no credit;
   either image is tried once more after 12 s), `alt="Bild av {name}"`/"Image of {name}", credit line 11 px:
   `Bild: {author} · {licence} · Wikimedia Commons` (each part a link, `rel="noopener noreferrer"`, ellipsis, tap expands
   with "beskuren"/"cropped").
   Wording is neutral because accepted place depictions can also be historical illustrations. The existing
   `kind: 'photo'` wire schema, source gates, exact credits and licence links are unchanged.
-- Rows get the tile only when the day has ≥1 photo; rows without one on such a day get a quiet glyph tile. A day with
-  no photos renders exactly as today. Station and chevron stay.
+- A stop without a photo has no band and no empty slot: its row is shorter. Under the band stands one line of the
+  excerpt (or the short description) in the reader's own language, clamped to two lines; another language is never shown
+  in the row. Opening the stop moves both into the panel, where the photo and the text stand with their credits.
 - `StopAbout.tsx`: kicker (subtitle) + excerpt as a quote (2 px ember rule, `lang` attribute, 4-line clamp + "Mer"),
   credit `Utdrag ur Wikipedia ({språk}) · CC BY-SA 4.0` linked to the permalink and licence. Other-language excerpt
   behind a quiet button. Curated visit note wins.

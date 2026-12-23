@@ -30,6 +30,8 @@ const { deriveEvidenceFromPlaceCandidate } = require("./evidence");
 const { normalizeSourceNameAliases } = require("../place-candidates/source-name-aliases");
 const { normalizeOpeningHours } = require("../place-candidates/opening-hours");
 const { normalizeSourceWebsite } = require("../lib/source-website");
+const { normalizeSignificance } = require("../place-candidates/place-significance");
+const { normalizeTable } = require("../place-candidates/table-character");
 const { evaluateOperationalViability } = require("../place-candidates/operational-viability");
 const { normalizePlaceDetails, normalizeSourcePriceLevel, sourcePlaceDetails } = require("../place-candidates/place-details");
 
@@ -483,6 +485,22 @@ function reconcileFields(canonical, duplicate, museumKindDisputed) {
       patch.website = website;
       filled.push("website");
     }
+  }
+
+  // How widely a place is written about belongs to the place, whichever row
+  // keeps the identity. It ranks; it is not evidence and lifts no trust.
+  const known = normalizeSignificance(canonical.significance), incoming = normalizeSignificance(duplicate.significance);
+  if (canonical.city_pack_owned !== true && incoming && incoming.languages > (known?.languages || 0)) {
+    patch.significance = incoming;
+    patch.tags = [...new Set([...(canonical.tags || []), ...(duplicate.tags || [])])];
+    filled.push("significance");
+  }
+
+  // Two sources describing one kitchen: either may name it, and an everyday
+  // format in one is not undone by silence in the other.
+  if (!canonical.table && normalizeTable(duplicate.table)) {
+    patch.table = normalizeTable(duplicate.table);
+    filled.push("table");
   }
 
   // Keep the full site discriminator when a richer addressless source becomes

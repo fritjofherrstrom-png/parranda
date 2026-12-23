@@ -1188,6 +1188,9 @@ async function composeFinalAgnosticRouteOutput(args) {
     if (snapshot) args.onRetainComposition?.(snapshot);
     return withCandidateHours(initial, snapshot, args.date);
   }
+  // The day is nearly settled: its photos and texts may start now, beside the
+  // hours, instead of after them.
+  require("../place-media/prepare").prepareStopMedia(stops);
   // Check only the identities actually selected by the real composer. No new
   // source discovery, source reacquisition, or unbounded retry is permitted.
   const updates = await args.openDataLoader.enrichSelected(snapshot.records, {
@@ -1466,6 +1469,9 @@ async function composeAgnosticRouteOutputCore({
       // Private caller-owned scope: registered-city fill shares admission but
       // must keep its established reservoir selection, not this type policy.
       agnosticTypeOptions: true,
+      // The place's own trusted zone. Never the city context's: that one falls
+      // back to a default city, and a default would call its kitchen local here.
+      placeTimezone: ctx?.timezoneKnown ? ctx.contextBlock?.time?.timezone || null : null,
       mealContext: preferencePriority?.[0] === 'food' && ctx?.timezoneKnown && ctx.timeAppliesToRequestedDate
         ? { date: effectiveDate, nowLocalIso: ctx.now, fullDay: dayRhythm === 'full' } : null,
     };

@@ -190,6 +190,8 @@ function toComposeStops(candidates) {
       source: candidate.source || null,
       website: normalizeSourceWebsite(candidate.website),
       placeDetails: require('./place-candidates/place-details').normalizePlaceDetails(candidate.place_details, candidate.type),
+      ...(candidate.significance ? { significance: candidate.significance } : {}),
+      ...(Number.isFinite(candidate.table_rank) ? { tableRank: candidate.table_rank } : {}),
       trust: candidate.trust || null,
       provenance: candidate.provenance || null,
       role: candidate.role || null,
@@ -5130,6 +5132,8 @@ function formatMainStop(stop) {
     const website = normalizeSourceWebsite(stop.website);
     if (website) formatted.website = website;
     if (stop.placeDetails) formatted.place_details = stop.placeDetails;
+    if (stop.significance) formatted.significance = stop.significance;
+    if (stop.tableRank === 0) formatted.local_kitchen = true;
     const selectedDayHours = normalizeSelectedDayHoursFact(stop.selectedDayHours);
     if (selectedDayHours && ["known", "unknown"].includes(selectedDayHours.status)) {
       formatted.selected_day_hours = selectedDayHours;

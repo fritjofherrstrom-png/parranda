@@ -125,8 +125,11 @@ test('a recomposed day is accepted only as a confirmed whole-route improvement',
   assert.equal(routeNeedsMealSpacing(base, preferences), true);
   assert.equal(acceptMealSpacing({ baseRoute: base, spacedRoute: spaced, preferences }), true, 'apart, same size, same walk');
   assert.equal(acceptMealSpacing({ baseRoute: base, spacedRoute: route(spaced.main_stops, 2.4), preferences }), true, 'a shorter walk');
+  assert.equal(acceptMealSpacing({ baseRoute: base, spacedRoute: route(spaced.main_stops, 3.6), preferences }), true, 'one more short walk');
+  assert.equal(acceptMealSpacing({ baseRoute: route(base.main_stops, 1), spacedRoute: route(spaced.main_stops, 1.4), preferences }), false,
+    'a short day never grows by more than a quarter');
   const refused = {
-    'a longer walk': [base, route(spaced.main_stops, 3.1)],
+    'a walk longer than one more short leg': [base, route(spaced.main_stops, 3.7)],
     'meals still side by side': [base, route([art('g1'), art('g2'), meal('r1'), meal('r3')], 2.0)],
     'a different stop count': [base, route([art('g1'), meal('r1'), art('g2')], 2.0)],
     'culture no longer covered': [base, route([stop('p', ['green']), meal('r1'), stop('q', ['green']), stop('v', ['scenic'])], 2.0)],
@@ -227,7 +230,7 @@ test('the final acceptance compares only like with like, on the walk that would 
   const trial = { route: route([art('g1'), meal('r1'), art('g2'), art('g3')], 2.0), weave: null, validation: walk(2.9) };
   assert.equal(acceptMealSpacedFinal({ original, trial, preferences }), true);
   const refused = {
-    'longer once validated, though shorter by estimate': { ...trial, validation: walk(3.2) },
+    'much longer once validated, though shorter by estimate': { ...trial, validation: walk(3.7) },
     'its final validation fails': { ...trial, validation: walk(2.0, false) },
     'measured differently (no final validation)': { ...trial, validation: null },
     'a Live event woven only into the alternative': { route: route([...trial.route.main_stops, liveStop('live:x')], 2.0),

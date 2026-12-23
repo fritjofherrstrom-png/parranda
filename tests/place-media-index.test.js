@@ -225,3 +225,18 @@ test('a startup retirement write failure is counted while current images remain 
   assert.equal(service.byMediaId('0'.repeat(40)), undefined);
   await service.flush();
 });
+
+test('a stored photo whose subject is painted over is not shown; the words about the place stay', async t => {
+  const dir = tempDir(t);
+  const record = (await fixtureRecords(['Q1331646'])).get('Q1331646');
+  const name = 'Petite_sirène_(conforme_à_la_loi_danoise).jpg', md5 = require('node:crypto').createHash('md5').update(name, 'utf8').digest('hex');
+  const masked = { ...record, photo: { ...record.photo, file_title: `File:${name.replace(/_/g, ' ')}`,
+    file_url: `https://upload.wikimedia.org/wikipedia/commons/${md5[0]}/${md5.slice(0, 2)}/${encodeURIComponent(name)}`,
+    file_page_url: `https://commons.wikimedia.org/wiki/File:${encodeURI(name)}` } };
+  fs.writeFileSync(path.join(dir, 'learned-v1.jsonl'), `${JSON.stringify(masked)}\n`);
+  const service = createPlaceMedia({ dir, fetcher: async () => { throw new Error('no network'); } });
+  assert.equal(service.health().load_skipped, 0, 'the record itself is sound');
+  assert.equal(service.peek('Q1331646').photo, null);
+  assert.deepEqual(service.peek('Q1331646').about, record.about);
+  assert.equal(service.byMediaId(record.photo.media_id), undefined);
+});

@@ -244,6 +244,7 @@ module.exports = {
   createArrivalHoursPolicy,
   dayStartMinute,
   estimatePlannedArrivals,
+  legMinutes,
   minimumStayMinutes,
   planTimeline,
   reachableInDay,

@@ -22,6 +22,8 @@ const { STABLE_PLACE_INTEREST_ROLES, exactInterestRepresentatives } = require(".
 const { calibrateSource } = require("../candidates/source-calibration");
 const { normalizeWalkingTargetBand } = require("../place-candidates/day-capacity");
 const { normalizeSourceWebsite } = require("../lib/source-website");
+const { normalizeSignificance, significanceRank } = require("../place-candidates/place-significance");
+const { tableRank } = require("../place-candidates/table-character");
 const {
   distanceKm,
   sanitizeCandidateReachPolicy,
@@ -47,6 +49,11 @@ const EXPERIMENT_ROLE_SPEC = Object.freeze({
   market_stop: { intents: ["markets"], slot: "stop", gate: "may_influence_routes", primaryTypes: ["market", "event_market"] },
   green_walk_stop: { intents: ["green"], slot: "stop", gate: "may_influence_routes", primaryTypes: ["park", "garden", "promenade"] },
 });
+
+// Roles where a place people travel to see is the better answer. Food, coffee,
+// bars and second hand stay local: a much-written-about restaurant is not a
+// reason to eat there. One carrying sight, the rest of the day from around it.
+const SIGHT_ROLES = new Set(["scenic_anchor", "culture_stop", "market_stop", "green_walk_stop"]);
 
 // #272 — generic local-feel preference (agnostic experiment only). Within a
 // status bucket, external candidates order by: non-chain primary-type (0),
@@ -158,7 +165,7 @@ function retainEquivalentTypeOptions(entries, limit) {
     const { candidate, fit, derived, availability, calibration, gates } = entry;
     const hours = availability?.selected_day_hours;
     const key = JSON.stringify([
-      entry.candidate_status, entry.local_feel_rank, fit.coverage_rank, fit.primary_score,
+      entry.candidate_status, entry.local_feel_rank, entry.significance_rank || 0, entry.table_rank ?? 1, fit.coverage_rank, fit.primary_score,
       fit.covered_preferences, fit.partial_preferences, fit.missing_preferences,
       operationalViabilityRank(entry), availability?.status, availability?.eligible,
       hours?.status, hours?.date, hours?.timezone, hours?.all_day, hours?.windows,
@@ -232,7 +239,7 @@ function selectPlannerRoleCandidates(cityConfig, payload = {}, helpers = {}) {
 
   const roleEntries = {};
   for (const [role, spec] of Object.entries(activeRoleSpec)) {
-    roleEntries[role] = buildRankedEntriesForRole(spec, roleCandidatePool, localFeelActive);
+    roleEntries[role] = buildRankedEntriesForRole(role, spec, roleCandidatePool, localFeelActive, helpers.placeTimezone || null);
     if (localFeelActive) roleEntries[role] = suppressConflictingMapPins(roleEntries[role]);
   }
   if (localFeelActive) {
@@ -590,7 +597,9 @@ function applyReservoirChainFallbackPolicy(roleEntries = {}) {
   }
 }
 
-function buildRankedEntriesForRole(spec, candidatePool, localFeelActive = false) {
+function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = false, timezone = null) {
+  const sights = localFeelActive && SIGHT_ROLES.has(role);
+  const table = localFeelActive && role === "food_anchor";
   const entries = candidatePool.pool
     .map(({ candidate, derived, gates, evidence, availability, operational, experimental_admission }) => {
       const fit = scoreCandidateFit({
@@ -627,6 +636,11 @@ function buildRankedEntriesForRole(spec, candidatePool, localFeelActive = false)
         ...(localFeelActive
           ? { local_feel_rank: localFeelRank(spec, candidate), local_feel_reasons: localFeelReasons(spec, candidate) }
           : {}),
+        ...(sights && significanceRank(candidate.significance)
+          ? { significance_rank: significanceRank(candidate.significance) } : {}),
+        // A meal: the food of this place first, a format every city has last.
+        ...(table && candidate.candidate_origin === "external_open"
+          ? { table_rank: tableRank(candidate.table, timezone) } : {}),
       };
     })
     .filter((entry) => entry && entry.candidate_status !== "missing");
@@ -645,7 +659,8 @@ function buildRankedEntriesForRole(spec, candidatePool, localFeelActive = false)
 
   // #272 — within each status bucket, order by coverage FIRST (a candidate that
   // actually covers the role's intent always beats an adjacent-only one — local
-  // feel must never trump coverage), THEN local-feel tier, THEN fit. Inactive
+  // feel must never trump coverage), THEN how widely known a sight is, THEN
+  // local-feel tier, THEN fit. Inactive
   // seam → plain rankEligible, exactly today's order.
   const rankByLocalFeel = (bucket) => {
     if (!localFeelActive) return rankEligible(bucket);
@@ -653,7 +668,8 @@ function buildRankedEntriesForRole(spec, candidatePool, localFeelActive = false)
     const groups = new Map();
     for (const entry of bucket) {
       const feel = Number.isFinite(entry.local_feel_rank) ? entry.local_feel_rank : 0;
-      const key = `${covers(entry) ? 0 : 1}:${operationalViabilityRank(entry)}:${feel}`;
+      const key = `${covers(entry) ? 0 : 1}:${3 - (entry.significance_rank || 0)}:${entry.table_rank === 2 ? 1 : 0}:${
+        operationalViabilityRank(entry)}:${entry.table_rank ?? 0}:${feel}`;
       const group = groups.get(key) || [];
       group.push(entry);
       groups.set(key, group);
@@ -761,6 +777,8 @@ function roleAdmissionFields(entry) {
     planner_usable: candidate_status === "filled" || candidate_status === "partial",
     covered_preferences: fit.covered_preferences,
     ...(Number.isFinite(entry.local_feel_rank) ? { local_feel_rank: entry.local_feel_rank } : {}),
+    ...(entry.significance_rank ? { significance_rank: entry.significance_rank } : {}),
+    ...(Number.isFinite(entry.table_rank) ? { table_rank: entry.table_rank } : {}),
     ...(availability ? { availability: { ...availability } } : {}),
     ...(operational ? { operational_viability: { ...operational, reasons: [...operational.reasons] } } : {}),
   };
@@ -781,6 +799,7 @@ function formatRoleCandidate(entry, role, roleEntries, roleSpec = ROLE_SPEC) {
     attribution: provenance.attribution,
     ...(website ? { website } : {}),
     ...(candidate.place_details ? { place_details: candidate.place_details } : {}),
+    ...(normalizeSignificance(candidate.significance) ? { significance: normalizeSignificance(candidate.significance) } : {}),
     partial_preferences: fit.partial_preferences,
     missing_preferences: fit.missing_preferences,
     fit_reasons: fit.reasons,
