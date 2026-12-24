@@ -2,7 +2,7 @@
 
 // Meal positions are planning intentions over already admitted places. They
 // never establish opening hours, an arrival time or stronger source trust.
-const { normalizeSelectedDayHoursFact } = require('../place-candidates/opening-hours');
+const { normalizeSelectedDayHoursFact, planningWindows } = require('../place-candidates/opening-hours');
 const { resolveTimeBandFromHour } = require('../candidates/candidate-pool');
 const { preferenceFit } = require('./preference-focus');
 const minute = value => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
@@ -17,20 +17,18 @@ function createMealOrderPolicy(stops, context) {
   const meals = new Set(stops.filter(stop => preferenceFit(stop).coveredPreferences.includes('food')));
   if (!meals.size) return null;
   const hours = new Map([...meals].map(stop => [stop, normalizeSelectedDayHoursFact(stop.selectedDayHours ?? stop.selected_day_hours)]));
-  const at = (stop, start, end) => {
+  // Unknown hours fit any meal, except that an unconfirmed holiday keeps to
+  // the ordinary ones.
+  const ordinary = new Map([...meals].map(stop => [stop, planningWindows(stop.selectedDayHours ?? stop.selected_day_hours)]));
+  const fits = (stop, inWindow) => {
     if (!meals.has(stop)) return false;
     const fact = hours.get(stop);
-    if (!fact || fact.status === 'unknown') return true;
+    if (!fact || fact.status === 'unknown') return !ordinary.get(stop) || ordinary.get(stop).some(inWindow);
     if (fact.status === 'closed') return false;
-    return fact.all_day || fact.windows.some(w => minute(w.opens) <= start && minute(w.closes) >= end);
+    return fact.all_day || fact.windows.some(inWindow);
   };
-  const laterDinner = stop => {
-    if (!meals.has(stop)) return false;
-    const fact = hours.get(stop);
-    if (!fact || fact.status === 'unknown') return true;
-    if (fact.status === 'closed') return false;
-    return fact.all_day || fact.windows.some(w => minute(w.opens) < 23 * 60 && minute(w.closes) > 18 * 60);
-  };
+  const at = (stop, start, end) => fits(stop, w => minute(w.opens) <= start && minute(w.closes) >= end);
+  const laterDinner = stop => fits(stop, w => minute(w.opens) < 23 * 60 && minute(w.closes) > 18 * 60);
   const dinnerWanted = context.fullDay === true && band === 'midday' && stops.length >= 3;
   const fitsNow = stop => at(stop, current, current + 1);
   return {

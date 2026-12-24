@@ -138,11 +138,18 @@ test('a museum no order reaches with time to go in leaves the day, unless the re
 });
 
 test('the only place for something the reader asked for stays, however late', () => {
-  const day = [stop('m1', 'museum', 12.570, ['museums']), { ...stop('glasshouse', 'garden', 12.571, ['green']), ...hours('10:00', '16:50') },
+  const day = [stop('m1', 'museum', 12.570, ['museums']), { ...stop('archive', 'library', 12.571, ['green']), ...hours('10:00', '16:50') },
     stop('m2', 'museum', 12.572, ['museums']), stop('table', 'restaurant', 12.573, ['food'])];
-  // No other order is short enough, so the glasshouse is reached 16:35.
+  // No other order is short enough, so the archive is reached 16:35.
   const fixed = { geometry: { estimatedKm: 1 }, geometryFor: c => ({ estimatedKm: c[0].id === 'm1' && c.at(-1).id === 'table' ? 1 : 3 }) };
-  const ids = preferences => order('15:20', day.map(s => s), { ...fixed, preferences }).stops.map(s => s.id);
-  assert.ok(ids(['food', 'culture', 'green']).includes('glasshouse'));
-  assert.ok(!ids(['food', 'culture']).includes('glasshouse'));
+  const ids = preferences => order('15:20', day, { ...fixed, preferences }).stops.map(s => s.id);
+  assert.ok(ids(['food', 'culture', 'green']).includes('archive'));
+  assert.ok(!ids(['food', 'culture']).includes('archive'));
+});
+
+test('an order that reaches every museum in time is chosen before one that leaves a museum out', () => {
+  const day = [{ ...stop('a', 'museum', 12.570, ['museums']), ...hours('10:00', '17:00') }, { ...stop('b', 'museum', 12.574, ['museums']), ...hours('10:00', '16:00') },
+    { ...stop('c', 'museum', 12.572, ['museums']), ...hours('10:00', '16:00') }, { ...stop('table', 'restaurant', 12.576, ['food']), ...hours('11:00', '17:00') }];
+  const result = order('13:00', day);
+  assert.equal(result.stops.length, 4, result.stops.map(s => s.id).join());
 });

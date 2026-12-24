@@ -28,13 +28,13 @@ const hoursKnown = stop => (stop?.selectedDayHours ?? stop?.selected_day_hours)?
 // An hour is worth going in for; the arrival model's own minimum is shorter.
 const PROPER_VISIT = 60;
 // Less than this before closing and the page can put no time on the visit
-// (SHORT_VISIT in day-clock.mjs).
-const SHORTEST_VISIT = 30;
+// (shortVisit in day-clock.mjs).
+const shortestVisit = stop => typeOf(stop) === 'museum' ? 45 : 30;
 const clockMinute = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const roomForVisit = (stop, at, most) => {
   const windows = planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
   if (!windows) return true;
-  const need = Math.min(most, stay(typeOf(stop)));
+  const need = Math.min(most(stop), stay(typeOf(stop)));
   return windows.some(({ opens, closes }) => Math.max(at, clockMinute(opens)) + need <= clockMinute(closes));
 };
 
@@ -52,12 +52,13 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
       return !room;
     });
   };
-  const cutShort = candidate => without(candidate, PROPER_VISIT).length;
+  const cutShort = candidate => without(candidate, () => PROPER_VISIT).length;
   return {
     // Visits that would end at the closing door, at the page's usual stays.
     cutShort,
-    // Stops this order reaches, at those stays, with no time left to go in.
-    tooLate: candidate => without(candidate, SHORTEST_VISIT),
+    // Museums and the like that this order reaches, at those stays, with no
+    // time left to go in. A table or a church is still somewhere to pass.
+    tooLate: candidate => without(candidate, shortestVisit).filter(stop => ONLY_INSIDE.has(typeOf(stop))),
     // [tables away from mealtimes, or sharing one; indoor sights of unknown
     // hours reached in the evening], both negated.
     score(candidate) {

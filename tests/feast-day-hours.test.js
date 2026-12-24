@@ -45,3 +45,28 @@ test('the plan stays inside the ordinary hours and never calls the place open', 
   assert.equal(closureAtArrival({ ...museum, kind: 'church' }, 17 * 60 + 25), 'unproven');
   assert.equal(minimumStayMinutes(museum), 45);
 });
+
+// --- The day itself, built on a feast day -----------------------------------
+
+const { compose, record, rows } = require('./helpers/day-composition-fixtures');
+const eve = clock => ({ date: '2026-12-24', todayIsoDate: '2026-12-24', clock: () => new Date(clock) });
+const open = (list, opening_hours) => list.map(place => ({ ...place, opening_hours }));
+
+test('an afternoon on Christmas Eve keeps its time: no stop is placed in the morning', async () => {
+  const pool = [...open(rows('cafe', 'cafe', 4), 'Mo-Su 10:00-22:00'), ...open(rows('museum', 'museum', 4, 2), 'Mo-Su 10:00-22:00')];
+  const day = await compose(pool, ['coffee', 'culture'], eve('2026-12-24T14:00:00Z'));
+  assert.ok(day.stops.length >= 3);
+  assert.deepEqual(day.stops.filter(stop => ['morning', 'midday'].includes(stop.daypart)).map(stop => stop.id), []);
+  assert.ok(day.stops.every(stop => stop.selected_day_hours?.status !== 'known'), 'the ordinary week is never the day\'s own hours');
+});
+
+test('a kitchen that ordinarily closes at three is not Christmas Eve\'s dinner', () => {
+  const { createMealOrderPolicy } = require('../server/planner/meal-ordering');
+  const table = (id, opens, closes) => ({ id, kind: 'restaurant', type: 'restaurant', lat: 55.6, lng: 13, coveredPreferences: ['food'],
+    selectedDayHours: { status: 'unknown', all_day: false, windows: [], ordinary_status: 'known', ordinary_windows: [{ opens, closes }], uncertainty: 'holiday_exceptions' } });
+  const lunch = table('lunch', '11:00', '15:00'), dinner = table('dinner', '17:00', '23:00');
+  const park = { id: 'park', type: 'park', coveredPreferences: ['green'] };
+  const policy = createMealOrderPolicy([lunch, park, dinner], { date: '2026-12-24', nowLocalIso: '2026-12-24T12:15:00', fullDay: true });
+  assert.deepEqual(policy.score([lunch, park, dinner]), [1, 1, 0], 'lunch now, dinner later, neither confirmed');
+  assert.deepEqual(policy.score([dinner, park, lunch]), [0, 0, 0]);
+});

@@ -218,7 +218,7 @@ function projectSelectedHoursCalendar(value, { date, timezone, visitFunction = '
   const expression = `${DAYS[weekday]} ${windows.length ? windows.map(window => `${window.opens}-${window.closes}`).join(',') : 'off'}`;
   const availability = evaluateOpeningHoursForWindow(expression, query);
   // Only a rule for the date itself, never the ordinary week, says a feast day's hours.
-  if (!overrides.length && availability.eligible && feastDayHours(fact, date) !== fact) return unknown(FEAST_DAY_UNCONFIRMED, fact);
+  if (!overrides.length && feastDayHours(fact, date) !== fact) return { ...unknown(FEAST_DAY_UNCONFIRMED, fact), eligible: availability.eligible };
   return { status: fact.status, eligible: availability.eligible, reason: availability.reason, selected_day_hours: fact };
 }
 

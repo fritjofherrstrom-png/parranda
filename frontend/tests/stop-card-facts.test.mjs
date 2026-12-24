@@ -197,6 +197,17 @@ test("a planned wait and a meal placed later are said plainly, not as warnings",
     { tone: "note", text: "Opens 18:00. The visit is planned for later in the day" });
 });
 
+test("on an unconfirmed holiday the note says what is usual, not what is so", () => {
+  const holiday = { selected_day_hours: { status: "unknown", uncertainty: "holiday_exceptions" } };
+  const text = (status, opens, lang) => cardFacts.stopArrivalNote({ ...arriving(status, opens), ...holiday }, lang).text;
+  assert.equal(text("opens_later", "13:00", "sv"), "Öppnar vanligtvis 13:00, efter att du beräknas komma fram");
+  assert.equal(text("ended", null, "sv"), "Besöket hinns inte före ordinarie stängning");
+  assert.equal(text("ended", null, "en"), "Not enough time for the visit before the usual closing time");
+  assert.equal(text("wait", "17:25", "en"), "Usually opens 17:25. The day allows a short wait");
+  assert.equal(text("planned_later", "18:00", "sv"), "Öppnar vanligtvis 18:00. Besöket ligger senare i dagen");
+  assert.equal(text("wait", null, "sv"), "Öppnar snart. Dagen räknar med en kort väntan");
+});
+
 test("no arrival note without a reported conflict or with a malformed fact", () => {
   for (const stop of [{ type: "restaurant" }, arriving("covers"), arriving("unknown"), arriving("payload-status", "13:00"),
     { type: "restaurant", arrival_hours: "opens_later" }, null, undefined]) {

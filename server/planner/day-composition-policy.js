@@ -10,6 +10,7 @@ const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
 const { createMealtimePolicy, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
+const { planningWindows } = require('../place-candidates/opening-hours');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
   coffee: 'fika', bars: 'nightlife', green: 'green', second_hand: 'second_hand' });
@@ -317,7 +318,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
     return [
       ...(strictEdit ? [replacementIndex < 0 ? 0 : -Math.abs(replacementIndex - dayEdit.slot_index), -orderDrift] : []),
       ...(arrivals ? arrivals.score(candidate) : []),
-      ...(mealtimes ? [0 - mealtimes.cutShort(candidate)] : []),
+      ...(mealtimes ? [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate)] : []),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
@@ -374,8 +375,8 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
         closedOnArrivalIds: [...closed].map(stop => stop.id) };
     }
   }
-  // The same holds at the pace the page shows: a museum no order reaches with
-  // half an hour left leaves a day that still has three stops without it. One
+  // The same holds at the pace the page shows: a museum no order reaches in
+  // time to go in leaves a day that still has three stops without it. One
   // at a time, since each that leaves brings the next ones forward. The only
   // place for something the reader asked for stays.
   const wanted = normalizeUserIntents(preferences).intents;
@@ -409,6 +410,8 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
 //   reaches every one the stop partly covers;
 // - is trusted at least as much (candidateTrustRank);
 // - is known to be open when the day gets there ('covers' on the timeline);
+//   on an unconfirmed holiday, where the stop itself has only its ordinary
+//   hours, so may the alternative, inside them. Other
 //   unknown hours are never an alternative, and known-open never outranks
 //   unknown anywhere else;
 // - leaves the day's arrival score strictly better, so no other stop ends up
@@ -430,6 +433,10 @@ const keepsFit = (fit, other) => {
   return fit.coveredPreferences.every(intent => other.coveredPreferences.includes(intent)) &&
     fit.partialPreferences.every(intent => reached.has(intent));
 };
+const ordinaryOnly = (stop) => {
+  const hours = stop?.selectedDayHours ?? stop?.selected_day_hours;
+  return hours?.status === 'unknown' && planningWindows(hours) !== null;
+};
 function swapUnresolvedOpenings(day, { arrivals, alternatives, chosen, geometryFor }) {
   const used = new Set(day.stops.map(stop => String(stop.id)));
   const swaps = [];
@@ -449,7 +456,8 @@ function swapUnresolvedOpenings(day, { arrivals, alternatives, chosen, geometryF
       if (!keepsFit(role, ownRole(alternative)) || !keepsFit(intent, preferenceFit(alternative)) ||
           candidateTrustRank(alternative) < trust) continue;
       const trial = current.stops.map((item, at) => (at === index ? alternative : item));
-      if (arrivals.statuses(trial)?.[index]?.status !== 'covers' ||
+      const fits = arrivals.statuses(trial)?.[index]?.status;
+      if (!(fits === 'covers' || (fits === 'unknown' && ordinaryOnly(stop) && ordinaryOnly(alternative))) ||
           compare(arrivals.score(trial), before) <= 0) continue;
       const trialGeometry = geometryFor(trial);
       const trialWalk = walkOf(trialGeometry);
