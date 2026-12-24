@@ -1248,6 +1248,9 @@ async function composeFinalAgnosticRouteOutput(args) {
 async function composeAgnosticRouteOutputOnce(args = {}) {
   const interestReport = {};
   const output = await composeAgnosticRouteOutputCore({ ...args, interestReport });
+  // Back to the reader who sent them, so the day can say what no table on it
+  // states. Never part of a shared day (published-day-fields.js).
+  if (args.foodNeeds?.length && output?.experiment) output.experiment.food_needs = [...args.foodNeeds];
   if (interestReport.choice && output?.experiment) {
     output.experiment.parranda_chooses = interestReport.choice.status === "ignored_explicit_preferences"
       ? interestReport.choice
@@ -1276,6 +1279,9 @@ async function composeAgnosticRouteOutputCore({
   liveEventChoices = [],
   liveSelectionPending = false,
   lens = null,
+  // What the reader must be able to eat (shared/food-needs.mjs). It ranks
+  // tables; it is not an interest and never decides which stops a day has.
+  foodNeeds = [],
   // Opt-in "Parranda chooses" mode (see parranda-chooses.js). Never inferred.
   intentMode = null,
   // Private out-parameter: where the interest choice is reported to the wrapper.
@@ -1502,6 +1508,7 @@ async function composeAgnosticRouteOutputCore({
       // Private caller-owned scope: registered-city fill shares admission but
       // must keep its established reservoir selection, not this type policy.
       agnosticTypeOptions: true,
+      foodNeeds,
       // The place's own trusted zone. Never the city context's: that one falls
       // back to a default city, and a default would call its kitchen local here.
       placeTimezone: ctx?.timezoneKnown ? ctx.contextBlock?.time?.timezone || null : null,

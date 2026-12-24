@@ -78,6 +78,8 @@ function normalizeCatalogItem(cityConfig, item = {}) {
   // Display estimates do not attest a tier and cannot contradict a source price.
   const priceLevel = item.priceLevelInferred ? null : normalizeSourcePriceLevel(item.priceLevel);
   if (priceLevel) candidate.source_price_level = priceLevel;
+  const visitFacts = require('./visit-facts').withSourcePrice(null, { type: candidate.type, priceLevel, source: 'catalog' });
+  if (visitFacts) candidate.visit_facts = visitFacts;
 
   return candidate;
 }

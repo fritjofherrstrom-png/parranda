@@ -53,6 +53,7 @@ const withoutVisited = (records, ids) => { const out = visitedToLeaveOut(records
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
 const { normalizeDayWindow } = require('../shared/day-window.mjs');
+const { parseFoodNeeds } = require('../shared/food-needs.mjs');
 const { dayEditOutcome } = require('./planner/day-composition-policy');
 const { createPlannerLifecycle, lifecycleLoader } = require('./planner/cold-lifecycle');
 const { createPlannerSnapshotAssessor, memoizePlannerWeather } = require('./planner/source-snapshot-readiness');
@@ -2088,6 +2089,12 @@ function buildApp({
         response.status(400).json({ error: 'invalid_day_window' });
         return;
       }
+      // A need the day cannot consider is refused, never quietly dropped.
+      const foodNeeds = parseFoodNeeds(request.body?.food_needs);
+      if (!foodNeeds) {
+        response.status(400).json({ error: 'invalid_food_needs' });
+        return;
+      }
       const { cityConfig, requestedCity, cityFallbackUsed } = resolveRequestCity(request.body?.city);
       const city = cityConfig.key;
       const lang = normalizeLanguage(request.query?.lang);
@@ -2618,6 +2625,7 @@ function buildApp({
         curatedCandidates,
         preferences,
         preferencePriority,
+        foodNeeds,
         dayEdit,
         pinnedStopIds: pinnedCandidateIds,
         liveEventChoices,

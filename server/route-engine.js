@@ -20,6 +20,7 @@ const { buildDayflowContext } = require("./planner/dayflow-context");
 const { buildDayWeatherSummary } = require("./planner/day-weather-summary");
 const { daypartSlotForRole, SLOT_DAYPART } = require("./planner/agnostic-route-ordering");
 const { selectAgnosticCandidateSet } = require("./planner/agnostic-candidate-set");
+const { normalizeVisitFacts } = require("./place-candidates/visit-facts");
 const { selectBalancedDay, orderBalancedDay, selectEditedDay, dayEditOutcome } = require("./planner/day-composition-policy");
 const { reachableInDay } = require("./planner/arrival-estimate");
 
@@ -193,6 +194,8 @@ function toComposeStops(candidates) {
       placeDetails: require('./place-candidates/place-details').normalizePlaceDetails(candidate.place_details, candidate.type),
       ...(candidate.significance ? { significance: candidate.significance } : {}),
       ...(Number.isFinite(candidate.table_rank) ? { tableRank: candidate.table_rank } : {}),
+      ...(normalizeVisitFacts(candidate.visit_facts) ? { visitFacts: normalizeVisitFacts(candidate.visit_facts) } : {}),
+      ...(Number.isFinite(candidate.food_need_rank) ? { foodNeedRank: candidate.food_need_rank } : {}),
       trust: candidate.trust || null,
       provenance: candidate.provenance || null,
       role: candidate.role || null,
@@ -5136,6 +5139,7 @@ function formatMainStop(stop) {
     if (stop.placeDetails) formatted.place_details = stop.placeDetails;
     if (stop.significance) formatted.significance = stop.significance;
     if (stop.tableRank === 0) formatted.local_kitchen = true;
+    if (stop.visitFacts) formatted.visit_facts = stop.visitFacts;
     const selectedDayHours = normalizeSelectedDayHoursFact(stop.selectedDayHours);
     if (selectedDayHours && ["known", "unknown"].includes(selectedDayHours.status)) {
       formatted.selected_day_hours = selectedDayHours;

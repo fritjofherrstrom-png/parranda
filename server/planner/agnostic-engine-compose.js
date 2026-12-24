@@ -316,6 +316,8 @@ function toSourceCandidate({
     ...(rich?.place_details ? { place_details: rich.place_details } : {}),
     ...(rich?.significance ? { significance: rich.significance } : {}),
     ...(Number.isFinite(rich?.table_rank) ? { table_rank: rich.table_rank } : {}),
+    ...(rich?.visit_facts ? { visit_facts: rich.visit_facts } : {}),
+    ...(Number.isFinite(rich?.food_need_rank) ? { food_need_rank: rich.food_need_rank } : {}),
     ...(selectedDayHours ? { selected_day_hours: selectedDayHours } : {}),
     // Keep the server's remaining-day availability verdict separate from the
     // public selected-day hours fact. Typical role timing cannot override an
@@ -796,6 +798,7 @@ function sameActivityDepthTier(candidate, reference) {
     candidate.local_feel_rank === reference.local_feel_rank &&
     (candidate.significance_rank || 0) === (reference.significance_rank || 0) &&
     (candidate.table_rank === EVERYDAY_RANK) === (reference.table_rank === EVERYDAY_RANK) &&
+    candidate.food_need_rank === reference.food_need_rank &&
     candidate.candidate_status === reference.candidate_status &&
     candidate.confidence === reference.confidence && candidate.origin === reference.origin &&
     candidate.provenance?.source_tier === reference.provenance?.source_tier &&

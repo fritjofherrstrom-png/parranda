@@ -29,7 +29,7 @@ const WIKIPEDIA_ENDPOINT = 'https://en.wikipedia.org/w/api.php';
 const WIKIDATA_QUERY_ENDPOINT = 'https://query.wikidata.org/sparql';
 const OSM_QUERY_ENDPOINT = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
 const USER_AGENT = 'Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)';
-const SIGNIFICANCE_CACHE_NAMESPACE = 'place-significance-v1';
+const SIGNIFICANCE_CACHE_NAMESPACE = 'place-significance-v2';
 const RADIUS_M = 2500;
 const RING_M = 1300;
 const ARTICLE_LIMIT = 500;
@@ -209,7 +209,9 @@ function mapLookupObjects(payload) {
     return [{ type: row.osm_type, id: row.osm_id, tags: {
       ...(row.extratags && typeof row.extratags === 'object' ? row.extratags : {}),
       ...(typeof row.category === 'string' ? { [row.category]: row.type } : {}),
-      ...(typeof row.namedetails?.name === 'string' ? { name: row.namedetails.name } : {}),
+      // The names a reader may read, beside the one on the sign.
+      ...Object.fromEntries(['name', 'name:en', 'name:sv', 'int_name'].flatMap(key =>
+        typeof row.namedetails?.[key] === 'string' ? [[key, row.namedetails[key]]] : [])),
     } }];
   });
 }

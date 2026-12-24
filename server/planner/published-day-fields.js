@@ -12,6 +12,7 @@ const { parsePlaceRef } = require('../place-candidates/place-ref');
 const { venueMentionsMatchPlace } = require('../place-candidates/venue-mentions');
 const { isApprovedVenueArticleUrl } = require('../place-candidates/venue-mention-policy');
 const { CANONICAL_INTENTS } = require('../candidates/intent-vocabulary');
+const { VISIT_FACT_VALUES } = require('../place-candidates/visit-facts');
 const MAX_BYTES = 1048576;
 // Additional projector policy, NOT source cardinality caps. Refuse, never cut.
 const MAX_NODES = 100000;
@@ -106,8 +107,13 @@ const fields = {
     covered_preferences: n(array('string')), partial_preferences: n(array('string')), missing_preferences: n(array('string')),
     candidate_status: n(CANDIDATE_STATUS), weather_reasons: o(array(WEATHER_REASON,0,6)),
     source: n('StopSource'), trust: n('Trust'), provisional: o('bool'), origin: n('string'), website: n('shortUrl'),
-    place_details: n('PlaceDetails'), significance: o('Significance'), local_kitchen: o('bool'), visit_content: o('VisitContent'), selected_day_hours: n('SelectedHours'), provenance: n('Provenance'),
+    place_details: n('PlaceDetails'), significance: o('Significance'), local_kitchen: o('bool'), visit_facts: o('VisitFacts'), visit_content: o('VisitContent'), selected_day_hours: n('SelectedHours'), provenance: n('Provenance'),
     wikidata_id: n('qid'), media: o('StopMedia'), subtitle: o('StopSubtitle'), about: o('StopAbout') },
+  // Practical facts of a place with the source that stated each one. The
+  // reader's own food needs are not among them and never leave their device.
+  VisitFacts: Object.fromEntries(Object.keys(VISIT_FACT_VALUES).map(key => [key, o('VisitFact:'+key)])),
+  ...Object.fromEntries(Object.entries(VISIT_FACT_VALUES).map(([key, values]) =>
+    ['VisitFact:'+key, { value: r(enumeration(...values)), source: r('label500') }])),
   // Same key order as server/place-media/hydrate.js builds them, so a shared
   // day serialises exactly like the live one.
   StopMedia: { version: r(enumeration(1)), kind: r(enumeration('photo')), media_id: r('mediaId'), width: r('count'), height: r('count'),
