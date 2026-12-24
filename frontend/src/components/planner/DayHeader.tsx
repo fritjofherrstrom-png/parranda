@@ -545,6 +545,7 @@ export function DayActions({
   sharingNote = null,
   sharePendingNote = null,
   saveError = null,
+  copyText = null,
 }: {
   t: Translate;
   routeParts: RoutePart[];
@@ -567,6 +568,8 @@ export function DayActions({
   sharePendingNote?: ReactNode;
   /** The day could not be saved on this device; shown under Save. */
   saveError?: ReactNode;
+  /** The day as plain text: beside Share, or in its place when there is no link. */
+  copyText?: ReactNode;
 }) {
   // Share leaves the row when the day stops being shareable (a published
   // link can lapse while the day is open). If it held focus then, focus
@@ -735,6 +738,7 @@ export function DayActions({
             {sharePendingNote}
           </p>
         )}
+        {copyText}
       </div>
       {/* One live region, always mounted, so the note is announced when
           Share answers or becomes unavailable while the day is open (a status

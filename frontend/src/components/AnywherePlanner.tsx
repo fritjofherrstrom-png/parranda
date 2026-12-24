@@ -50,6 +50,7 @@ import {
   walkingDistanceLabel,
 } from "../lib/route-context-view.mjs";
 import {
+  eventTiming,
   splitRouteStops,
   wovenEventIds,
   pulseEventBuckets,
@@ -110,6 +111,10 @@ import LiveSheet from "./planner/LiveSheet";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import StopLine from "./planner/StopLine";
+import CopyDayText from "./planner/CopyDayText";
+import OnTheStreet from "./planner/OnTheStreet";
+import { useStreetDay } from "./planner/useStreetDay";
+import { dayAsText, stopId, streetLine } from "../lib/street-day.mjs";
 import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
 import { evidencedMissingIntents, noDayState } from "../lib/no-day-state.mjs";
 import ParrandaChoice from "./planner/ParrandaChoice";
@@ -451,6 +456,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const positionEnabled = positionScope === locationScope || followScope === locationScope;
   const positionSession = useFollowPosition(positionEnabled);
   const followDayIsToday = dayOffset === 0 && displayedDate === freezeComposeDateIso();
+  const street = useStreetDay(typeof displayedDate === "string" ? displayedDate : null,
+    safeResponse?.agnostic_route_output_experiment?.context?.time, freezeComposeDateIso());
   useEffect(() => {
     if (positionScope && positionScope !== locationScope) setPositionScope(null);
     if (followScope && followScope !== locationScope) setFollowScope(null);
@@ -2535,12 +2542,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const finishLeg = endpointLeg(publishedEnd, routeStops.at(-1), false);
   const routeOrigin = routeAnchorCoords ?? publishedStart;
   const routeDestination = routeAnchorCoords ?? publishedEnd;
+  // A stop skipped today stays on the line but out of the walk handed to Maps.
+  const stopsToWalk = useMemo(
+    () => street.skipped.size ? routeStops.filter((stop: any) => !street.skipped.has(stopId(stop))) : routeStops,
+    [routeStops, street.skipped],
+  );
   const routeParts = useMemo(
     () => mapsWalkingRouteParts(
-      routeStops,
+      stopsToWalk,
       { origin: routeOrigin, destination: routeDestination },
     ),
-    [routeStops, routeOrigin, routeDestination],
+    [stopsToWalk, routeOrigin, routeDestination],
   );
   const routeUrls = routeParts.map((part) => part.url);
   // A split route is one walk in consecutive stretches, so each part is named
@@ -3335,12 +3347,26 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       className="mb-2 block min-h-11 w-full rounded-xl border-line border-parranda-line bg-transparent px-3 text-15 text-parranda-ink" />
   ) : null;
   const sharingAnswer = shareLinkField ? <>{shareLinkField}{sharingNote}</> : sharingNote;
+  // The day as it reads on screen, times included; a position day names no place.
+  const dayText = () => {
+    const { clock } = streetLine({
+      core: split.core, live: split.woven.length > 0, startLeg, date: shownDate, now: placeNowWhenBuilt,
+      legs: split.core.map((stop: any) => (routeStops.indexOf(stop) === 0 ? null : legForStop(stop))),
+      skipped: street.skipped, timesFrom: street.timesFrom,
+    });
+    return dayAsText({
+      lang, place: anchorIsPosition ? null : primaryLocality(classification?.placeLabel) || typedPlaceLabel || null, date: shownDate, stops: routeStops, skipped: street.skipped, mapsPlaceContext,
+      timeOf: (stop) => clock?.times[split.core.indexOf(stop)],
+      timingOf: (stop) => stop?.is_live_event === true ? eventTiming(stop, lang, new Date(), liveEvents?.selected_date) : "",
+    });
+  };
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
   // picks and Adjust. "Today" belongs to the shown date only when it is
   // today's: a saved day from yesterday keeps the offset it was composed with.
   const shownDate = safeResponse?.days?.[0]?.date;
+  const placeNowWhenBuilt = safeResponse?.agnostic_route_output_experiment?.context?.time?.now ?? null;
   // Read at render from the place's trusted calendar day, never the viewer's.
   const eveningIsTonight = timeAnchoring === "evening_plan" && routeEveningIsTonight(safeResponse, Date.now());
   const shownDay = typeof shownDate === "string" ? navigationDayPresentation(shownDate, lang) : null;
@@ -3847,7 +3873,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           routeLineIsSketch={routeLineIsSketch}
           dayContextNote={dayContextNote}
           dayDate={typeof shownDate === "string" ? shownDate : null}
-          placeNow={safeResponse?.agnostic_route_output_experiment?.context?.time?.now ?? null}
+          placeNow={placeNowWhenBuilt}
+          street={street}
           assemblyNotes={dayAssemblyNotes(t, { sourceBackedDay, timeAnchoring, eveningIsTonight, eveningDate: shownDate, lang })}
           split={split}
           routeStops={routeStops}
@@ -3885,8 +3912,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           notes={dayNotes}
           detoursHost={detoursHost}
           aboutHost={aboutHost}
-          actions={
+          actions={<>
             <DayActions
+              copyText={<CopyDayText t={t} text={dayText} />}
               t={t}
               routeParts={routeParts}
               routeUrls={routeUrls}
@@ -3906,7 +3934,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               sharePendingNote={sharePending ? sharingPendingNote : undefined}
               saveError={saveFailed ? t("Dagen kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring och försök igen.", "Couldn't save this day on this device. Free up space or allow storage, then try again.") : undefined}
             />
-          }
+            {street.today && <OnTheStreet t={t} lang={lang} start={anchorIsPosition ? routeAnchorCoords : null} />}
+          </>}
         />
       )}
 

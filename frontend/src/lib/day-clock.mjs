@@ -36,20 +36,36 @@ const within = (value, [from, to]) => value >= from && value <= to;
 export const clockLabel = (minute) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 export const usualStay = (stop) => STAY[String(stop?.type || "")] ?? DEFAULT_STAY;
 
+/** The opening spans a source states for the day (or usually, on a holiday), or null when they cannot be read. */
+function statedSpans(stop) {
+  const hours = stop?.selected_day_hours;
+  const windows = hours?.status === "unknown" && hours.ordinary_status === "known" ? hours.ordinary_windows
+    : hours?.status === "known" && hours.all_day !== true ? hours.windows : null;
+  if (!Array.isArray(windows)) return null;
+  const spans = windows.map((window) => [minutes(window?.opens), minutes(window?.closes)]);
+  return spans.length && spans.every(([opens, closes]) => opens !== null && closes !== null) ? spans : null;
+}
+
+const fits = (stop, arrival, [opens, closes]) =>
+  arrival >= opens && arrival + Math.min(shortVisit(stop), usualStay(stop)) <= (closes <= opens ? closes + 1440 : closes);
+
 /** false only when the source's own complete hours say this visit cannot be made then. */
 function hoursAllow(stop, arrival) {
   const hours = stop?.selected_day_hours;
   if (hours?.status === "closed" || stop?.arrival_hours?.status === "ended") return false;
   // A holiday leaves today's hours unconfirmed, but the card still shows the
   // regular ones. A time must not contradict them either.
-  const regular = hours?.status === "unknown" ? hours.ordinary_status : null;
-  if (regular === "closed") return false;
-  const windows = regular === "known" ? hours.ordinary_windows : hours?.status === "known" && hours.all_day !== true ? hours.windows : null;
-  if (!Array.isArray(windows)) return true;
-  const spans = windows.map((window) => [minutes(window?.opens), minutes(window?.closes)]);
-  if (!spans.length || spans.some(([opens, closes]) => opens === null || closes === null)) return true;
-  const need = Math.min(shortVisit(stop), usualStay(stop));
-  return spans.some(([opens, closes]) => arrival >= opens && arrival + need <= (closes <= opens ? closes + 1440 : closes));
+  if (hours?.status === "unknown" && hours.ordinary_status === "closed") return false;
+  const spans = statedSpans(stop);
+  return !spans || spans.some((span) => fits(stop, arrival, span));
+}
+
+/** What the stated hours say about an arrival, in the words of the server's own `arrival_hours`. */
+function arrivalConflict(stop, arrival) {
+  const spans = statedSpans(stop);
+  if (!spans || spans.some((span) => fits(stop, arrival, span))) return null;
+  const later = spans.map(([opens]) => opens).filter((opens) => opens > arrival);
+  return later.length ? { status: "opens_later", opens: clockLabel(Math.min(...later)) } : { status: "ended" };
 }
 
 function walkDay(stops, walks, start) {
@@ -118,6 +134,41 @@ export function dayClock({ stops, walks, date = null, now = null }) {
 }
 
 /**
+ * The same arithmetic for a day already under way: the stops from `from` on,
+ * without those skipped, starting at `start`. The reader is out there, so an
+ * hour that no longer fits is said beside its stop (`hours`), not a reason to
+ * give no times. A dinner kept for the evening keeps its planned time when the
+ * rest of the day gets shorter; without one its time, and all after it, is unknown.
+ *
+ * @param {{ stops: any[], walks: (number | null)[], start: string, from?: number, skipped?: (index: number) => boolean, planned?: (string | null)[] | null }} input
+ */
+export function retimeDay({ stops, walks, start, from = 0, skipped = () => false, planned = null }) {
+  const begins = minutes(start);
+  if (!Array.isArray(stops) || walks?.length !== stops.length || begins === null || begins < BANDS.morning[0]) return null;
+  if (stops.some((stop) => stop?.is_live_event === true)) return null;
+  const times = stops.map(() => null);
+  const hours = stops.map(() => null);
+  const stays = [];
+  let at = five(begins);
+  for (const [index, stop] of stops.entries()) {
+    if (index < from || skipped(index)) continue;
+    if (!Number.isFinite(walks[index]) || walks[index] < 0) break;
+    at += walks[index];
+    if (MEALS.has(String(stop?.type || "")) && stop?.daypart === "evening" && at < BANDS.evening[0]) {
+      const kept = minutes(planned?.[index]);
+      if (kept === null || kept < at) break;
+      at = kept;
+    }
+    times[index] = clockLabel(five(at) % 1440);
+    hours[index] = arrivalConflict(stop, at);
+    stays.push(usualStay(stop));
+    at += usualStay(stop);
+  }
+  if (!stays.length) return null;
+  return { start: clockLabel(five(begins)), suggested: false, times, stay: [Math.min(...stays), Math.max(...stays)], hours };
+}
+
+/**
  * The daypart each stop is listed under. The day's own, unless its clock says
  * another: a day begun late reaches a planned "afternoon" table at 19:50, and a
  * heading above that time must not call it afternoon. Then every heading is
@@ -127,8 +178,15 @@ export function stopDayparts(stops, clock) {
   const own = stops.map((stop) => String(stop?.daypart || ""));
   if (clock?.times?.length !== stops.length) return own;
   const times = clock.times.map(minutes);
-  if (own.every((part, index) => !BANDS[part] || within(times[index], BANDS[part]))) return own;
-  return times.map((at) => at < 11 * 60 ? "morning" : at < 14 * 60 ? "midday" : at < 17 * 60 + 30 ? "afternoon" : "evening");
+  if (own.every((part, index) => times[index] === null || !BANDS[part] || within(times[index], BANDS[part]))) return own;
+  const read = times.map((at, index) => at === null ? own[index]
+    : at < BANDS.morning[0] ? "evening" : at < 11 * 60 ? "morning" : at < 14 * 60 ? "midday" : at < 17 * 60 + 30 ? "afternoon" : "evening");
+  // A stop without a time (visited, or skipped today) never stands under a later part than the next one.
+  const order = Object.keys(BANDS);
+  for (let index = read.length - 2; index >= 0; index -= 1) {
+    if (times[index] === null && order.indexOf(read[index]) > order.indexOf(read[index + 1]) && read[index + 1]) read[index] = read[index + 1];
+  }
+  return read;
 }
 
 /** The assumption, said once where the times begin. */
