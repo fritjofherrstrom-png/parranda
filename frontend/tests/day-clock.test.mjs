@@ -45,6 +45,16 @@ test("an evening day stays in the evening", () => {
   assert.equal(dayClock({ ...tomorrow, stops, walks: [0, 6] }).start, "17:30");
 });
 
+test("two museums before lunch get a morning start, whatever the day calls its hours", () => {
+  const hours = (opens, closes) => ({ status: "known", all_day: false, windows: [{ opens, closes }] });
+  const stops = [stop("viewpoint", { daypart: "midday" }), stop("monument", { daypart: "midday" }),
+    stop("museum", { daypart: "midday", selected_day_hours: hours("10:00", "20:00") }), stop("museum", { daypart: "midday", selected_day_hours: hours("10:00", "21:00") }),
+    stop("restaurant", { daypart: "afternoon", selected_day_hours: hours("09:00", "24:00") })];
+  const clock = dayClock({ ...tomorrow, stops, walks: [0, 10, 7, 8, 16] });
+  assert.deepEqual([clock.start, clock.times.at(-1)], ["09:30", "13:10"]);
+  assert.deepEqual(stopDayparts(stops, clock), ["morning", "morning", "morning", "midday", "midday"]);
+});
+
 test("the note says what the times assume", () => {
   assert.equal(dayClockNote({ start: "11:30", suggested: true, times: [], stay: [15, 60] }, "sv"),
     "Börja gärna 11:30. Tiderna är ungefärliga och räknar med 15–60 min per stopp.");

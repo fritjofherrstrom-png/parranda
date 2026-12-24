@@ -123,6 +123,13 @@ test('a café is found by its exact name, a square by its kind, and a nonsense w
   });
 });
 
+test('one place drawn twice on the map is offered once, and a namesake elsewhere stays', async () => {
+  const temple = (id, lat) => row('way', id, 'tourism', 'museum', 'Templo de Debod', lat, -3.7178);
+  const places = createRequestedPlaces({ placeResolver: mapService({ rows: [temple(1, 40.4240), temple(2, 40.4249), temple(3, 40.4310)] }).resolver });
+  const found = await places.search({ query: 'templo de debod', near: MADRID, radiusKm: 4 });
+  assert.deepEqual(found.places.map(place => place.place_ref), ['w1', 'w3']);
+});
+
 test('a place is found by the name the reader can read, and answers with both', async () => {
   const TEMPLE = { ...row('way', 77, 'tourism', 'attraction', '清水寺', 40.4140, -3.6990, { historic: 'monument' }), };
   TEMPLE.namedetails = { name: '清水寺', 'name:en': 'Kiyomizu-dera' };

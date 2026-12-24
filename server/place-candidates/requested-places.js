@@ -27,6 +27,7 @@ const { PIN_REFUSAL_REASONS } = require('../planner/pin-refusal-reasons');
 
 const MAX_RESULTS = 6;
 const LOCAL_RADIUS_KM = 5;
+const SAME_PLACE_KM = 0.3;
 const LOOKUP_WAIT_MS = 7000;
 const MAX_REMEMBERED = 4000;
 
@@ -129,6 +130,9 @@ function createRequestedPlaces({ localPlaces = null, placeResolver = null, corre
     const places = [...found.values()]
       .sort((a, b) => a.match - b.match || isKnown(b.record) - isKnown(a.record) || a.distance - b.distance ||
         a.record.id.localeCompare(b.record.id))
+      // A museum and the building it is in are two objects on the map and one place to go.
+      .filter(({ record }, index, all) => !all.slice(0, index).some(({ record: first }) =>
+        fold(first.name) === fold(record.name) && first.type === record.type && distanceKm(first, record) <= SAME_PLACE_KM))
       .slice(0, MAX_RESULTS)
       .map(({ record, distance }) => ({ place_ref: placeRefForCandidateId(record.id), name: record.name, type: record.type,
         ...(record.readable_name ? { readable_name: record.readable_name } : {}),

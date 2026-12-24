@@ -75,7 +75,7 @@ function walkDay(stops, walks, start) {
   return times;
 }
 
-function sensible(stops, times) {
+function sensible(stops, times, parts = Object.keys(BANDS)) {
   const meals = [];
   for (const [index, stop] of stops.entries()) {
     const at = times[index];
@@ -87,7 +87,7 @@ function sensible(stops, times) {
     }
     if (BARS.has(type) && at < BARS_FROM - 60) return false;
     if (INDOOR_SIGHTS.has(type) && stop?.selected_day_hours?.status !== "known" && !within(at, SIGHT_HOURS)) return false;
-    if (BANDS[stop?.daypart] && !within(at, BANDS[stop.daypart])) return false;
+    if (parts.includes(stop?.daypart) && !within(at, BANDS[stop.daypart])) return false;
   }
   return true;
 }
@@ -140,7 +140,11 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
       }
     };
     search((times) => sensible(stops, times));
-    if (end !== null) search(() => true);
+    // Two museums before a table that is no later than lunch may not fit the
+    // hours of a "midday" the plan never counted. The meals decide then, and the
+    // headings are read off the clock. What waits for the evening still does.
+    if (start === null) search((times) => sensible(stops, times, ["evening"]));
+    if (end !== null && start === null) search(() => true);
   }
   if (start === null) return null;
   const walked = walkDay(stops, walks, start), times = walked;
