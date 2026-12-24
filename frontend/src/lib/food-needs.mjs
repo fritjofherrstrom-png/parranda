@@ -1,4 +1,5 @@
 import { FOOD_NEEDS, foodNeedAnswer, normalizeFoodNeeds } from "../../../shared/food-needs.mjs";
+import { readableSourceName } from "./source-names.mjs";
 import { stopTitleText } from "../../../shared/readable-name.mjs";
 
 /**
@@ -38,7 +39,8 @@ const isMeal = (stop) => ["restaurant", "street-food"].includes(stop?.type) ||
 /**
  * What the day's tables do not state about the needs that day was built with
  * (the server's `food_needs` answer, so a day built without them says
- * nothing). Unstated is not "cannot": the reader is told to ask.
+ * nothing), and what a source says they do not have. Unstated is not "cannot":
+ * the reader is told to ask.
  */
 export function foodNeedNote(stops, needs, lang = "en") {
   const meals = (Array.isArray(stops) ? stops : []).filter(isMeal);
@@ -47,14 +49,23 @@ export function foodNeedNote(stops, needs, lang = "en") {
   const sv = lang === "sv";
   const names = (keys) => new Intl.ListFormat(sv ? "sv" : "en", { type: "disjunction" })
     .format(FOOD_NEEDS.filter(({ key }) => keys.includes(key)).map((need) => (sv ? need.sv : need.en).toLowerCase()));
-  const lacks = (stop) => asked.filter((need) => foodNeedAnswer(stop.visit_facts, need) !== "stated");
-  const nowhere = asked.filter((need) => meals.every((stop) => lacks(stop).includes(need)));
-  const lines = nowhere.length
-    ? [sv ? `Inget matställe här anger ${names(nowhere)}.` : `No place to eat here states ${names(nowhere)} food.`] : [];
+  const answering = (stop, answer) => asked.filter((need) => foodNeedAnswer(stop.visit_facts, need) === answer);
+  const label = (stop) => stopTitleText(stop, lang);
+  const lines = [];
+  // A source that says no is an answer, and may be about an illness: it is
+  // never softened into "does not state".
   for (const stop of meals) {
-    const missing = lacks(stop).filter((need) => !nowhere.includes(need));
-    const label = stopTitleText(stop, lang);
-    if (missing.length && label) lines.push(sv ? `${label} anger inte ${names(missing)}.` : `${label} does not state ${names(missing)} food.`);
+    const denied = answering(stop, "denied");
+    if (!denied.length || !label(stop)) continue;
+    const source = readableSourceName(stop.visit_facts?.[denied[0]]?.source);
+    lines.push(sv ? `${label(stop)} har inget ${names(denied)}${source ? ` enligt ${source}` : ""}.`
+      : `${label(stop)} has no ${names(denied)} food${source ? ` according to ${source}` : ""}.`);
+  }
+  const nowhere = asked.filter((need) => meals.every((stop) => answering(stop, "unstated").includes(need)));
+  if (nowhere.length) lines.push(sv ? `Inget matställe här anger ${names(nowhere)}.` : `No place to eat here states ${names(nowhere)} food.`);
+  for (const stop of meals) {
+    const missing = answering(stop, "unstated").filter((need) => !nowhere.includes(need));
+    if (missing.length && label(stop)) lines.push(sv ? `${label(stop)} anger inte ${names(missing)}.` : `${label(stop)} does not state ${names(missing)} food.`);
   }
   return lines.length ? [...lines, sv ? "Fråga innan du går." : "Ask before you go."].join(" ") : null;
 }

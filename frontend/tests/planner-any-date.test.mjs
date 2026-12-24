@@ -4,6 +4,7 @@ import { mountPlanner } from "./helpers/planner-harness.mjs";
 import { LAST_KEY, buildSavedEntry, savedEntryId } from "../src/lib/anywhere-storage.mjs";
 import { isoDateFromOffset, offsetOfDate } from "../src/lib/anywhere-payload.mjs";
 import { decodeShareParams, encodeShareParams } from "../src/lib/anywhere-share.mjs";
+import { dayEndNotes } from "../src/lib/day-end.mjs";
 import { dayClock, dayClockNote } from "../src/lib/day-clock.mjs";
 
 const stops = [{ id: "a", label: "Museum", lat: 55.6, lng: 13, type: "museum", tags: [] }, { id: "b", label: "Square", lat: 55.601, lng: 13, type: "square", tags: [] }];
@@ -118,4 +119,32 @@ test("the times begin when the traveller does, and say when the day runs past th
   assert.deepEqual([open.start, open.suggested, open.over, open.done], ["10:00", false, false, "11:40"]);
   assert.match(dayClockNote(open, "sv"), /från 10:00.*Klar runt 11:40/);
   assert.match(dayClockNote(dayClock({ ...input, planEnd: "11:00" }), "en"), /only around 11:40, after your 11:00/);
+});
+
+test("undo after a passed day was planned for today gives the saved day back, still a saved day", async () => {
+  const entry = saved(-1);
+  const h = await mountPlanner({ url: "http://localhost/anywhere?restore=last&lang=en", storage: { [LAST_KEY]: entry } });
+  try {
+    await click(h, button(h, /^Adjust/));
+    await click(h, button(h, /^Relaxed/));
+    await h.clock.advance(500);
+    await h.fetchMock.respond(calls(h)[0], answer(isoDateFromOffset(0)));
+    await click(h, button(h, /^Undo/));
+    await h.clock.advance(500);
+    assert.equal(calls(h).length, 1);
+    assert.match(h.text(), /Saved day/);
+    await click(h, button(h, /^Full/));
+    await h.clock.advance(500);
+    assert.deepEqual(calls(h)[1].body.dates, [isoDateFromOffset(0)], "never a date that has passed");
+  } finally { await h.unmount(); }
+});
+
+test("the day says what it cannot keep of the reader's end", () => {
+  const time = { timezone_known: true, timezone: "Europe/Stockholm", timezone_trust: "coordinate_boundary", plan_end: "18:00" };
+  const concert = { label: "Jazz", is_live_event: true, starts_at: "2027-01-10T19:00:00Z" };
+  assert.deepEqual(dayEndNotes([stops[0], concert], time, "sv"), ["Jazz börjar 20:00, efter din sluttid 18:00."]);
+  assert.deepEqual(dayEndNotes([concert], { ...time, plan_end: "21:00" }, "en"), []);
+  assert.deepEqual(dayEndNotes([concert], { ...time, timezone_trust: "guess" }, "en"), []);
+  assert.deepEqual(dayEndNotes([], { plan_end_passed: "18:00" }, "en"), ["Your end time 18:00 is too close or has passed, so this day has no end."]);
+  assert.deepEqual(dayEndNotes(null, null), []);
 });

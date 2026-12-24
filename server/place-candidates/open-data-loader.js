@@ -2280,6 +2280,7 @@ function createOvertureBackgroundSource({ source, cache }) {
       lat: anchor.lat, lng: anchor.lng,
       requestedIntents: normalizeRequestedIntents(request.requestedIntents),
       walkingTargetBand: request.walkingTargetBand,
+      heldIds: Array.isArray(request.heldCandidateIds) ? request.heldCandidateIds : [],
     };
     const retainedSample = [...rows];
     const select = (primary, known = []) => {

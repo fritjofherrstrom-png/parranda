@@ -45,6 +45,7 @@ const { MUSIC_ROUTE_ALTERNATIVES, eventReachesEvening } = require("./evening-eve
 const { matchesPreferenceFocus } = require("../planner/preference-focus");
 const { MIN_STAY_MINUTES, dayStartMinute, planTimeline } = require("../planner/arrival-estimate");
 const { planningClock } = require("../planner/agnostic-route-context");
+const { clockMinutes } = require("../../shared/day-window.mjs");
 const { datePartsInTimezone } = require("../pulse-sources/source-event-time");
 
 const MAX_EVENT_LEG_KM = 2.5;
@@ -77,7 +78,7 @@ function refusedForWalkingDistance(outcome) {
 
 // Another concert may be nearer, or last longer.
 function anotherEventMayFit(outcome) {
-  return refusedForWalkingDistance(outcome) || outcome.blockers.includes("event_over_before_arrival");
+  return refusedForWalkingDistance(outcome) || ["event_over_before_arrival", "event_after_day_end"].some((blocker) => outcome.blockers.includes(blocker));
 }
 
 // Whether the event's published end comes before the day can be there for a
@@ -98,6 +99,16 @@ function endsBeforeVisit(event, stops, legMinutes, time, start) {
   const daysAhead = Math.round((Date.UTC(ends.year, ends.month - 1, ends.day) - Date.parse(`${clock.date}T00:00:00Z`)) / 86400000);
   const endMinute = daysAhead * 24 * 60 + ends.hour * 60 + ends.minute;
   return endMinute < line.at(-1).departure + Math.round(legMinutes) + MIN_STAY_MINUTES.visit;
+}
+
+/** Whether the event begins too late for a visit before the hour the traveller must be done. */
+function startsAfterDayEnd(event, date, time) {
+  const end = clockMinutes(time?.plan_end);
+  if (end === null || time?.timezone_known !== true || !/T\d{2}:\d{2}/.test(String(event.starts_at || ""))) return false;
+  const starts = datePartsInTimezone(event.starts_at, time.timezone);
+  if (!starts) return false;
+  const daysAhead = Math.round((Date.UTC(starts.year, starts.month - 1, starts.day) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+  return daysAhead * 1440 + starts.hour * 60 + starts.minute + MIN_STAY_MINUTES.visit > end;
 }
 
 /**
@@ -200,6 +211,9 @@ async function weaveRouteStop({ result, placeStructure, walkingRouter, walkingCo
     );
   }
   const overBeforeVisit = endsBeforeVisit(event, coordStops, legMinutes, time, start);
+  // A concert at eight is no end to a day that must be done by two. One the
+  // reader chose stays, and the page says that it starts after that.
+  if (startsAfterDayEnd(event, day.date, time) && event.explicit_live_choice !== true && !keepEvent) return unchanged(["event_after_day_end"]);
   if (overBeforeVisit && event.explicit_live_choice !== true && !keepEvent) return unchanged(["event_over_before_arrival"]);
 
   // Apply — on clones, never on the caller's objects.

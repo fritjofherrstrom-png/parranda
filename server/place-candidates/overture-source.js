@@ -40,6 +40,7 @@ const { mapRecordToCandidate } = require('./external-open-provider');
 const { overtureTable } = require("./table-character");
 const { overtureVisitFacts } = require("./visit-facts");
 const { normalizePlaceDetails, OVERTURE_KINDS } = require('./place-details');
+const { evaluateOperationalViability } = require('./operational-viability');
 const { hasGreenspaceCareFacilityConflict } = require('./overture-greenspace-consistency');
 const { resolveCandidateIdentity, matchIdentity, mayMatch, createWikidataCache } = require('../candidates/entity-resolution');
 const {
@@ -525,20 +526,24 @@ function coveredByTheMap(record, primaryRecords) {
   let near = 0;
   for (const primary of primaryRecords) {
     if (kind.types.includes(primary?.type) && Number.isFinite(primary.lat) && Number.isFinite(primary.lng) &&
-        distanceKm(record, primary) <= MAPPED_NEARBY_KM && ++near >= kind.mapped) return true;
+        distanceKm(record, primary) <= MAPPED_NEARBY_KM &&
+        // A park that is gone or shut says nothing about the one that is not.
+        evaluateOperationalViability({ candidate: primary }).route_eligible !== false && ++near >= kind.mapped) return true;
   }
   return false;
 }
 
-function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [], limit = DEFAULT_LIMIT } = {}) {
+function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [], heldIds = [], limit = DEFAULT_LIMIT } = {}) {
   // Apply the same negative consistency checks to retained samples before they
   // can rank or lend corroboration. Keep stored facts and receipts unchanged.
   records = records.filter(record => !hasGreenspaceCareFacilityConflict(record) && !hasContradictoryFoodListing(record));
   const { retained, ambiguous } = corroborationSelection(records, corroborationRecords);
   const intents = normalizeUserIntents(requestedIntents).intents;
+  // What the reader kept, or has in the day they are editing, stays theirs.
+  const held = new Set(heldIds);
   const known = [...(corroborationRecords || []), ...(knownRecords || [])];
   const entries = records.filter(record => !ambiguous.has(record.id) &&
-    (retained.has(record.id) || !coveredByTheMap(record, known))).map((record) => ({
+    (retained.has(record.id) || held.has(record.id) || !coveredByTheMap(record, known))).map((record) => ({
     record,
     ...intentMatch(record, intents),
     distance: distanceKm(anchor, record),
@@ -715,14 +720,14 @@ function createOvertureSource({
   }
 
   // The bounded output for one request. A failed acquisition stays failed.
-  function select(records, { lat, lng, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [] } = {}) {
+  function select(records, { lat, lng, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [], heldIds = [] } = {}) {
     if (!Array.isArray(records) || records.source_error) return records;
     if (!validCoordinate(lat, lng)) return [];
     return attestPublicPlaceRecords(selectRecords(records, {
       anchor: { lat, lng },
       requestedIntents,
       walkingTargetBand,
-      corroborationRecords, knownRecords,
+      corroborationRecords, knownRecords, heldIds,
       limit: boundedLimit,
     }), 'overture');
   }

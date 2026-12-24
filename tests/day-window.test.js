@@ -66,6 +66,28 @@ test('today a start that has passed gives way to now, and one ahead is used', as
   assert.equal((await plan({ window: { start: '09:00', end: null } })).time.plan_start, undefined);
   assert.equal((await plan({ window: { start: '16:00', end: null } })).time.plan_start, '16:00');
   assert.equal((await plan({ window: { start: null, end: '11:00' } })).time.plan_end, undefined, 'an end that has passed is no end');
+  assert.equal((await plan({ window: { start: null, end: '11:00' } })).time.plan_end_passed, '11:00', 'and the page is told');
+  assert.equal((await plan({ window: { start: null, end: '18:00' } })).time.plan_end_passed, undefined);
+});
+
+test('an end alone shortens a later day, and nobody is said to start at a time they never gave', async () => {
+  const open = await plan({ date: LATER });
+  const { time, stops } = await plan({ date: LATER, window: { start: null, end: '14:00' } });
+  assert.deepEqual([time.plan_start, time.plan_date, time.plan_end], [undefined, undefined, '14:00']);
+  assert.ok(stops.length >= 2 && stops.length < open.stops.length, `${stops.length} of ${open.stops.length}`);
+  for (const stop of stops) assert.equal(stop.arrival_hours, undefined, 'no arrival is judged from a guessed start');
+});
+
+test('the day the server ends in time also ends in time on the page', async () => {
+  const { dayClock } = await import('../frontend/src/lib/day-clock.mjs');
+  for (const window of [{ start: '10:00', end: '14:00' }, { start: '12:00', end: '18:00' }, { start: null, end: '15:00' }]) {
+    const { stops, time, body } = await plan({ date: LATER, window });
+    const route = body.days[0].primary_route;
+    const legs = route.legs.slice(-(stops.length - 1)).map(leg => leg.estimated_walk_minutes);
+    const clock = dayClock({ stops, walks: [0, ...legs], date: LATER, now: time.now, planStart: time.plan_start, planEnd: time.plan_end });
+    assert.ok(clock, JSON.stringify(window));
+    assert.equal(clock.over, false, `${JSON.stringify(window)}: done ${clock.done} with ${stops.map(stop => stop.type)}`);
+  }
 });
 
 test('a pinned place stays even when the window is short', async () => {

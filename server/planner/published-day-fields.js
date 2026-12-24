@@ -161,7 +161,7 @@ const fields = {
     primary_collection: n('loaderToken'), primary_collection_reason: n('loaderToken') },
   SourceStatus: { status: r('string'), error: n('loaderToken'), collection: n('Collection') },
   ContextTime: { timezone: n('string'), timezone_known: o('bool'), timezone_source: n('string'), timezone_trust: n('string'), status: n('string'),
-    now: n('localDateTime'), time_band: n('string'), requested_date_is_today: n('bool'), plan_date: o('date'), plan_start: o('string'), plan_end: o('string') },
+    now: n('localDateTime'), time_band: n('string'), requested_date_is_today: n('bool'), plan_date: o('date'), plan_start: o('string'), plan_end: o('string'), plan_end_passed: o('string') },
   ContextWeatherProvenance: { signal_type: o('string'), source: o('string'), stale: o('bool') },
   ContextWeatherRead: { provenance: o('ContextWeatherProvenance') },
   ContextWeather: { status: o('string'), read: n('ContextWeatherRead') },

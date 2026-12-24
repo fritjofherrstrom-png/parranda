@@ -38,7 +38,7 @@ test("the day says which needs its tables leave unstated, and only for the needs
   assert.equal(foodNeedNote([meal("Krogen")], ["halal", "gluten_free"], "sv"), "Inget matställe här anger glutenfritt eller halal. Fråga innan du går.");
   assert.equal(foodNeedNote([meal("Krogen")], ["vegan"], "en"), "No place to eat here states vegan food. Ask before you go.");
   assert.equal(foodNeedNote([meal("Grönt", { vegan: osm("yes") }), meal("Krogen", { vegan: osm("no") })], ["vegan", "kosher"], "sv"),
-    "Inget matställe här anger kosher. Krogen anger inte veganskt. Fråga innan du går.");
+    "Krogen har inget veganskt enligt OpenStreetMap. Inget matställe här anger kosher. Fråga innan du går.");
   // Vegan food is vegetarian; a stated need, no meal, or a day built without needs says nothing.
   assert.equal(foodNeedNote([meal("Grönt", { vegan: osm("only") })], ["vegetarian"], "sv"), null);
   assert.equal(foodNeedNote([museum], ["vegan"], "sv"), null);

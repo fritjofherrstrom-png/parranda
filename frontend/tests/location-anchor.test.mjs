@@ -62,7 +62,7 @@ test("requestPosition resolves real coords, maps a denial, and needs support", a
 test("the landing chooses the anchor once — coords never enter the URL", () => {
   // Success navigates with the non-sensitive flag only; coords went to storage.
   assert.match(landingSource, /storeAnchorCoords\(coords\)/);
-  assert.match(landingSource, /\/anywhere\?anchor=near&planner=open&lang=/);
+  assert.match(landingSource, /\/anywhere\?anchor=near&planner=open.*&lang=/);
   assert.doesNotMatch(landingSource, /anywhere\?[^"'`]*lat=/, "coordinates must never be a URL param");
   // Permission is requested on the explicit tap; denial stays on the landing.
   // busyButton wires the same click and keeps focus while locating.

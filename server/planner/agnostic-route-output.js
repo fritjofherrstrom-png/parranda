@@ -60,6 +60,7 @@ const { validateAgnosticWalkingOrder } = require("./agnostic-route-walking-valid
 const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
 const { dayStopCap } = require("./mealtimes");
+const { clockMinutes } = require("../../shared/day-window.mjs");
 const { closureAtArrival } = require("./arrival-estimate");
 const { buildAgnosticRouteOrdering, daypartForRole, knownLastDaypartForRole, timeBandRank } = require("./agnostic-route-ordering");
 const { resolveWalkableMicroBase } = require("./walkable-micro-base");
@@ -2056,7 +2057,8 @@ async function composeAgnosticRouteViaEngine({
   const clockOfDay = planningClock(contextBlock?.time);
   const later = !clockOfDay && contextBlock?.time?.timezone_known === true && effectiveDate > String(contextBlock.time.now || '').slice(0, 10);
   const mealContext = clockOfDay ? { ...clockOfDay, fullDay: dayRhythm === 'full' }
-    : later ? { date: effectiveDate, laterDay: true, fullDay: dayRhythm === 'full' } : null;
+    : later ? { date: effectiveDate, laterDay: true, fullDay: dayRhythm === 'full',
+      ...(contextBlock.time.plan_end ? { endMinute: clockMinutes(contextBlock.time.plan_end) } : {}) } : null;
   async function runEngine(candidates, pins = pinnedStopIds, { mealSpacing = false, preferFirstChoice = false } = {}) {
     const engineCityConfig = buildAgnosticEngineCityConfig({
       anchor: origin,

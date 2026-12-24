@@ -7,6 +7,7 @@ import { dayClock, retimeDay } from "./day-clock.mjs";
 import { distanceKm } from "./line-progress.mjs";
 import { stopTitle } from "../../../shared/readable-name.mjs";
 import { mapsPlaceUrl } from "./maps-links.mjs";
+import { TRUSTED_TIMEZONES } from "./place-timezones.mjs";
 import { selectedDayHoursLabel } from "./selected-day-hours.mjs";
 import { stopHoursUnknown, stopPlaceDetails } from "./stop-card-facts.mjs";
 
@@ -17,7 +18,6 @@ export const STAY_KEY = "parranda:stay";
 export const STAY_MAX = 160;
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
-const TRUSTED_TIMEZONES = new Set(["resolver_attested", "derived_from_weather_provider"]);
 
 export const stopId = (stop) => String(stop?.id ?? stop?.place_id ?? stop?.candidate_id ?? "").trim();
 

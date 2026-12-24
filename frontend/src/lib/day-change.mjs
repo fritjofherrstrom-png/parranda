@@ -117,8 +117,11 @@ export function describeDayChange(previous, next, { cause = null, trigger = null
     typeof was.walkKey === "string" && typeof now.walkKey === "string" && was.walkKey !== now.walkKey
       ? { from: was.walkKey, to: now.walkKey }
       : null;
+  // "Tomorrow" when a day was saved is another word for the same date now, so
+  // the dates decide; the offsets only for a day that carries no date.
+  const dated = Boolean(previous?.dateIso && next?.dateIso);
   const day =
-    isDayOffset(was.dayOffset) && isDayOffset(now.dayOffset) && was.dayOffset !== now.dayOffset
+    isDayOffset(was.dayOffset) && isDayOffset(now.dayOffset) && (dated ? previous.dateIso !== next.dateIso : was.dayOffset !== now.dayOffset)
       ? { from: was.dayOffset, to: now.dayOffset, fromDate: previous?.dateIso ?? null, toDate: next?.dateIso ?? null }
       : null;
   const wasPicks = Array.isArray(was.selected) ? was.selected : [];

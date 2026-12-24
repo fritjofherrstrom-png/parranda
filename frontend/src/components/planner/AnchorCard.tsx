@@ -16,6 +16,7 @@ import { RingMark } from "../shared/RingMark";
 import InterestChooser, { type InterestSelection } from "./InterestChooser";
 import { FOOD_NEEDS } from "../../../../shared/food-needs.mjs";
 import { readFoodNeeds } from "../../lib/food-needs.mjs";
+import { placeClock } from "../../lib/street-day.mjs";
 
 const FOOD_INTERESTS = ["food", "restaurants", "brunch", "cheap_eats", "coffee", "cafes", "bakeries"];
 
@@ -39,6 +40,7 @@ export default function AnchorCard({
   chosenDate,
   dayWindow = null,
   onSetHours,
+  placeTime = null,
   moodLabel,
   walkLabel,
   adjustOpen,
@@ -77,6 +79,8 @@ export default function AnchorCard({
   /** The hours the traveller has; null when open. */
   dayWindow?: DayWindow | null;
   onSetHours?: (next: DayWindow | null) => boolean | void;
+  /** The place's own time context, for which hours of today are left. */
+  placeTime?: any;
   moodLabel: string;
   walkLabel: string;
   adjustOpen: boolean;
@@ -471,6 +475,7 @@ export default function AnchorCard({
               ring={(offset) => ring(`day:${offset}`)} />
             {onSetHours && (
               <HoursPicker lang={lang} value={dayWindow} isToday={(chosenDate ?? freezeComposeDateIso({ dayOffset })) === freezeComposeDateIso()}
+                now={placeClock(placeTime)?.clock ?? null}
                 onChange={(next) => { if (onSetHours(next) !== false) touch("hours"); }} ring={ring("hours")} />
             )}
           </div>

@@ -120,6 +120,7 @@ import CopyDayText from "./planner/CopyDayText";
 import OnTheStreet from "./planner/OnTheStreet";
 import { useStreetDay } from "./planner/useStreetDay";
 import { dayAsText, stopId, streetLine } from "../lib/street-day.mjs";
+import { dayEndNotes } from "../lib/day-end.mjs";
 import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
 import { evidencedMissingIntents, noDayState } from "../lib/no-day-state.mjs";
 import { foodNeedNote, readFoodNeeds } from "../lib/food-needs.mjs";
@@ -282,12 +283,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const [stopEditPending, setStopEditPending] = useState(false);
   // The edit as asked: which stop, and the day's stop order at that moment, so
   // the receipt can say when the new day moved the stops it kept.
-  const pendingStopEditRef = useRef<{ action: DayEdit["action"]; originalLabel: string; candidateId: string; order: string[] } | null>(null);
+  const pendingStopEditRef = useRef<{ action: DayEdit["action"]; originalLabel: string; candidateId: string; order: string[]; stops: any[] } | null>(null);
   const [stopEditFeedback, setStopEditFeedback] = useState<{
     action: DayEdit["action"];
     originalLabel: string;
     replacementLabel: string;
     reordered: boolean;
+    /** Stops that should have stayed and could not. */
+    lost: string[];
   } | null>(null);
   const [stopEditError, setStopEditError] = useState<"no_safe_replacement" | "not_confirmed" | "unsupported" | "rebuild_required" | "live_not_preserved" | null>(null);
   const livePlanPendingRef = useRef<string | null>(null);
@@ -1061,8 +1064,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
             ? publishedStops[publishedIds.indexOf(replacementId)] : undefined;
           setStopEditFeedback({
             action: pendingEdit.action,
-            originalLabel: pendingEdit.originalLabel,
-            replacementLabel: String(replacement?.label || replacement?.name || "").trim(),
+            originalLabel: stopTitleText(pendingEdit.stops[pendingEdit.order.indexOf(pendingEdit.candidateId)], lang) || pendingEdit.originalLabel,
+            replacementLabel: stopTitleText(replacement, lang),
+            lost: (Array.isArray(dayEditOutcome.unavailable_retained_candidate_ids) ? dayEditOutcome.unavailable_retained_candidate_ids : [])
+              .map((id: string) => stopTitleText(pendingEdit.stops[pendingEdit.order.indexOf(id)], lang)).filter(Boolean),
             reordered: stopEditReordered(pendingEdit.order, publishedIds, {
               edited: pendingEdit.candidateId,
               replacement: replacement && typeof replacementId === "string" ? replacementId : null,
@@ -1637,6 +1642,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           // The browser may block history writes. The local Undo still works.
         }
       }
+    }
+    // A day that has passed is a saved day again, with its label and its rebuild.
+    if (nextDayOffset < 0 && !share?.publicRestoredAt) {
+      restoredInputsRef.current = undoEchoRef.current;
+      setRestoredAt(previous.savedAt);
     }
     lastEntryRef.current = previous;
     writeLS(LAST_KEY, previous);
@@ -2828,7 +2838,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (action === "replace") nextCommitments[identity] = { kind: "exclude", label: stopLabel };
     setCommitments(nextCommitments);
     dayEditScopeRef.current = { anchorKey: displayedAnchorKeyRef.current, dateIso: lastEntryRef.current?.dateIso ?? null };
-    pendingStopEditRef.current = { action, originalLabel: stopLabel, candidateId: identity, order: ids };
+    pendingStopEditRef.current = { action, originalLabel: stopLabel, candidateId: identity, order: ids, stops: publishedStops };
     setStopEditPending(true);
     setDayEdit(edit);
     setExpandedStopKey(null);
@@ -3117,18 +3127,19 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // ("Replaced: Skajs → Stadsmissionen"), one line beside the line it changed.
   let stopEditFeedbackMessage: ReactNode = null;
   if (stopEditFeedback) {
-    const { action, originalLabel, replacementLabel, reordered } = stopEditFeedback;
+    const { action, originalLabel, replacementLabel, reordered, lost } = stopEditFeedback;
     const lead = (sv: string, en: string) => <span className="font-bold text-parranda-ink">{t(sv, en)}: </span>;
     // The server may re-walk the day around the change; a receipt that names
     // only the swap would hide that the other stops moved. The phrase stays
     // whole when the line wraps ("ändrad" alone on a line reads as a stray word).
     const moved = reordered ? <> · <span className="whitespace-nowrap">{t("ordningen ändrad", "order changed")}</span></> : null;
+    const gone = lost.length > 0 ? <> · {t(`${lost.join(", ")} kunde inte vara kvar`, `${lost.join(", ")} could not stay`)}</> : null;
     if (action === "remove") {
-      stopEditFeedbackMessage = <>{lead("Borttaget", "Removed")}{originalLabel}{moved}</>;
+      stopEditFeedbackMessage = <>{lead("Borttaget", "Removed")}{originalLabel}{moved}{gone}</>;
     } else if (replacementLabel) {
-      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel} → {replacementLabel}{moved}</>;
+      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel} → {replacementLabel}{moved}{gone}</>;
     } else {
-      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel}{moved}</>;
+      stopEditFeedbackMessage = <>{lead("Bytt", "Replaced")}{originalLabel}{moved}{gone}</>;
     }
   }
   const [dayChangeLine, dayRouteChange] = useMemo(() => {
@@ -3141,7 +3152,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         return preset ? String(lang === "en" ? preset.en : preset.sv).split(" · ")[0] : key;
       },
       pickLabel: (key: string) => pickLabel(key, lang),
-      dayLabel: (offset: number, date?: string | null) => (offset === 0 ? t("Idag", "Today") : offset === 1 ? t("Imorgon", "Tomorrow")
+      dayLabel: (stored: number, date?: string | null, offset = (date ? offsetOfDate(date) : null) ?? stored) => (offset === 0 ? t("Idag", "Today") : offset === 1 ? t("Imorgon", "Tomorrow")
         : date ? liveDateLabel(date, lang) : t("Annan dag", "Another day")),
     };
     // The Adjust panel says only what the route did: the inputs are the chips
@@ -3154,7 +3165,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // rebuilding, rebuilt (and what the route did), or failed.
   const adjustSummary = dayChange && phase === "done" && !dayIsStale ? dayRouteChange.join(" · ") : "";
   // Stops the reader kept that the day on screen now answers, named first.
-  const keptNames: string[] = dayChange?.summary.pinned ?? [];
+  // By the name the card shows, which may not be the one on the sign.
+  const keptNames: string[] = (dayChange?.summary.pinned ?? []).map((name) =>
+    stopTitleText(routeStops.find((stop: any) => (stop?.label || stop?.name) === name) ?? { label: name }, lang));
   const adjustRebuild: AdjustRebuild =
     staleNotice === "updating"
       ? { state: "updating" }
@@ -3479,6 +3492,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         chosenDate={navigationDateIsoRef.current ?? freezeComposeDateIso({ dayOffset })}
         dayWindow={dayWindow}
         onSetHours={chooseHours}
+        placeTime={planHours}
         moodLabel={moodLabel}
         walkLabel={walkLabel}
         adjustOpen={adjustOpen}
@@ -3554,16 +3568,22 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const tripDays = publicReference || !canUpdateSaved ? [] : otherDaysHere(savedDays, { anchorKey: tripAnchorKey, dateIso: tripEntry?.dateIso });
   const tripNote = tripDays.length > 0 && (
     <TripNote t={t} lang={lang} days={tripDays} avoided={tripEntry?.inputs?.avoidedDates ?? []} allowed={reusePlannedAt === tripAnchorKey} stops={routeStops}
+      keptIds={[...appliedPins.map((pin) => pin.id), ...(dayEdit?.retained_candidate_ids ?? [])]}
       pending={stopEditPending || staleNotice === "updating"} onReuse={(allow) => {
         const next = allow ? tripAnchorKey : null;
-        if (next === reusePlannedAt) resolveAndRun().catch(() => {});
-        else setReusePlannedAt(next);
+        if (next !== reusePlannedAt) { setReusePlannedAt(next); return; }
+        // Straight to a rebuild, so the day it replaces is remembered here.
+        undoBaselineRef.current = isUndoableDay(lastEntryRef.current)
+          ? { entry: lastEntryRef.current!, anchorKey: displayedAnchorKeyRef.current } : null;
+        resolveAndRun().catch(() => {});
       }} />
   );
   // What the day's tables leave unsaid about the reader's food needs.
   const foodNote = foodNeedNote(primaryRoute?.main_stops, safeResponse?.agnostic_route_output_experiment?.food_needs, lang);
-  const dayNotes = (foodNote || receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
+  const endNotes = dayEndNotes(routeStops, planHours, lang);
+  const dayNotes = (foodNote || endNotes.length > 0 || receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
     <>
+      {endNotes.map((note) => <p key={note} data-end-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{note}</p>)}
       {foodNote && <p data-food-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{foodNote}</p>}
       {receiptShown && dayChange && (
         <div role="status" className="flex items-start gap-2">

@@ -84,9 +84,15 @@ function mergeVisitFacts(left, right, disputed = new Set()) {
   return { facts: normalizeVisitFacts(facts), conflicts };
 }
 
-/** 0 when every need is stated; each unstated need adds 1, a stated "no" 2. */
+/**
+ * 0 when every need is stated; each unstated need adds 1. A table that states
+ * a "no" to any of them cannot serve this reader, whatever else it has, and
+ * comes after every table that says nothing.
+ */
 function foodNeedRank(facts, needs) {
-  return needs.reduce((sum, need) => sum + { stated: 0, unstated: 1, denied: 2 }[foodNeedAnswer(facts, need)], 0);
+  const answers = needs.map(need => foodNeedAnswer(facts, need));
+  const denied = answers.filter(answer => answer === "denied").length;
+  return denied ? needs.length + denied : answers.filter(answer => answer === "unstated").length;
 }
 
 module.exports = { VISIT_FACT_VALUES, normalizeVisitFacts, osmVisitFacts, overtureVisitFacts, withSourcePrice,

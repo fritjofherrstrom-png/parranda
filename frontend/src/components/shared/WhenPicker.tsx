@@ -62,14 +62,17 @@ const halfHours = (from: number, to: number) => Array.from({ length: Math.floor(
 });
 
 /** When the day may start and when the traveller must be done. Either may stay open. */
-export function HoursPicker({ lang, value, isToday, onChange, ring = "" }: {
+export function HoursPicker({ lang, value, isToday, now = null, onChange, ring = "" }: {
   lang: Lang;
   value: DayWindow | null;
   isToday: boolean;
+  /** The place's own clock when the day is today: hours already gone are no choice. */
+  now?: string | null;
   onChange: (next: DayWindow | null) => void;
   ring?: string;
 }) {
   const t = (sv: string, en: string) => (lang === "sv" ? sv : en);
+  const gone = isToday ? clockMinutes(now) : null;
   const start = value?.start ?? null, end = value?.end ?? null;
   const set = (next: DayWindow) => onChange(normalizeDayWindow(next)
     // A start moved past the end leaves the end open rather than an impossible day.
@@ -86,8 +89,9 @@ export function HoursPicker({ lang, value, isToday, onChange, ring = "" }: {
   );
   return (
     <div className="flex gap-2 sm:max-w-xs">
-      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(6 * 60, 21 * 60), (next) => set({ start: next, end }))}
-      {field(t("Klar senast", "Done by"), end, t("Öppet slut", "Open"), halfHours(Math.max(8 * 60, (clockMinutes(start) ?? 0) + 60), 23 * 60 + 30), (next) => set({ start, end: next }))}
+      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(6 * 60, 21 * 60).filter((time) => gone === null || (clockMinutes(time) ?? 0) > gone), (next) => set({ start: next, end }))}
+      {field(t("Klar senast", "Done by"), end, t("Öppet slut", "Open"), halfHours(Math.max(8 * 60, (clockMinutes(start) ?? 0) + 60), 23 * 60 + 30)
+        .filter((time) => gone === null || (clockMinutes(time) ?? 0) >= gone + 60), (next) => set({ start, end: next }))}
     </div>
   );
 }

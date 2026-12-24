@@ -485,11 +485,10 @@ test('a seven-stop replacement explains its unsupported bound without changing t
   assert.equal(button(h, 'Remove').disabled, false);
 });
 
-for (const position of [false, true]) for (const action of ['Remove', 'Replace']) test(`${action} on a restored ${position ? 'position' : 'typed'} snapshot explains rebuilding before entering pending`, async t => {
-  let h = await completed(t, { teardown: false, publishedStops: initialStops.slice(0, 2), ...(position ? {
+for (const action of ['Remove', 'Replace']) test(`${action} on a restored position snapshot explains rebuilding before entering pending`, async t => {
+  let h = await completed(t, { teardown: false, publishedStops: initialStops.slice(0, 2),
     url: 'http://localhost/anywhere?anchor=near&lang=en',
-    sessionStorage: { 'parranda:anchor:coords': { lat: 59.3326, lng: 18.0649 } },
-  } : {}) });
+    sessionStorage: { 'parranda:anchor:coords': { lat: 59.3326, lng: 18.0649 } } });
   t.after(() => h?.unmount());
   const saved = h.readStorage(LAST);
   await h.unmount(); h = null;
@@ -506,6 +505,28 @@ for (const position of [false, true]) for (const action of ['Remove', 'Replace']
   assert.deepEqual(h.readStorage(LAST), saved);
   assert.equal(button(h, 'Replace').disabled, false);
   assert.equal(button(h, 'Remove').disabled, false, 'no request means no permanent pending lock');
+});
+
+// A saved day from a typed place holds everything its rebuild needs, so a stop
+// can be changed in it at once, and Undo gives the saved day back.
+for (const action of ['Remove', 'Replace']) test(`${action} on a restored typed snapshot changes the day directly`, async t => {
+  let h = await completed(t, { teardown: false, publishedStops: initialStops.slice(0, 3) });
+  t.after(() => h?.unmount());
+  const saved = h.readStorage(LAST);
+  await h.unmount(); h = null;
+  h = await mountPlanner({ url: 'http://localhost/anywhere?restore=last&lang=en', storage: { [LAST]: saved } });
+  assert.equal(routeCalls(h).length, 0, 'opening a saved day asks for nothing');
+  await expandMuseum(h); await click(h, action); await h.clock.advance(500);
+  assert.equal(routeCalls(h).length, 1);
+  const { body } = routeCalls(h)[0];
+  assert.deepEqual(body.dates, [DATE]);
+  assert.equal(body.day_edit.action, action.toLowerCase());
+  assert.equal(body.day_edit.retained_candidate_ids.length, 2);
+  const next = action === 'Remove' ? initialStops.slice(1, 3) : [{ ...initialStops[0], id: 'archive', label: 'Fixture Archive' }, ...initialStops.slice(1, 3)];
+  await h.fetchMock.respond(routeCalls(h)[0], response(next, dayPolicy.dayEditOutcome(body.day_edit, next)));
+  assert.match(h.text(), action === 'Remove' ? /Removed/ : /Replaced/);
+  await click(h, 'Undo'); await h.clock.advance(500);
+  assert.deepEqual(h.readStorage(LAST), saved);
 });
 
 for (const error of ['busy', 'rate_limited']) for (const action of ['Remove', 'Replace']) test(`${error} during ${action} retains the published answer and Undo without claiming success`, async t => {

@@ -70,7 +70,8 @@ export function stopHoursUnknown(stop) {
 const SHUT_EARLY_WEEK = new Set(["museum", "gallery", "shop", "bookshop", "vintage-shop", "market", "library"]);
 /** Shops rest on Sundays and museums on Mondays in many places: then missing hours are worth seeing before the walk. */
 export function hoursWorthChecking(stop, date) {
-  if (!stopHoursUnknown(stop) || !SHUT_EARLY_WEEK.has(String(stop?.type || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return false;
+  // Regular hours shown beside an unconfirmed holiday are not unknown ones.
+  if (!stopHoursUnknown(stop) || selectedDayHoursLabel(stop?.selected_day_hours, "en") || !SHUT_EARLY_WEEK.has(String(stop?.type || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return false;
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   return day === 0 || day === 1;
 }

@@ -7,12 +7,17 @@
  * visited ones of that kind stay, so a second day in a small town is a whole
  * day. Subtractive only, like the exclusions (excluded-candidates.js).
  */
+const { distanceKm } = require("./candidate-reach-policy");
+const { evaluateOperationalViability } = require("../place-candidates/operational-viability");
 const { parseExcludedCandidateIds, withoutExcludedCandidates } = require("./excluded-candidates");
 
 // A week or two of saved days.
 const MAX_VISITED_IDS = 120;
-// Enough others of the same kind that the day still has a choice.
+// Enough others of the same kind that the day still has a choice: as many as
+// the other days took, at least two, and four are always enough.
+const FEWEST_OTHERS = 2;
 const MIN_OTHERS = 4;
+const SAME_PLACE_KM = 0.2;
 
 const parseVisitedCandidateIds = value => {
   const raw = Array.isArray(value) ? value : [];
@@ -21,16 +26,39 @@ const parseVisitedCandidateIds = value => {
   return [...new Set(ids)].slice(0, MAX_VISITED_IDS);
 };
 
-/** The visited places that can be left out of these records. */
+const idOf = record => String(record?.id ?? "");
+const foldedName = record => String(record?.name ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const wikidataOf = record => [idOf(record), ...(Array.isArray(record?.sources) ? record.sources.map(source => String(source?.url ?? "")) : [])]
+  .map(value => /(?:^wikidata-|wikidata\.org\/(?:wiki|entity)\/)(Q\d+)$/.exec(value)?.[1]).find(Boolean) || null;
+
+// The sources are not merged yet here: one museum may be three records. The same
+// one under another source's id is the visited museum, not one more to go to.
+function samePlace(a, b) {
+  const known = wikidataOf(a);
+  if (known && known === wikidataOf(b)) return true;
+  if (!foldedName(a) || foldedName(a) !== foldedName(b)) return false;
+  return ![a.lat, a.lng, b.lat, b.lng].every(Number.isFinite) || distanceKm(a, b) <= SAME_PLACE_KM;
+}
+// A place the day could really use: open for business, and not known from an encyclopedia alone.
+const usable = record => evaluateOperationalViability({ candidate: record }).route_eligible !== false &&
+  !(Array.isArray(record?.sources) && record.sources.length && record.sources.every(source => source?.family === "open_knowledge"));
+
+/** The visited places, under every id they have here, that can be left out of these records. */
 function visitedToLeaveOut(records, visitedIds) {
-  const visited = new Set(visitedIds);
-  if (!visited.size || !Array.isArray(records)) return new Set();
-  const others = new Map();
-  for (const record of records) {
-    if (!visited.has(String(record?.id ?? ""))) others.set(record?.type, (others.get(record?.type) || 0) + 1);
+  const ids = new Set(visitedIds);
+  if (!ids.size || !Array.isArray(records)) return new Set();
+  const asked = records.filter(record => ids.has(idOf(record)));
+  const visited = records.filter(record => asked.some(other => other === record || samePlace(record, other)));
+  const known = new Set(visited);
+  const leaveOut = new Set();
+  for (const type of new Set(visited.map(record => record.type))) {
+    const distinct = list => list.reduce((kept, record) => (kept.some(other => samePlace(record, other)) ? kept : [...kept, record]), []);
+    const others = distinct(records.filter(record => record?.type === type && !known.has(record) && usable(record)));
+    const taken = distinct(asked.filter(record => record.type === type)).length;
+    if (others.length < Math.min(MIN_OTHERS, Math.max(FEWEST_OTHERS, taken))) continue;
+    for (const record of visited) if (record.type === type) leaveOut.add(idOf(record));
   }
-  return new Set(records.filter(record => visited.has(String(record?.id ?? "")) && (others.get(record.type) || 0) >= MIN_OTHERS)
-    .map(record => String(record.id)));
+  return leaveOut;
 }
 
 function preferringUnvisited(loader, visitedIds) {
@@ -44,4 +72,13 @@ function preferringUnvisited(loader, visitedIds) {
   return wrapped;
 }
 
-module.exports = { MIN_OTHERS, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut };
+/** Tells the place sources what the reader holds on to, so that none of them drops it for a better one. */
+function holding(loader, heldIds) {
+  const heldCandidateIds = [...(heldIds || [])];
+  if (typeof loader !== "function" || !heldCandidateIds.length) return loader;
+  const wrapped = (request, ...rest) => loader({ ...request, heldCandidateIds }, ...rest);
+  if (typeof loader.enrichSelected === "function") wrapped.enrichSelected = loader.enrichSelected.bind(loader);
+  return wrapped;
+}
+
+module.exports = { MIN_OTHERS, holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut };

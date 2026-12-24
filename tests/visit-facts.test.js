@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mapOsmElement } = require('../server/place-candidates/open-data-loader');
 const { mapOvertureRow } = require('../server/place-candidates/overture-source');
-const { normalizeVisitFacts } = require('../server/place-candidates/visit-facts');
+const { normalizeVisitFacts, foodNeedRank } = require('../server/place-candidates/visit-facts');
 const { resolveCandidateIdentity } = require('../server/candidates/entity-resolution');
 const { compose, record, rows } = require('./helpers/day-composition-fixtures');
 
@@ -159,4 +159,12 @@ test('a table that states the need does not pull the meal out of the walking day
   const far = [...supply(null).filter(row => row.id !== 'stated'), { ...record('far', 'restaurant', 0, { visit_facts: { vegan: fact('yes') } }), lat: 55.7 }];
   const day = await compose(far, ['food', 'culture'], { dayRhythm: 'balanced', foodNeeds: ['vegan'] });
   assert.ok(mealIds(day).length > 0 && !mealIds(day).includes('far'));
+});
+
+test("a table that says no to one need comes after every table that says nothing", () => {
+  const needs = ["vegetarian", "gluten_free"];
+  const mixed = foodNeedRank({ vegetarian: fact("yes"), gluten_free: fact("no") }, needs);
+  assert.ok(mixed > foodNeedRank({}, needs));
+  assert.ok(foodNeedRank({ vegetarian: fact("no"), gluten_free: fact("no") }, needs) > mixed);
+  assert.equal(foodNeedRank({ vegetarian: fact("yes"), gluten_free: fact("yes") }, needs), 0);
 });

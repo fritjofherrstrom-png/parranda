@@ -12,7 +12,8 @@ test('a second day leaves out places already planned, unless too few of their ki
   const kept = await preferringUnvisited(loader, ['museum-0', 'museum-1', 'only-table'])();
   assert.deepEqual(ids(kept), ['museum-2', 'museum-3', 'museum-4', 'museum-5', 'only-table']);
   assert.equal(kept.loader_status, 'ok');
-  assert.equal((await preferringUnvisited(loader, ['museum-0', 'museum-1', 'museum-2'])()).length, 7, 'three others are not a choice');
+  assert.equal((await preferringUnvisited(loader, ['museum-0', 'museum-1', 'museum-2'])()).length, 4, 'three others match the three already seen');
+  assert.equal((await preferringUnvisited(loader, ['museum-0', 'museum-1', 'museum-2', 'museum-3'])()).length, 7, 'two others do not replace four');
   assert.equal(preferringUnvisited(loader, []), loader);
 });
 
@@ -23,6 +24,18 @@ test('two days in the same place share nothing they need not share', async () =>
   const second = await compose(records, ['culture', 'food'], { dayRhythm: 'balanced', openDataLoader: load });
   assert.equal(second.stops.length, first.stops.length);
   assert.deepEqual(ids(second.stops).filter(id => ids(first.stops).includes(id)), []);
+});
+
+test('one place from two sources is one place: seen once is seen, and it is no other place to go', async () => {
+  const at = (id, index, extra) => record(id, 'museum', index, { name: `Museum ${index}`, ...extra });
+  const wiki = index => ({ sources: [{ provider: 'wikidata', family: 'open_knowledge', tier: 'inferred', url: `https://www.wikidata.org/wiki/Q${index + 1}` }] });
+  const osm = index => ({ sources: [{ provider: 'osm', family: 'map', tier: 'inferred', url: `https://www.openstreetmap.org/node/${index}` }, ...wiki(index).sources] });
+  const twins = count => Array.from({ length: count }, (_, i) => [at(`osm-node-${i}`, i, osm(i)), at(`wikidata-Q${i + 1}`, i, { ...wiki(i), name: `Musée ${i}` })]).flat();
+  const seen = ['osm-node-0', 'osm-node-1', 'osm-node-2'];
+  assert.deepEqual(ids(await preferringUnvisited(async () => twins(3), seen)()), ids(twins(3)), 'their own twins are no other museums');
+  assert.deepEqual(ids(await preferringUnvisited(async () => twins(7), seen)()), ids(twins(7).slice(6)), 'the twins leave with them');
+  const closed = Array.from({ length: 4 }, (_, i) => at(`shut-${i}`, i + 5, { operational_status: 'inactive' }));
+  assert.equal((await preferringUnvisited(async () => [...twins(3), ...closed], seen)()).length, 10, 'closed museums are no choice');
 });
 
 test('only ids are read, and only so many', () => {

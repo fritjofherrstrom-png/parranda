@@ -28,7 +28,7 @@
  */
 
 const { buildEngineContext } = require("../pulse-engine/context");
-const { EARLIEST_START, SHORTEST_WINDOW, clockMinutes, normalizeDayWindow } = require("../../shared/day-window.mjs");
+const { SHORTEST_WINDOW, clockMinutes, normalizeDayWindow } = require("../../shared/day-window.mjs");
 const goldenHourGenerator = require("../pulse-engine/generators/golden-hour");
 const cityRhythmGenerator = require("../pulse-engine/generators/city-rhythm");
 const { interpretWeatherForDayflow } = require("../pulse-sources/weather-context-provider");
@@ -295,6 +295,7 @@ async function resolveAgnosticContext({
       // The traveller's own hours, when they still apply. `now` stays the clock's.
       ...(plan.start ? { plan_date: date, plan_start: plan.start } : {}),
       ...(plan.end ? { plan_end: plan.end } : {}),
+      ...(plan.endPassed ? { plan_end_passed: plan.endPassed } : {}),
     },
     weather: { status: weatherStatus, read: weatherRead },
     computed_signals: computedSignals,
@@ -323,13 +324,13 @@ async function resolveAgnosticContext({
   };
 }
 
-const DEFAULT_START = 10 * 60;
 const clockLabel = minute => `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}`;
 
 /**
  * The traveller's window as it applies to this date. A start that has passed
- * today gives way to now; an end that has passed is no end. A day with only an
- * end begins at ten, or three hours before it.
+ * today gives way to now; an end that has passed is no end. An end alone says
+ * nothing about the start: the day is planned from the usual one
+ * (mealtimes.js), and nobody is told they said it.
  */
 function planningWindow(value, date, nowIso) {
   const window = normalizeDayWindow(value);
@@ -338,10 +339,12 @@ function planningWindow(value, date, nowIso) {
   const today = nowIso.slice(0, 10) === date;
   const now = Number(nowIso.slice(11, 13)) * 60 + Number(nowIso.slice(14, 16));
   const end = clockMinutes(window.end);
-  const asked = clockMinutes(window.start) ?? (today || end === null ? null : Math.max(EARLIEST_START, Math.min(DEFAULT_START, end - 180)));
+  const asked = clockMinutes(window.start);
   const start = asked !== null && !(today && asked <= now) ? asked : null;
-  return { start: start === null ? null : clockLabel(start),
-    end: end !== null && end - (start ?? now) >= SHORTEST_WINDOW / 2 ? window.end : null };
+  const fits = end !== null && (start === null && !today || end - (start ?? now) >= SHORTEST_WINDOW / 2);
+  return { start: start === null ? null : clockLabel(start), end: fits ? window.end : null,
+    // Said, never dropped in silence: the reader still sees the hour they chose.
+    ...(end !== null && !fits ? { endPassed: window.end } : {}) };
 }
 
 /** `{ date, nowLocalIso, endMinute }` for the planned day, from the context's time block; null when it has no start. */

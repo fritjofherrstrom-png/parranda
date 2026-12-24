@@ -48,7 +48,7 @@ const {
   parsePinnedCandidateIds,
   summarizePinnedOutcome,
 } = require("./planner/pinned-candidates");
-const { parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
+const { holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
 const withoutVisited = (records, ids) => { const out = visitedToLeaveOut(records, ids); return records.filter(record => !out.has(String(record.id))); };
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
@@ -2147,7 +2147,7 @@ function buildApp({
         }) } : {};
       const publicationLoader = loader => dayPublication ? dayPublication.observeLoader(loader) : loader;
       let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
-        publicationLoader(lifecycle ? lifecycleLoader(openDataLoader, lifecycle, snapshotOptions) : openDataLoader),
+        holding(publicationLoader(lifecycle ? lifecycleLoader(openDataLoader, lifecycle, snapshotOptions) : openDataLoader), heldIds),
         excludedCandidateIds,
       ), visitedCandidateIds);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
@@ -2495,7 +2495,7 @@ function buildApp({
         : [];
       if (lifecycle && curatedCandidates.length) {
         scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
-          publicationLoader(lifecycleLoader(openDataLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })),
+          holding(publicationLoader(lifecycleLoader(openDataLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
           excludedCandidateIds,
         ), visitedCandidateIds);
       }
