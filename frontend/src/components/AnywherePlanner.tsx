@@ -3558,7 +3558,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           primaryRoute={primaryRoute}
           date={shownDate}
           eveningIsTonight={eveningIsTonight}
-          holiday={holidayName(shownDate, liveEvents, lang)}
+          holiday={holidayName(shownDate, liveEvents, lang, safeResponse?.agnostic_route_output_experiment?.intake?.resolved?.country_code)}
           weatherSummary={safeResponse?.days?.[0]?.weather_summary ?? null}
           titleAction={<ChangePlaceLink t={t} lang={lang} onChangePlace={cancelActivePlannerForNavigation} />}
           controls={anchorCard}

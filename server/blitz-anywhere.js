@@ -297,7 +297,7 @@ async function buildAnywhereBlitzDecision({
       ...(candidateLoad.dataset ? { external_provider: { dataset: candidateLoad.dataset } } : {}),
       evaluateCandidateAvailability: ({ candidate }) =>
         feastDayAvailability(evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow || {}),
-          buildSelectedDayHoursFact(candidate.opening_hours, availabilityWindow || {}), trustedContext.date),
+          buildSelectedDayHoursFact(candidate.opening_hours, availabilityWindow || {}), trustedContext.date, resolved.placeContext?.country_code),
       resolveNowContext: trustedNowContext,
       resolveTimeBand: () => trustedContext.timeBand,
     },

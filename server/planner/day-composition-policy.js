@@ -309,7 +309,8 @@ function orderBalancedDay(request) {
   const wanted = normalizeUserIntents(preferences).intents;
   const mayReorder = strictEdit || meals || sourceWindows || (arrivals?.conflictStops(stops).length || 0) > 0 ||
     (wanted.length >= 2 && stops.some(isMeal) && !stops.every(isMeal));
-  const room = candidate => [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate)];
+  const room = candidate => [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate),
+    0 - mealtimes.atNight(candidate).length];
   const givenRoom = mealtimes ? room(stops) : null;
   if (!mayReorder && !givenRoom?.some(value => value < 0)) return unchanged;
   const chosen = new Set([...(Array.isArray(pinnedIds) ? pinnedIds : []),
@@ -360,7 +361,7 @@ function orderBalancedDay(request) {
   for (const candidate of orders(stops)) {
     const km = chainKm(candidate);
     if (!withinOrderGuard(km, baseKm)) continue;
-    // When only a short visit started this, an order has to give it time.
+    // When only a short or a late visit started this, an order has to mend it.
     if (!mayReorder && compare(room(candidate), givenRoom) <= 0) continue;
     const nextScore = score(candidate);
     if (compare(nextScore, best.score) <= 0) continue;
@@ -428,9 +429,10 @@ function orderBalancedDay(request) {
   // The same holds at the pace the page shows: a museum no order reaches in
   // time to go in leaves a day that still has three stops without it. One
   // at a time, since each that leaves brings the next ones forward. The only
-  // place for something the reader asked for stays.
+  // place for something the reader asked for stays. The same goes for a museum that
+  // publishes no hours, reached after seven in the evening.
   if (best.stops.length > 3) {
-    const late = tooLate(best.stops).find(stop => !chosen.has(String(stop.id)) && !interestsLost(best.stops, [stop]));
+    const late = [...tooLate(best.stops), ...(mealtimes ? mealtimes.atNight(best.stops) : [])].find(stop => !chosen.has(String(stop.id)) && !interestsLost(best.stops, [stop]));
     if (late) return orderedWithout([late], best.stops.filter(stop => stop !== late));
   }
   if (arrivals && !dayEdit && Array.isArray(alternatives) && alternatives.length) {

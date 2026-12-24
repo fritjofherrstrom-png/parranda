@@ -1107,6 +1107,7 @@ function calendarDayAvailability(record, { date, context, window }) {
     timezone: context?.timezoneKnown ? context.contextBlock?.time?.timezone : null,
     availabilityWindow: window,
     now: Number.isFinite(context?.calendarObservedNow) ? context.calendarObservedNow : NaN,
+    country: context?.countryCode || null,
   });
   if (!projected) return null;
   let fact = projected.selected_day_hours;
@@ -1137,7 +1138,7 @@ function withCandidateHours(composition, snapshot, requestedDate) {
       continue;
     }
     const closure = window ? operatorClosureForWindow(record, window) : null;
-    const fact = closure?.selected_day_hours || (window ? feastDayHours(buildSelectedDayHoursFact(record.opening_hours, window), date) :
+    const fact = closure?.selected_day_hours || (window ? feastDayHours(buildSelectedDayHoursFact(record.opening_hours, window), date, ctx.countryCode) :
       isAlwaysClosedOpeningHours(record.opening_hours) ? { status: 'closed', all_day: false, windows: [] } : null);
     if (!fact) continue;
     const source = record.opening_hours_source;
@@ -1301,6 +1302,7 @@ async function composeAgnosticRouteOutputCore({
   clock = null,
   trustedTimezone = null,
   placeLabel = null,
+  countryCode = null,
   anchorMode = "unknown",
   spatialScope = null,
   // Synthesis backend. "engine" routes the admitted candidates through the
@@ -1393,7 +1395,11 @@ async function composeAgnosticRouteOutputCore({
         cityLabel: agnosticContext.label,
       })
     : null;
-  if (ctx && retainedContext === undefined) ctx.calendarObservedNow = calendarObservedNow;
+  if (ctx && retainedContext === undefined) {
+    ctx.calendarObservedNow = calendarObservedNow;
+    // Resolver-attested only: which country's holidays this day may be.
+    ctx.countryCode = countryCode;
+  }
   if (typeof onRetainComposition === 'function') onRetainComposition({ records: resolvedTrusted.trustedRecords, context: ctx, date: effectiveDate });
 
   // Rhythm owns day depth; the number of requested interests must not cut
@@ -1454,8 +1460,8 @@ async function composeAgnosticRouteOutputCore({
           if(closure)return closure;
           if (typeof candidate?.opening_hours !== "string") return null;
           const weekly = buildSelectedDayHoursFact(candidate.opening_hours, availabilityWindow);
-          const availability = feastDayAvailability(evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow), weekly, effectiveDate);
-          const selectedDayHours = feastDayHours(weekly, effectiveDate);
+          const availability = feastDayAvailability(evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow), weekly, effectiveDate, ctx.countryCode);
+          const selectedDayHours = feastDayHours(weekly, effectiveDate, ctx.countryCode);
           const source = candidate.opening_hours_source;
           return selectedDayHours
             ? { ...availability, selected_day_hours: {

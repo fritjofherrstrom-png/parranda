@@ -140,7 +140,7 @@ const fields = {
   Day: { date: r('date'), primary_route: rule('PrimaryRoute',true,true), experimental_agnostic_route_applied: o('bool'),
     experimental_agnostic_day: o('bool'), source: o('string'), manual_empty_day: o('bool'), dayflow_context: n('Dayflow'), weather_summary: n('DayWeatherSummary') },
   IntakeResolved: { label: r('label500'), place_ref: r('placeRef'), confidence: r('string'), provenance: n('string'), attribution: n('string'),
-    license: n('string'), timezone: n('string') },
+    license: n('string'), timezone: n('string'), country_code: o('string') },
   Intake: { mode: r(enumeration('place')), status: r(enumeration('resolved')), resolved: r('IntakeResolved') },
   Promotion: { readiness: r('string'), promote: r('bool'), qualifying_caps: r(array('string')), disqualifying_caps: r(array('string')),
     unmet_requested_intents: r(array('string')), reasons: r(array('string')), blocked_caps: r(array('string')) },

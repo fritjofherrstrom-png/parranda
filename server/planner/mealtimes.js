@@ -14,6 +14,8 @@ const INDOOR = new Set(['museum', 'gallery', 'castle', 'palace', 'church', 'mosq
 const ONLY_INSIDE = new Set(['museum', 'gallery', 'library']);
 const MEALTIMES = [[11 * 60 + 15, 14 * 60 + 30], [17 * 60 + 30, 21 * 60 + 15]];
 const SIGHTS_END = 17 * 60;
+// Later than this a museum that publishes no hours is a guess nobody should walk on.
+const MUSEUMS_SHUT = 19 * 60;
 const EVENING_FROM = 18 * 60;
 // Home before the kitchens and the last trams are: a table, then a stop about
 // every forty minutes, the walk included.
@@ -24,6 +26,9 @@ const stay = type => TABLES.has(type) ? 60 : type === 'museum' ? 75 : INDOOR.has
 // The engine's own stops carry `kind`; the published ones `type`.
 const typeOf = stop => String(stop?.kind || stop?.type || '');
 const hoursKnown = stop => (stop?.selectedDayHours ?? stop?.selected_day_hours)?.status === 'known';
+
+const unproven = stop => ONLY_INSIDE.has(typeOf(stop)) && !hoursKnown(stop) &&
+  !planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
 
 // An hour is worth going in for; the arrival model's own minimum is shorter.
 const PROPER_VISIT = 60;
@@ -41,24 +46,26 @@ const roomForVisit = (stop, at, most) => {
 function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) {
   const startMinute = dayStartMinute(mealContext);
   if (startMinute === null || !stops.some(stop => TABLES.has(typeOf(stop)) ||
-      planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours))) return null;
-  const without = (candidate, most) => {
+      planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours) || unproven(stop))) return null;
+  const without = (candidate, hasRoom) => {
     let at = startMinute, previous = start;
     return candidate.filter(stop => {
       at += (previous && legMinutes(previous, stop)) || 0;
-      const room = roomForVisit(stop, at, most);
+      const room = hasRoom(stop, at);
       at += stay(typeOf(stop));
       previous = stop;
       return !room;
     });
   };
-  const cutShort = candidate => without(candidate, () => PROPER_VISIT).length;
+  const cutShort = candidate => without(candidate, (stop, at) => roomForVisit(stop, at, () => PROPER_VISIT)).length;
   return {
     // Visits that would end at the closing door, at the page's usual stays.
     cutShort,
     // Museums and the like that this order reaches, at those stays, with no
     // time left to go in. A table or a church is still somewhere to pass.
-    tooLate: candidate => without(candidate, shortestVisit).filter(stop => ONLY_INSIDE.has(typeOf(stop))),
+    tooLate: candidate => without(candidate, (stop, at) => roomForVisit(stop, at, shortestVisit)).filter(stop => ONLY_INSIDE.has(typeOf(stop))),
+    // Museums and the like without known hours that this order reaches at night.
+    atNight: candidate => without(candidate, (stop, at) => !unproven(stop) || at < MUSEUMS_SHUT),
     // [tables away from mealtimes, or sharing one; indoor sights of unknown
     // hours reached in the evening], both negated.
     score(candidate) {

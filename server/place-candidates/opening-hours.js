@@ -137,18 +137,19 @@ function normalizeSelectedDayHoursFact(value) {
 }
 
 // A weekly schedule says when a place is usually open, not that it keeps those
-// hours on Christmas Eve. On a feast day they become the ordinary hours of an
+// hours on Christmas Eve, or on the country's own holidays when the country is
+// known. On a feast day they become the ordinary hours of an
 // unconfirmed day. Open around the clock and closed that weekday stay as said.
-function feastDayHours(fact, date) {
-  if (fact?.status !== 'known' || fact.all_day || !isFeastDay(date)) return fact;
+function feastDayHours(fact, date, country = null) {
+  if (fact?.status !== 'known' || fact.all_day || !isFeastDay(date, country)) return fact;
   return { ...fact, status: 'unknown', windows: [], ordinary_status: 'known',
     ordinary_windows: fact.windows, uncertainty: 'holiday_exceptions' };
 }
 
 const FEAST_DAY_UNCONFIRMED = 'opening_hours_holiday_unconfirmed';
 
-function feastDayAvailability(availability, fact, date) {
-  return availability?.eligible === true && feastDayHours(fact, date) !== fact
+function feastDayAvailability(availability, fact, date, country = null) {
+  return availability?.eligible === true && feastDayHours(fact, date, country) !== fact
     ? unknown(FEAST_DAY_UNCONFIRMED) : availability;
 }
 

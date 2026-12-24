@@ -103,6 +103,12 @@ function trustedPlaceContext(value) {
   return Object.keys(out).length ? out : null;
 }
 
+// Public only so the page can name the country's own holidays.
+function countryOf(adminContext) {
+  const code = trustedPlaceContext(adminContext)?.country_code;
+  return code ? { country_code: code } : {};
+}
+
 // One trusted place became the anchor: its coordinates, private discovery
 // context and scope, and the public intake block the response carries.
 function anchoredOn(best, { mode, placeQuery, selectionId, candidatesConsidered }) {
@@ -122,6 +128,7 @@ function anchoredOn(best, { mode, placeQuery, selectionId, candidatesConsidered 
         label: best.label || null,
         lat,
         lng,
+        ...countryOf(best.admin_context),
         confidence: best.confidence ?? null,
         provenance: best.provenance || null,
         attribution: typeof best.attribution === "string" && best.attribution.trim() ? best.attribution.trim() : null,
@@ -331,6 +338,7 @@ async function resolveAgnosticIntake({
           license: typeof coordinateContext?.license === "string"
             ? coordinateContext.license
             : null,
+          ...countryOf(coordinateContext?.admin_context),
           timezone: typeof coordinateContext?.timezone === "string" && coordinateContext.timezone.trim()
             ? coordinateContext.timezone.trim()
             : null,
@@ -446,6 +454,7 @@ async function resolveAgnosticIntake({
         label: best.label || null,
         lat,
         lng,
+        ...countryOf(best.admin_context),
         confidence: best.confidence ?? null,
         provenance: best.provenance || null,
         // #263 — forward compact attribution/license when the resolver supplies

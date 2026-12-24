@@ -2637,6 +2637,7 @@ function buildApp({
         // unresolved place (or explicit coords with no trusted label) falls back
         // to neutral "this place"/"platsen" inside the prose builder.
         placeLabel: intake.resolved?.label || null,
+        countryCode: placeContext?.country_code || null,
         anchorMode: intake.mode,
         spatialScope,
         synthesizeVia: useEngineCompose ? "engine" : "legacy",

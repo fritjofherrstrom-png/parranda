@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { buildSelectedDayHoursFact, evaluateOpeningHoursForWindow, feastDayAvailability, feastDayHours, normalizeSelectedDayHoursFact, planningWindows } =
   require('../server/place-candidates/opening-hours');
 const { arrivalStatus, closureAtArrival, minimumStayMinutes } = require('../server/planner/arrival-estimate');
-const { feastName, isFeastDay } = require('../shared/feast-days.mjs');
+const { FEAST_COUNTRIES, feastName, isFeastDay } = require('../shared/feast-days.mjs');
 
 const EVE = '2026-12-24', thursday = { weekday: 4 };
 const weekly = value => buildSelectedDayHoursFact(value, thursday);
@@ -14,6 +14,31 @@ test('the feast days are the same everywhere and nothing else is one', () => {
   for (const date of [EVE, '2027-12-25', '2026-12-26', '2026-12-31', '2027-01-01']) assert.ok(isFeastDay(date), date);
   for (const date of ['2026-12-23', '2026-12-27', '2027-01-02', '12-24', undefined]) assert.ok(!isFeastDay(date), date);
   assert.equal(feastName(EVE, 'sv'), 'Julafton');
+});
+
+test('a country\'s own holidays are feast days there and nowhere else', () => {
+  // Dates checked against public holiday calendars for 2026-2028.
+  for (const [date, country, name] of [
+    ['2027-03-26', 'se', 'Långfredagen'], ['2027-03-28', 'FR', 'Påskdagen'], ['2027-06-25', 'SE', 'Midsommarafton'], ['2027-11-06', 'SE', 'Alla helgons dag'],
+    ['2027-07-14', 'FR', 'Nationaldagen'], ['2027-05-03', 'GR', 'Annandag påsk'], ['2028-04-17', 'GR', 'Annandag påsk'], ['2027-03-15', 'GR', 'Rena måndagen'],
+    ['2027-11-25', 'US', 'Thanksgiving'], ['2025-04-26', 'NL', 'Kungens dag'], ['2027-05-31', 'GB', 'Allmän helgdag'], ['2027-02-06', 'KR', 'Månnyåret'],
+    ['2027-03-10', 'TR', 'Eid al-fitr'], ['2026-09-21', 'IL', 'Jom kippur'], ['2027-01-07', 'RO', 'Allmän helgdag'], ['2027-01-07', 'RS', 'Ortodox juldag'],
+  ]) assert.equal(feastName(date, 'sv', country), name, `${date} ${country}`);
+  for (const [date, country] of [['2027-07-14', 'SE'], ['2027-07-14', null], ['2027-07-14', undefined], ['2027-05-03', 'FR'], ['2027-05-18', 'SE'],
+    ['2027-03-26', 'IT'], ['2027-02-30', 'SE'], ['2027-07-14', 'constructor'], ['2027-07-14', 7]]) assert.ok(!isFeastDay(date, country), `${date} ${country}`);
+});
+
+test('Christmas is an ordinary working day in some countries, the new year is not', () => {
+  assert.ok(!isFeastDay('2026-12-25', 'JP') && !isFeastDay('2026-12-24', 'TR'));
+  assert.ok(isFeastDay('2027-01-02', 'JP') && isFeastDay('2026-12-31', 'JP') && isFeastDay('2026-12-25', 'KR'));
+});
+
+test('no country has so many feast days that ordinary hours stop meaning anything', () => {
+  for (const country of FEAST_COUNTRIES) {
+    let days = 0;
+    for (let time = Date.UTC(2027, 0, 1); time < Date.UTC(2028, 0, 1); time += 86400000) days += isFeastDay(new Date(time).toISOString().slice(0, 10), country);
+    assert.ok(days >= 4 && days <= 24, `${country}: ${days}`);
+  }
 });
 
 test('a weekly schedule is no answer for Christmas Eve, but says the ordinary hours', () => {
@@ -58,6 +83,14 @@ test('an afternoon on Christmas Eve keeps its time: no stop is placed in the mor
   assert.ok(day.stops.length >= 3);
   assert.deepEqual(day.stops.filter(stop => ['morning', 'midday'].includes(stop.daypart)).map(stop => stop.id), []);
   assert.ok(day.stops.every(stop => stop.selected_day_hours?.status !== 'known'), 'the ordinary week is never the day\'s own hours');
+});
+
+test('Good Friday is unconfirmed in Stockholm and an ordinary Friday where nobody knows the country', async () => {
+  const pool = open([...rows('museum', 'museum', 4), ...rows('cafe', 'cafe', 3, 2)], 'Mo-Su 10:00-20:00');
+  const friday = { date: '2027-03-26', todayIsoDate: '2027-03-26', clock: () => new Date('2027-03-26T08:00:00Z') };
+  const statuses = output => [...new Set(output.stops.map(stop => stop.selected_day_hours?.status))];
+  assert.deepEqual(statuses(await compose(pool, ['culture'], { ...friday, countryCode: 'se' })), ['unknown']);
+  assert.deepEqual(statuses(await compose(pool, ['culture'], friday)), ['known']);
 });
 
 test('a kitchen that ordinarily closes at three is not Christmas Eve\'s dinner', () => {
