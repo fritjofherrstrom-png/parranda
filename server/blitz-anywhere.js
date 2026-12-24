@@ -17,7 +17,7 @@ const { buildAgnosticCityContext } = require("./candidates/agnostic-context");
 const { haversineKm } = require("./candidates/area-intelligence");
 const { serverInstant } = require("./lib/clock");
 const { getIsoWeekday } = require("./lib/iso-date");
-const { buildLocalDayAvailabilityWindow, evaluateOpeningHoursForWindow } = require("./place-candidates/opening-hours");
+const { buildLocalDayAvailabilityWindow, buildSelectedDayHoursFact, evaluateOpeningHoursForWindow, feastDayAvailability } = require("./place-candidates/opening-hours");
 const { resolveAgnosticIntake } = require("./planner/agnostic-place-intake");
 const { resolveAgnosticContext } = require("./planner/agnostic-route-context");
 const {
@@ -296,7 +296,8 @@ async function buildAnywhereBlitzDecision({
     {
       ...(candidateLoad.dataset ? { external_provider: { dataset: candidateLoad.dataset } } : {}),
       evaluateCandidateAvailability: ({ candidate }) =>
-        evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow || {}),
+        feastDayAvailability(evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow || {}),
+          buildSelectedDayHoursFact(candidate.opening_hours, availabilityWindow || {}), trustedContext.date),
       resolveNowContext: trustedNowContext,
       resolveTimeBand: () => trustedContext.timeBand,
     },

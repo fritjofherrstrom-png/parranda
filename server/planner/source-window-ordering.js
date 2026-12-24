@@ -1,6 +1,6 @@
 'use strict';
 
-const { normalizeSelectedDayHoursFact } = require('../place-candidates/opening-hours');
+const { planningWindows } = require('../place-candidates/opening-hours');
 const minute = clock => { const [hour, min] = clock.split(':').map(Number); return hour * 60 + min; };
 
 // An ordering preference over already admitted, selected-day source facts.
@@ -9,15 +9,11 @@ const minute = clock => { const [hour, min] = clock.split(':').map(Number); retu
 function createSourceWindowOrderPolicy(stops) {
   const spans = new Map();
   for (const stop of stops) {
-    const raw = stop.selectedDayHours ?? stop.selected_day_hours;
-    const fact = normalizeSelectedDayHoursFact(raw);
-    if (fact?.status !== 'known' || fact.all_day || !Array.isArray(raw?.windows) ||
-        raw.windows.length !== fact.windows.length || !fact.windows.length || fact.windows.length >= 4) continue;
-    // The shared normalizer drops unsupported windows and caps to four.
-    // Earlier stages may already have capped a fact, so even an exact four
-    // cannot prove completeness. Partial evidence supplies no ordering edge.
-    spans.set(stop, { first: Math.min(...fact.windows.map(w => minute(w.opens))),
-      last: Math.max(...fact.windows.map(w => minute(w.closes))) });
+    // Partial evidence supplies no ordering edge (planningWindows).
+    const windows = planningWindows(stop.selectedDayHours ?? stop.selected_day_hours);
+    if (!windows) continue;
+    spans.set(stop, { first: Math.min(...windows.map(w => minute(w.opens))),
+      last: Math.max(...windows.map(w => minute(w.closes))) });
   }
   const edges = [];
   for (const [before, a] of spans) for (const [after, b] of spans) {

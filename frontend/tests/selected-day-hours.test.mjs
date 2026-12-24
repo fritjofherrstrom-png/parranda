@@ -87,3 +87,9 @@ test("malformed or unsafe conditional facts never publish a partial regular sche
     assert.equal(selectedDayHoursLabel(fact, "en"), null, key);
   }
 });
+
+test("a weekly schedule on a feast day is shown as regular hours without naming a source", () => {
+  const { date, timezone, source_url, observed_at, ...bare } = ordinary;
+  assert.equal(selectedDayHoursLabel(bare, "sv"), "Ordinarie tider: 06:30–18:00 · Helgdagstider ej bekräftade");
+  assert.equal(selectedDayHoursLabel({ ...bare, uncertainty: "unresolved_conditions" }, "sv"), null, "only a holiday");
+});

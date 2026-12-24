@@ -2,7 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { normalizeSourceWebsite } = require('../lib/source-website');
-const { buildSelectedDayHoursFact, evaluateOpeningHoursForWindow } = require('./opening-hours');
+const { buildSelectedDayHoursFact, evaluateOpeningHoursForWindow, feastDayHours, FEAST_DAY_UNCONFIRMED } = require('./opening-hours');
 
 const CALENDAR_CONTRACT = 'selected-hours-calendar-v1';
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -217,6 +217,8 @@ function projectSelectedHoursCalendar(value, { date, timezone, visitFunction = '
   const fact = dayHours(calendar, windows, date, timezone, weekday);
   const expression = `${DAYS[weekday]} ${windows.length ? windows.map(window => `${window.opens}-${window.closes}`).join(',') : 'off'}`;
   const availability = evaluateOpeningHoursForWindow(expression, query);
+  // Only a rule for the date itself, never the ordinary week, says a feast day's hours.
+  if (!overrides.length && availability.eligible && feastDayHours(fact, date) !== fact) return unknown(FEAST_DAY_UNCONFIRMED, fact);
   return { status: fact.status, eligible: availability.eligible, reason: availability.reason, selected_day_hours: fact };
 }
 

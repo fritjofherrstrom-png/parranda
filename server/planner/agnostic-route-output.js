@@ -48,6 +48,9 @@ const {
   buildSelectedDayHoursFact,
   buildLocalDayAvailabilityWindow,
   evaluateOpeningHoursForWindow,
+  FEAST_DAY_UNCONFIRMED,
+  feastDayAvailability,
+  feastDayHours,
   normalizeOpeningHours,
   isAlwaysClosedOpeningHours,
   normalizeSelectedDayHoursFact,
@@ -812,8 +815,10 @@ function anchorSourceCandidatesToCurrentBand(sourceCandidates, currentRank, pinn
     const role = candidate?.role || (Array.isArray(candidate?.route_roles) ? candidate.route_roles[0] : null);
     const daypart = daypartForRole(role || null);
     const rank = timeBandRank(daypart);
+    // On a feast day the ordinary hours still say when a place fits the day;
+    // that they are unconfirmed is said on the place itself.
     const sourceAvailable = candidate?.availability?.eligible === true &&
-      candidate.availability.status === "available_in_window";
+      (candidate.availability.status === "available_in_window" || candidate.availability.reason === FEAST_DAY_UNCONFIRMED);
     const requestedExperience = Array.isArray(candidate?.covered_preferences) &&
       requested.some(intent => candidate.covered_preferences.includes(intent));
     const servesPick = requestedExperience || (Array.isArray(candidate?.partial_preferences) &&
@@ -1132,7 +1137,7 @@ function withCandidateHours(composition, snapshot, requestedDate) {
       continue;
     }
     const closure = window ? operatorClosureForWindow(record, window) : null;
-    const fact = closure?.selected_day_hours || (window ? buildSelectedDayHoursFact(record.opening_hours, window) :
+    const fact = closure?.selected_day_hours || (window ? feastDayHours(buildSelectedDayHoursFact(record.opening_hours, window), date) :
       isAlwaysClosedOpeningHours(record.opening_hours) ? { status: 'closed', all_day: false, windows: [] } : null);
     if (!fact) continue;
     const source = record.opening_hours_source;
@@ -1448,8 +1453,9 @@ async function composeAgnosticRouteOutputCore({
           const closure=operatorClosureForWindow(candidate,availabilityWindow);
           if(closure)return closure;
           if (typeof candidate?.opening_hours !== "string") return null;
-          const availability = evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow);
-          const selectedDayHours = buildSelectedDayHoursFact(candidate.opening_hours, availabilityWindow);
+          const weekly = buildSelectedDayHoursFact(candidate.opening_hours, availabilityWindow);
+          const availability = feastDayAvailability(evaluateOpeningHoursForWindow(candidate.opening_hours, availabilityWindow), weekly, effectiveDate);
+          const selectedDayHours = feastDayHours(weekly, effectiveDate);
           const source = candidate.opening_hours_source;
           return selectedDayHours
             ? { ...availability, selected_day_hours: {

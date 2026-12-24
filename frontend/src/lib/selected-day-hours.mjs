@@ -44,6 +44,8 @@ function validConditionalFact(value) {
     !windows.length || windows.length > 4 || windows.some((window) =>
       typeof window?.opens !== "string" || typeof window?.closes !== "string" ||
       !LOCAL_CLOCK.test(window.opens) || !LOCAL_END_CLOCK.test(window.closes) || window.opens >= window.closes)) return false;
+  // A weekly schedule on a feast day names no source: none of the four, or all.
+  if (value.uncertainty === "holiday_exceptions" && ["date", "timezone", "source_url", "observed_at"].every((key) => value[key] === undefined)) return true;
   if (typeof value.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.date) ||
     !Number.isFinite(Date.parse(`${value.date}T12:00:00Z`)) ||
     new Date(`${value.date}T12:00:00Z`).toISOString().slice(0, 10) !== value.date ||

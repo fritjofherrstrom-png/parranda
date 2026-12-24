@@ -302,9 +302,9 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   // will carry. An order that reaches a place after its known hours have
   // ended loses to one that does not.
   // It only starts a reorder when the engine's own order has a known time
-  // conflict; with none the order is left alone.
+  // conflict or a visit cut short by closing; with none the order is left alone.
   const arrivals = createArrivalHoursPolicy(stops, { start, mealContext, plan: meals ? meals.annotate : null });
-  const conflictInGivenOrder = arrivals ? arrivals.conflictStops(stops).length > 0 : false;
+  const conflictInGivenOrder = (arrivals ? arrivals.conflictStops(stops).length > 0 : false) || (mealtimes?.cutShort(stops) || 0) > 0;
   if (!strictEdit && !meals && !sourceWindows && !conflictInGivenOrder && (normalizeUserIntents(preferences).intents.length < 2 ||
       !stops.some(isMeal) || stops.every(isMeal))) return unchanged;
   const baseKm = chainKm(stops);
@@ -317,6 +317,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
     return [
       ...(strictEdit ? [replacementIndex < 0 ? 0 : -Math.abs(replacementIndex - dayEdit.slot_index), -orderDrift] : []),
       ...(arrivals ? arrivals.score(candidate) : []),
+      ...(mealtimes ? [0 - mealtimes.cutShort(candidate)] : []),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
@@ -372,6 +373,20 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
       best = { ...best, stops: kept, geometry: geometryFor(kept), changed: true,
         closedOnArrivalIds: [...closed].map(stop => stop.id) };
     }
+  }
+  // The same holds at the pace the page shows: a museum no order reaches with
+  // half an hour left leaves a day that still has three stops without it. One
+  // at a time, since each that leaves brings the next ones forward. The only
+  // place for something the reader asked for stays.
+  const wanted = normalizeUserIntents(preferences).intents;
+  const onlyOneFor = (stop, day) => preferenceFit(stop).coveredPreferences.some(intent => wanted.includes(intent) &&
+    !day.some(other => other !== stop && preferenceFit(other).coveredPreferences.includes(intent)));
+  while (mealtimes && best.stops.length > 3) {
+    const late = mealtimes.tooLate(best.stops).find(stop => !chosen.has(String(stop.id)) && !onlyOneFor(stop, best.stops));
+    if (!late) break;
+    const kept = best.stops.filter(stop => stop !== late);
+    best = { ...best, stops: kept, geometry: geometryFor(kept), changed: true,
+      closedOnArrivalIds: [...(best.closedOnArrivalIds || []), late.id] };
   }
   if (arrivals && !dayEdit && Array.isArray(alternatives) && alternatives.length) {
     best = swapUnresolvedOpenings(best, { arrivals, alternatives, chosen, geometryFor });

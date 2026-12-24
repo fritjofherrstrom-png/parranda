@@ -4,6 +4,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_ISO = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/;
 const MAX_OPENING_HOURS_LENGTH = 512;
 const { normalizeSourceWebsite } = require('../lib/source-website');
+const { isFeastDay } = require('../../shared/feast-days.mjs');
 
 function normalizeOpeningHoursSource(value) {
   const url = normalizeSourceWebsite(value?.url);
@@ -135,15 +136,47 @@ function normalizeSelectedDayHoursFact(value) {
   return windows.length ? { status: "known", all_day: false, windows, ...source } : null;
 }
 
+// A weekly schedule says when a place is usually open, not that it keeps those
+// hours on Christmas Eve. On a feast day they become the ordinary hours of an
+// unconfirmed day. Open around the clock and closed that weekday stay as said.
+function feastDayHours(fact, date) {
+  if (fact?.status !== 'known' || fact.all_day || !isFeastDay(date)) return fact;
+  return { ...fact, status: 'unknown', windows: [], ordinary_status: 'known',
+    ordinary_windows: fact.windows, uncertainty: 'holiday_exceptions' };
+}
+
+const FEAST_DAY_UNCONFIRMED = 'opening_hours_holiday_unconfirmed';
+
+function feastDayAvailability(availability, fact, date) {
+  return availability?.eligible === true && feastDayHours(fact, date) !== fact
+    ? unknown(FEAST_DAY_UNCONFIRMED) : availability;
+}
+
+/**
+ * The windows a plan may not contradict: this day's own, or on an unconfirmed
+ * holiday the ordinary ones. A limit for ordering and arrival only; it never
+ * makes the place open. Null when there are none, or it is open all day.
+ */
+function planningWindows(value) {
+  const fact = normalizeSelectedDayHoursFact(value);
+  const [windows, raw] = fact?.status === 'known' && !fact.all_day ? [fact.windows, value.windows]
+    : fact?.uncertainty === 'holiday_exceptions' && fact.ordinary_status === 'known' ? [fact.ordinary_windows, value.ordinary_windows] : [null, null];
+  // The normalizer drops unsupported windows and caps at four: only a complete set is a limit.
+  return windows?.length && windows.length < 4 && windows.length === raw.length ? windows : null;
+}
+
 // A regular schedule is useful context, but never certifies a conditional day.
-// Unlike the legacy known/closed shapes, this fact requires complete provenance.
+// Unlike the legacy known/closed shapes, this fact requires complete provenance
+// or, for a weekly schedule on a feast day, says none at all.
 function normalizeConditionalSelectedDayHoursFact(value) {
   if (value.all_day !== false || !Array.isArray(value.windows) || value.windows.length ||
       !["known", "closed"].includes(value.ordinary_status) || !Array.isArray(value.ordinary_windows) ||
       !["holiday_exceptions", "unresolved_conditions"].includes(value.uncertainty)) return null;
-  const source = selectedDaySourceMetadata(value);
-  if (!source.date || /[\u0000-\u0020\u007f\\]/.test(value.source_url) ||
-      !isValidIsoDate(value.observed_at.slice(0, 10))) return null;
+  const bare = value.uncertainty === "holiday_exceptions" &&
+    ["date", "timezone", "source_url", "observed_at"].every(key => value[key] === undefined);
+  const source = bare ? {} : selectedDaySourceMetadata(value);
+  if (!bare && (!source.date || /[\u0000-\u0020\u007f\\]/.test(value.source_url) ||
+      !isValidIsoDate(value.observed_at.slice(0, 10)))) return null;
   const windows = value.ordinary_windows;
   if (value.ordinary_status === "closed" ? windows.length !== 0 :
       !windows.length || windows.length > 4 || windows.some(window =>
@@ -346,8 +379,12 @@ module.exports = {
   buildSelectedDayHoursFact,
   buildLocalDayAvailabilityWindow,
   evaluateOpeningHoursForWindow,
+  FEAST_DAY_UNCONFIRMED,
+  feastDayAvailability,
+  feastDayHours,
   isAlwaysClosedOpeningHours,
   normalizeOpeningHours,
   normalizeOpeningHoursSource,
   normalizeSelectedDayHoursFact,
+  planningWindows,
 };

@@ -31,7 +31,8 @@ for (const [label, tag] of [['October-April', 'p'], ['Oktober–april', 'h3']]) 
   test(`${label} scopes explicit weekdays across the year, including both month boundaries`, () => {
     const body = `<${tag}>${label}</${tag}>` + week;
     assert.deepEqual(content(body)?.rules[0].validity, { kind: 'annual', from: '10-01', through: '04-30' });
-    for (const date of ['2026-10-01', '2026-12-31', '2027-01-01', '2027-04-30', '2028-02-29']) known(body, date);
+    for (const date of ['2026-10-01', '2026-12-30', '2027-01-02', '2027-04-30', '2028-02-29']) known(body, date);
+    for (const date of ['2026-12-31', '2027-01-01']) unknown(body, date);
     for (const date of ['2026-09-30', '2027-05-01', '2027-09-30']) unknown(body, date);
   });
 }
