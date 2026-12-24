@@ -76,3 +76,15 @@ test("a stop that must be booked says so closed; its other facts wait in the ope
     "Booking required · Vegan on the menu · according to OpenStreetMap", "Wheelchair: partly · according to OpenStreetMap"]);
   assert.equal(h.container.querySelector("[data-food-note]"), null, "a day built without needs says nothing about them");
 });
+
+test("food in the day puts the food needs one tap away, and names the ones already set", async t => {
+  const h = await start(t, day("The Steakhouse"));
+  await click(h, "Adjust");
+  await click(h, "Add food needs, such as vegetarian");
+  assert.equal(h.window.document.activeElement.textContent, "Vegetarian", "it opens at the needs, not at the top");
+  await click(h, "Vegetarian", chooser(h));
+  await click(h, "Update day", chooser(h));
+  await h.clock.advance(1000);
+  await h.fetchMock.respond(compose(h)[1], day("The Steakhouse", { needs: ["vegetarian"] }));
+  assert.equal(h.container.querySelector("[data-food-needs-entry]").textContent, "Food needs: vegetarian");
+});

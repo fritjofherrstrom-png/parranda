@@ -1,4 +1,5 @@
 import { FOOD_NEEDS, foodNeedAnswer, normalizeFoodNeeds } from "../../../shared/food-needs.mjs";
+import { stopTitleText } from "../../../shared/readable-name.mjs";
 
 /**
  * The reader's food needs on this device. A standing answer about the reader,
@@ -52,7 +53,7 @@ export function foodNeedNote(stops, needs, lang = "en") {
     ? [sv ? `Inget matställe här anger ${names(nowhere)}.` : `No place to eat here states ${names(nowhere)} food.`] : [];
   for (const stop of meals) {
     const missing = lacks(stop).filter((need) => !nowhere.includes(need));
-    const label = typeof stop.label === "string" ? stop.label.trim() : "";
+    const label = stopTitleText(stop, lang);
     if (missing.length && label) lines.push(sv ? `${label} anger inte ${names(missing)}.` : `${label} does not state ${names(missing)} food.`);
   }
   return lines.length ? [...lines, sv ? "Fråga innan du går." : "Ask before you go."].join(" ") : null;

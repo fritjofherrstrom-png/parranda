@@ -14,6 +14,10 @@ import type { DayWindow } from "../../../../shared/day-window.mjs";
 import type { Lang, Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
 import InterestChooser, { type InterestSelection } from "./InterestChooser";
+import { FOOD_NEEDS } from "../../../../shared/food-needs.mjs";
+import { readFoodNeeds } from "../../lib/food-needs.mjs";
+
+const FOOD_INTERESTS = ["food", "restaurants", "brunch", "cheap_eats", "coffee", "cafes", "bakeries"];
 
 type Option = { key: string; sv: string; en: string };
 type RhythmOption = Option & { noteSv: string; noteEn: string };
@@ -138,6 +142,8 @@ export default function AnchorCard({
     if (hasInterestSuggestion && document.activeElement === allInterestsButton.current) interestNotice.current?.focus();
   }, [hasInterestSuggestion]);
   const interestTrigger = useRef<HTMLButtonElement | null>(null);
+  const foodNeedsButton = useRef<HTMLButtonElement>(null);
+  const foodNeeds = readFoodNeeds();
   const returnInterestFocus = useRef(false);
   useEffect(() => {
     if (!interestChooserOpen && returnInterestFocus.current) {
@@ -374,7 +380,7 @@ export default function AnchorCard({
           </div>
 
           {interestChooserOpen && onApplyInterests ? (
-            <InterestChooser t={t} lang={lang} selected={selected} preferencePriority={preferencePriority}
+            <InterestChooser t={t} lang={lang} atFoodNeeds={interestTrigger.current === foodNeedsButton.current && interestTrigger.current !== null} selected={selected} preferencePriority={preferencePriority}
               handsBackChoice={parrandaChoosing}
               onCancel={closeInterestChooser}
               onApply={draft => {
@@ -431,6 +437,19 @@ export default function AnchorCard({
                 );
               })}
             </div>
+            {/* What the reader must be able to eat matters most when food is in the day. */}
+            {onApplyInterests && (foodNeeds.length > 0 || FOOD_INTERESTS.some(key => selected.includes(key))) && (
+              <button type="button" ref={foodNeedsButton} data-food-needs-entry=""
+                onClick={() => {
+                  interestTrigger.current = foodNeedsButton.current;
+                  setInterestChooserOpen?.(true);
+                }}
+                className="inline-flex min-h-11 self-start items-center gap-1 text-left text-13 font-semibold text-parranda-ink-muted underline underline-offset-2 transition-[color] duration-150 ease-out hover:text-parranda-ink">
+                {foodNeeds.length > 0
+                  ? t("Matbehov: ", "Food needs: ") + FOOD_NEEDS.filter(({ key }) => foodNeeds.includes(key)).map(need => need[lang].toLowerCase()).join(", ")
+                  : t("Lägg till matbehov, som vegetariskt", "Add food needs, such as vegetarian")}
+              </button>
+            )}
             {priority.length > 0 && onClearPriority && (
               <button
                 type="button"

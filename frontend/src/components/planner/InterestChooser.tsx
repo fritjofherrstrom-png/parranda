@@ -14,13 +14,15 @@ export type InterestSelection = {
   foodNeedsOnly?: boolean;
 };
 
-export default function InterestChooser({ t, lang, selected, preferencePriority, onApply, onCancel, handsBackChoice = false }: InterestSelection & {
+export default function InterestChooser({ t, lang, selected, preferencePriority, onApply, onCancel, handsBackChoice = false, atFoodNeeds = false }: InterestSelection & {
   t: Translate;
   lang: Lang;
   onApply: (selection: InterestSelection) => void;
   onCancel: () => void;
   /** Parranda is choosing: any explicit apply, even of the same picks, is the reader's own choice. */
   handsBackChoice?: boolean;
+  /** Opened for the food needs: start there instead of at the top. */
+  atFoodNeeds?: boolean;
 }) {
   const [draft, setDraft] = useState<InterestSelection>(() => ({
     selected, preferencePriority: normalizePreferencePriority(preferencePriority, selected),
@@ -30,7 +32,13 @@ export default function InterestChooser({ t, lang, selected, preferencePriority,
   const title = useRef<HTMLHeadingElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
   const countId = useId();
-  useEffect(() => { title.current?.focus(); }, []);
+  const foodNeedsRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const first = atFoodNeeds ? foodNeedsRow.current?.querySelector("button") : null;
+    if (!first) { title.current?.focus(); return; }
+    first.focus({ preventScroll: true });
+    foodNeedsRow.current?.scrollIntoView?.({ block: "center" });
+  }, []);
 
   const atLimit = draft.selected.length >= MAX_PLANNER_PREFERENCES;
   const ranked = draft.preferencePriority;
@@ -126,7 +134,7 @@ export default function InterestChooser({ t, lang, selected, preferencePriority,
         ))}
       </div>
 
-      <FoodNeeds t={t} lang={lang} needs={needs} onChange={setNeeds} />
+      <div ref={foodNeedsRow}><FoodNeeds t={t} lang={lang} needs={needs} onChange={setNeeds} /></div>
 
       <div className="flex flex-wrap justify-end gap-2 border-t-line border-parranda-line-faint pt-3">
         <button type="button" className={buttonClass("secondary", "min-h-11 px-4 text-sm")} onClick={onCancel}>
