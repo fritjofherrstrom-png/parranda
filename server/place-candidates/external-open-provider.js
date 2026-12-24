@@ -178,6 +178,7 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
   // never name matching). Composition may prefer non-chain options; chains stay
   // valid sparse fallbacks.
   base.chain = record.chain === true;
+  if (record.requested_identity === true) base.requested_identity = true;
   base.brand = typeof record.brand === "string" && record.brand.trim() ? record.brand.trim() : null;
   const website = safeHttpUrl(record.website);
   if (website) base.website = website;

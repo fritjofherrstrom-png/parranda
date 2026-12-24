@@ -40,7 +40,7 @@ const {
   parseExcludedCandidateIds,
   withoutExcludedCandidates,
 } = require("./planner/excluded-candidates");
-const { createOwnerCorrectionStore, withOwnerCorrections } = require("./planner/owner-corrections");
+const { correctRecords, createOwnerCorrectionStore, withOwnerCorrections } = require("./planner/owner-corrections");
 const { createOwnerAuth } = require("./owner/owner-auth");
 const { createPlaceReportStore } = require("./owner/place-reports");
 const { createOwnerRoutes } = require("./owner/owner-routes");
@@ -70,6 +70,11 @@ const { createPlaceSelectionStore, placeResolutionInputs } = require('./place-ca
 const { toPlaceRef } = require('./place-candidates/place-ref');
 const { resolveDefaultPlaceSuggestions } = require('./place-candidates/place-suggestions');
 const { isPlaceSearchQueryEligible } = require('../shared/place-search-query.mjs');
+const { candidateIdForPlaceRef, normalizePlaceQuery, normalizeRequestedPlaceRefs } = require('../shared/requested-places.mjs');
+const { createRequestedPlaces } = require('./place-candidates/requested-places');
+const { resolveAgnosticCandidateReachPolicy } = require('./planner/candidate-reach-policy');
+// A municipality or region has no fixed reach: its day may sit anywhere in it.
+const REGIONAL_PLACE_SEARCH_KM = 15;
 const { attributeToWithheldDay } = require("./planner/pin-refusal-reasons");
 const { reconcilePublishedRouteContext } = require("./planner/published-route-context-identity");
 const {
@@ -1588,6 +1593,7 @@ function buildApp({
       marketLoader: openDataLoader?.loadOsmPlaces || null,
     });
   }
+  const localPlaces = openDataLoader?.localPlaces || null;
   if (reviewedPlaceSource === undefined) {
     reviewedPlaceSource = resolveDefaultReviewedPlaceSource(process.env, { sourceCatalog });
   }
@@ -1598,6 +1604,10 @@ function buildApp({
   // One wrap, after every source is composed: the day, the candidate panel,
   // inspect sidecars and Blitz all read this loader, so none can bypass it.
   openDataLoader = withOwnerCorrections(openDataLoader, ownerCorrections);
+  // Places the reader asks for by name: searched, and read again for the day.
+  const requestedPlaces = createRequestedPlaces({ localPlaces, placeResolver,
+    correct: rows => ownerCorrections ? correctRecords(rows, ownerCorrections.current) : rows });
+  openDataLoader = requestedPlaces.observe(openDataLoader);
   const app = express();
   const liveCompletion = createLiveCompletionStore();
 
@@ -1651,6 +1661,29 @@ function buildApp({
     } finally {
       request.removeListener('aborted', cancel);
       response.removeListener('close', cancel);
+    }
+  });
+  // "Add a place you want to see": places by name in the area the day covers.
+  // The answer names map references; the day's own request reads them again.
+  app.post('/api/day-place-search', async (request, response) => {
+    const query = normalizePlaceQuery(request.body?.query);
+    if (!query) return response.status(400).json({ error: 'invalid_query' });
+    try {
+      const language = normalizeLanguage(request.query?.lang);
+      const { anchor, intake, spatialScope } = await resolveAgnosticIntake({
+        coords: parseBlitzCoordinates(request),
+        placeQuery: parsePlaceQuery(request),
+        placeResolver, placeLanguage: language, placeSelectionStore,
+        ...placeResolutionInputs(request.body),
+        explicitCoordinatesPresent: hasExplicitCoordinateFields(request),
+      });
+      if (!anchor) return response.json({ status: 'unavailable', places: [] });
+      const reach = resolveAgnosticCandidateReachPolicy({ anchorMode: intake.mode, spatialScope,
+        dayRhythm: request.body?.day_rhythm, preferences: Array.isArray(request.body?.preferences) ? request.body.preferences : [] });
+      response.json(await requestedPlaces.search({ query, near: anchor,
+        radiusKm: reach?.max_origin_distance_km ?? REGIONAL_PLACE_SEARCH_KM }));
+    } catch (_) {
+      if (!response.headersSent) response.json({ status: 'unavailable', places: [] });
     }
   });
   // GET / — the new frontend IS the landing (sole owner since the old shell was
@@ -2131,9 +2164,17 @@ function buildApp({
       const excludedCandidateIds = [...new Set([...parseExcludedCandidateIds(
         request.body?.excluded_candidate_ids ?? request.body?.excludedCandidateIds,
       ), ...(dayEdit ? [dayEdit.candidate_id, ...dayEdit.removed_candidate_ids] : [])])];
+      // Places the reader asked for by name. Only references are accepted; what
+      // each one is, is read here, and the place then stands with the kept ones.
+      const requestedRefs = request.body?.requested_place_refs === undefined ? []
+        : normalizeRequestedPlaceRefs(request.body.requested_place_refs);
+      if (!requestedRefs) { response.status(400).json({ error: "invalid_requested_place_refs" }); return; }
+      const requestedForDay = requestedPlaces.forRequest(requestedRefs
+        .filter(ref => !excludedCandidateIds.includes(candidateIdForPlaceRef(ref))));
+      const dayLoader = requestedForDay.wrap(openDataLoader);
       // Places on the traveller's other saved days here, but never one they kept or are editing.
       const heldIds = new Set([...parsePinnedCandidateIds(request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds),
-        ...(dayEdit ? dayEdit.retained_candidate_ids : [])]);
+        ...requestedRefs.map(candidateIdForPlaceRef), ...(dayEdit ? dayEdit.retained_candidate_ids : [])]);
       const visitedCandidateIds = parseVisitedCandidateIds(request.body?.visited_candidate_ids)
         .filter(id => !heldIds.has(id) && !excludedCandidateIds.includes(id));
       let snapshotTimezone = null;
@@ -2147,14 +2188,15 @@ function buildApp({
         }) } : {};
       const publicationLoader = loader => dayPublication ? dayPublication.observeLoader(loader) : loader;
       let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
-        holding(publicationLoader(lifecycle ? lifecycleLoader(openDataLoader, lifecycle, snapshotOptions) : openDataLoader), heldIds),
+        holding(publicationLoader(lifecycle ? lifecycleLoader(dayLoader, lifecycle, snapshotOptions) : dayLoader), heldIds),
         excludedCandidateIds,
       ), visitedCandidateIds);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
       // the server already loaded and gated, never introduce one.
-      const pinnedCandidateIds = parsePinnedCandidateIds(
-        request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds,
-      );
+      const pinnedCandidateIds = parsePinnedCandidateIds([
+        ...[request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds].flat(),
+        ...requestedRefs.map(candidateIdForPlaceRef),
+      ]);
 
       // #259 — the explicit experiment flag is the ONLY thing that may mutate or
       // synthesize route output. It is parsed independently of `inspect`. The
@@ -2495,7 +2537,7 @@ function buildApp({
         : [];
       if (lifecycle && curatedCandidates.length) {
         scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
-          holding(publicationLoader(lifecycleLoader(openDataLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
+          holding(publicationLoader(lifecycleLoader(dayLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
           excludedCandidateIds,
         ), visitedCandidateIds);
       }
@@ -2749,11 +2791,11 @@ function buildApp({
           experiment.pinned_candidates = summarizePinnedOutcome(
             pinnedCandidateIds,
             publishedStops,
-            promotion.promote
+            requestedForDay.explain(promotion.promote
               ? pinnedRefusals
               : Array.isArray(precompositionPinnedRefusals)
                 ? precompositionPinnedRefusals
-                : attributeToWithheldDay(pinnedCandidateIds, publishedStops),
+                : attributeToWithheldDay(pinnedCandidateIds, publishedStops)),
           );
           // Retirement-readiness observability: a consolidated, honest verdict on
           // whether the engine path is ready to become the default synthesizer,

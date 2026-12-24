@@ -286,6 +286,21 @@ export function unkeptReasonSentence(entry: { label: string; reason: string | nu
         `${name} kunde ha varit med, men dagen byggdes utan den.`,
         `${name} could have been included, but the day was built without it.`,
       );
+    case "too_far":
+      return t(
+        `${name} ligger för långt bort för en dag till fots härifrån.`,
+        `${name} is too far away for a day on foot from here.`,
+      );
+    case "closed_for_day":
+      return t(
+        `${name} har stängt den tid dagen omfattar, enligt öppettiderna vi har.`,
+        `${name} is closed for the time this day covers, by the opening hours we have.`,
+      );
+    case "lookup_failed":
+      return t(
+        `${name} kunde inte kontrolleras just nu. Platsen finns kvar bland dina val och prövas igen nästa gång dagen byggs.`,
+        `${name} could not be checked right now. It stays among your choices and is tried again the next time the day is built.`,
+      );
     case "day_not_published":
       return t(
         `${name} kom inte med — Parranda kunde inte stå för den dag som höll den.`,

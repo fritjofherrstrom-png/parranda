@@ -33,6 +33,12 @@ const PIN_REFUSAL_REASONS = Object.freeze({
   NOT_SELECTED: "not_selected",
   /** The day that honoured it was not the day published (promotion withheld). */
   DAY_NOT_PUBLISHED: "day_not_published",
+  /** Farther from the day's starting point than a day on foot reaches. */
+  TOO_FAR: "too_far",
+  /** Its own hours are closed for all of the time the day covers. */
+  CLOSED_FOR_DAY: "closed_for_day",
+  /** The map could not be read, so nothing is known about the place. */
+  LOOKUP_FAILED: "lookup_failed",
 });
 
 const VALID_REASONS = new Set(Object.values(PIN_REFUSAL_REASONS));
@@ -65,6 +71,7 @@ function idSet(items, read) {
  * @param {object[]} [params.sourceCandidates] what was offered to the composer
  * @param {string[]} [params.loadedCandidateIds] ids the trusted loader actually resolved
  * @param {string[]} [params.shedForBudget]  pins the walking budget dropped
+ * @param {Map<string,string>} [params.blockedBy] why a loaded pin was not offered, where a gate can say
  * @returns {Array<{id: string, reason: string}>} one entry per unmet pin
  */
 function classifyUnhonouredPins({
@@ -74,6 +81,7 @@ function classifyUnhonouredPins({
   sourceCandidates = [],
   loadedCandidateIds = null,
   shedForBudget = [],
+  blockedBy = null,
 } = {}) {
   const requested = (Array.isArray(pinnedIds) ? pinnedIds : []).map(String);
   const present = idSet(stops, (stop) => stop?.id ?? stop?.place_id ?? stop?.candidate_id);
@@ -98,7 +106,7 @@ function classifyUnhonouredPins({
       continue;
     }
     if (!offered.has(id)) {
-      out.push({ id, reason: PIN_REFUSAL_REASONS.NOT_OFFERED_TO_ROUTE });
+      out.push({ id, reason: blockedBy?.get(id) || PIN_REFUSAL_REASONS.NOT_OFFERED_TO_ROUTE });
       continue;
     }
     if (shed.has(id)) {
