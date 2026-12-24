@@ -50,6 +50,7 @@ const {
 } = require("./planner/pinned-candidates");
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
+const { normalizeDayWindow } = require('../shared/day-window.mjs');
 const { dayEditOutcome } = require('./planner/day-composition-policy');
 const { createPlannerLifecycle, lifecycleLoader } = require('./planner/cold-lifecycle');
 const { createPlannerSnapshotAssessor, memoizePlannerWeather } = require('./planner/source-snapshot-readiness');
@@ -1555,6 +1556,8 @@ function buildApp({
   walkingRouter,
   walkingConfig,
   weatherProvider = null,
+  // The zone around a coordinate, for a day whose place and weather state none.
+  timezoneOfCoordinates = null,
   clock = null,
   // NEW-frontend /anywhere takeover (contract-gated): the flag decides serving,
   // the dir is injectable for deterministic tests. Both default to production
@@ -2077,6 +2080,12 @@ function buildApp({
         response.status(400).json({ error: 'invalid_day_edit' });
         return;
       }
+      // The same for a stated start or end: never a full day by silence.
+      const dayWindow = request.body?.day_window == null ? null : normalizeDayWindow(request.body.day_window);
+      if (request.body?.day_window != null && !dayWindow) {
+        response.status(400).json({ error: 'invalid_day_window' });
+        return;
+      }
       const { cityConfig, requestedCity, cityFallbackUsed } = resolveRequestCity(request.body?.city);
       const city = cityConfig.key;
       const lang = normalizeLanguage(request.query?.lang);
@@ -2120,7 +2129,7 @@ function buildApp({
         ? { assessSnapshot: createPlannerSnapshotAssessor({
           selectedDate: payload.dates[0], excludedIds: excludedCandidateIds,
           resolveContext: ({coords,date}) => resolveAgnosticContext({coords,date,
-            trustedTimezone:snapshotTimezone,weatherProvider:scopedWeatherProvider,clock,lang}),
+            trustedTimezone:snapshotTimezone,weatherProvider:scopedWeatherProvider,clock,lang,dayWindow,timezoneOfCoordinates}),
         }) } : {};
       const publicationLoader = loader => dayPublication ? dayPublication.observeLoader(loader) : loader;
       let scopedOpenDataLoader = withoutExcludedCandidates(
@@ -2638,6 +2647,8 @@ function buildApp({
         // to neutral "this place"/"platsen" inside the prose builder.
         placeLabel: intake.resolved?.label || null,
         countryCode: placeContext?.country_code || null,
+        dayWindow,
+        timezoneOfCoordinates,
         anchorMode: intake.mode,
         spatialScope,
         synthesizeVia: useEngineCompose ? "engine" : "legacy",

@@ -240,7 +240,7 @@ export function routeTimeAnchoring(primaryRoute) {
  * unconfirmed, in the planner's own pick vocabulary. Read only from an anchored
  * evening that says so; anything else gives none.
  */
-const TRUSTED_TIMEZONES = new Set(["resolver_attested", "derived_from_weather_provider"]);
+const TRUSTED_TIMEZONES = new Set(["resolver_attested", "derived_from_weather_provider", "coordinate_boundary"]);
 
 /**
  * Whether an evening plan's evening is tonight for a reader at `now`: true only

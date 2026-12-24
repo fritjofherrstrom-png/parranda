@@ -59,11 +59,11 @@ const { normalizeSelectedHoursCalendar, resolveCandidateDayHours } = require('..
 const { validateAgnosticWalkingOrder } = require("./agnostic-route-walking-validation");
 const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
-const { eveningStopCap } = require("./mealtimes");
+const { dayStopCap } = require("./mealtimes");
 const { closureAtArrival } = require("./arrival-estimate");
 const { buildAgnosticRouteOrdering, daypartForRole, knownLastDaypartForRole, timeBandRank } = require("./agnostic-route-ordering");
 const { resolveWalkableMicroBase } = require("./walkable-micro-base");
-const { resolveAgnosticContext, collectInfluenceReasons } = require("./agnostic-route-context");
+const { resolveAgnosticContext, collectInfluenceReasons, planningClock } = require("./agnostic-route-context");
 const { buildDayflowContext } = require("./dayflow-context");
 const { buildDayWeatherSummary } = require("./day-weather-summary");
 const { calibrateAgnosticRouteReadiness } = require("./agnostic-route-readiness-calibration");
@@ -1130,7 +1130,7 @@ function withCandidateHours(composition, snapshot, requestedDate) {
   const date = snapshot?.date || requestedDate;
   const facts = new Map();
   const ctx = snapshot?.context;
-  const window = ctx?.timezoneKnown ? buildLocalDayAvailabilityWindow({ requestedDate: date, nowLocalIso: ctx.now }) : null;
+  const window = ctx?.timezoneKnown ? buildLocalDayAvailabilityWindow({ requestedDate: date, nowLocalIso: ctx.now, endMinute: ctx.endMinute }) : null;
   for (const record of snapshot?.records || []) {
     const calendar = calendarDayAvailability(record, { date, context: ctx, window });
     if (calendar) {
@@ -1302,6 +1302,9 @@ async function composeAgnosticRouteOutputCore({
   clock = null,
   trustedTimezone = null,
   placeLabel = null,
+  // When the traveller starts and must be done, already validated.
+  dayWindow = null,
+  timezoneOfCoordinates = null,
   countryCode = null,
   anchorMode = "unknown",
   spatialScope = null,
@@ -1393,6 +1396,8 @@ async function composeAgnosticRouteOutputCore({
         clock: observedClock,
         lang,
         cityLabel: agnosticContext.label,
+        dayWindow,
+        timezoneOfCoordinates,
       })
     : null;
   if (ctx && retainedContext === undefined) {
@@ -1432,7 +1437,7 @@ async function composeAgnosticRouteOutputCore({
   const trustedTimezoneKnown = Boolean(ctx && ctx.timezoneKnown);
   const trustedTimeAppliesToRequestedDate = Boolean(ctx && ctx.timeAppliesToRequestedDate);
   const availabilityWindow = trustedTimezoneKnown
-    ? buildLocalDayAvailabilityWindow({ requestedDate: effectiveDate, nowLocalIso: ctx.now })
+    ? buildLocalDayAvailabilityWindow({ requestedDate: effectiveDate, nowLocalIso: ctx.now, endMinute: ctx.endMinute })
     : null;
   // A kitchen that closes in five minutes is open, but no longer a visit. Said
   // here, where places are first chosen, so that an open one takes its room;
@@ -1501,7 +1506,7 @@ async function composeAgnosticRouteOutputCore({
       // back to a default city, and a default would call its kitchen local here.
       placeTimezone: ctx?.timezoneKnown ? ctx.contextBlock?.time?.timezone || null : null,
       mealContext: preferencePriority?.[0] === 'food' && ctx?.timezoneKnown && ctx.timeAppliesToRequestedDate
-        ? { date: effectiveDate, nowLocalIso: ctx.now, fullDay: dayRhythm === 'full' } : null,
+        ? { date: effectiveDate, nowLocalIso: ctx.now, endMinute: ctx.endMinute, fullDay: dayRhythm === 'full' } : null,
     };
     const selectionHelpers = trustedTimeAppliesToRequestedDate
       ? {
@@ -1997,7 +2002,8 @@ async function composeAgnosticRouteViaEngine({
     // Free grants the engine a choice; do not force a full day from sparse
     // eligible supply or the last hours of a trusted same-day window.
     const window = contextBlock?.time?.timezone_known
-      ? buildLocalDayAvailabilityWindow({ requestedDate: effectiveDate, nowLocalIso: contextBlock.time.now })
+      ? buildLocalDayAvailabilityWindow({ requestedDate: effectiveDate, nowLocalIso: contextBlock.time.now,
+        ...planningClock(contextBlock.time) })
       : null;
     return freeRhythmDayProfile({
       candidateCount: new Set(candidates.map(candidate => candidate.id)).size,
@@ -2040,8 +2046,8 @@ async function composeAgnosticRouteViaEngine({
       })
     : null;
 
-  const mealContext = contextBlock?.time?.timezone_known === true && contextBlock.time.requested_date_is_today === true
-    ? { date: effectiveDate, nowLocalIso: contextBlock.time.now, fullDay: dayRhythm === 'full' } : null;
+  const clockOfDay = planningClock(contextBlock?.time);
+  const mealContext = clockOfDay ? { ...clockOfDay, fullDay: dayRhythm === 'full' } : null;
   async function runEngine(candidates, pins = pinnedStopIds, { mealSpacing = false, preferFirstChoice = false } = {}) {
     const engineCityConfig = buildAgnosticEngineCityConfig({
       anchor: origin,
@@ -2057,7 +2063,7 @@ async function composeAgnosticRouteViaEngine({
       reservedLiveStopCount: preserveLive ? 1 : 0,
       mealContext,
       // An edit keeps the extent of the day it edits.
-      stopCap: dayEdit ? null : eveningStopCap(mealContext,
+      stopCap: dayEdit ? null : dayStopCap(mealContext,
         Math.max(normalizeUserIntents(preferences).intents.length, (Array.isArray(pins) ? pins.length : 0) + (preserveLive ? 1 : 0))),
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.

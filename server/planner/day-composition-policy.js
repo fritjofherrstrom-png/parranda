@@ -312,7 +312,7 @@ function orderBalancedDay(request) {
   const room = candidate => [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate),
     0 - mealtimes.atNight(candidate).length];
   const givenRoom = mealtimes ? room(stops) : null;
-  if (!mayReorder && !givenRoom?.some(value => value < 0)) return unchanged;
+  if (!mayReorder && !givenRoom?.some(value => value < 0) && !(mealtimes?.overrun(stops) > 0)) return unchanged;
   const chosen = new Set([...(Array.isArray(pinnedIds) ? pinnedIds : []),
     ...(Array.isArray(dayEdit?.retained_candidate_ids) ? dayEdit.retained_candidate_ids : [])].map(String));
   // How many of the reader's interests the day loses when these stops leave: the
@@ -434,6 +434,14 @@ function orderBalancedDay(request) {
   if (best.stops.length > 3) {
     const late = [...tooLate(best.stops), ...(mealtimes ? mealtimes.atNight(best.stops) : [])].find(stop => !chosen.has(String(stop.id)) && !interestsLost(best.stops, [stop]));
     if (late) return orderedWithout([late], best.stops.filter(stop => stop !== late));
+  }
+  // A train does not wait: the last places leave until the day ends in time. What
+  // the reader chose stays, and the page then says by how much the day runs over.
+  if (mealtimes && best.stops.length > 2 && mealtimes.overrun(best.stops) > 0) {
+    const leaves = best.stops.filter(stop => !chosen.has(String(stop.id)))
+      .sort((left, right) => interestsLost(best.stops, [left]) - interestsLost(best.stops, [right]) ||
+        best.stops.indexOf(right) - best.stops.indexOf(left))[0];
+    if (leaves) return orderedWithout([leaves], best.stops.filter(stop => stop !== leaves));
   }
   if (arrivals && !dayEdit && Array.isArray(alternatives) && alternatives.length) {
     best = swapUnresolvedOpenings(best, { arrivals, mealtimes, alternatives, chosen, geometryFor });

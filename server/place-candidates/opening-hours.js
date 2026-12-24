@@ -196,7 +196,7 @@ function normalizeConditionalSelectedDayHoursFact(value) {
  * Build the local window used by same-day Planner eligibility. Today starts at
  * the trusted local clock; a future day evaluates the whole local date.
  */
-function buildLocalDayAvailabilityWindow({ requestedDate, nowLocalIso } = {}) {
+function buildLocalDayAvailabilityWindow({ requestedDate, nowLocalIso, endMinute = null } = {}) {
   const date = typeof requestedDate === "string" ? requestedDate.trim() : "";
   if (!ISO_DATE.test(date) || !isValidIsoDate(date)) return null;
 
@@ -216,7 +216,8 @@ function buildLocalDayAvailabilityWindow({ requestedDate, nowLocalIso } = {}) {
   return {
     weekday: weekdayForIsoDate(date),
     startMinute,
-    endMinute: 1440,
+    // The traveller may have to be done earlier than midnight.
+    endMinute: Number.isInteger(endMinute) && endMinute > startMinute && endMinute < 1440 ? endMinute : 1440,
   };
 }
 

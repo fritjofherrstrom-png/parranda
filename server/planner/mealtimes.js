@@ -21,6 +21,7 @@ const EVENING_FROM = 18 * 60;
 // every forty minutes, the walk included.
 const EVENING_ENDS = 22 * 60 + 45;
 const PER_EVENING_STOP = 40;
+const PER_DAY_STOP = 50;
 const SHORTEST_EVENING = 3;
 const stay = type => TABLES.has(type) ? 60 : type === 'museum' ? 75 : INDOOR.has(type) ? 35 : 25;
 // The engine's own stops carry `kind`; the published ones `type`.
@@ -43,10 +44,14 @@ const roomForVisit = (stop, at, most) => {
   return windows.some(({ opens, closes }) => Math.max(at, clockMinute(opens)) + need <= clockMinute(closes));
 };
 
+/** When the traveller must be done, in local minutes, or null when the day is open. */
+const mustEnd = mealContext => (Number.isFinite(mealContext?.endMinute) ? mealContext.endMinute : null);
+
 function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) {
   const startMinute = dayStartMinute(mealContext);
-  if (startMinute === null || !stops.some(stop => TABLES.has(typeOf(stop)) ||
-      planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours) || unproven(stop))) return null;
+  const endMinute = mustEnd(mealContext);
+  if (startMinute === null || !(endMinute !== null || stops.some(stop => TABLES.has(typeOf(stop)) ||
+      planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours) || unproven(stop)))) return null;
   const without = (candidate, hasRoom) => {
     let at = startMinute, previous = start;
     return candidate.filter(stop => {
@@ -66,6 +71,16 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
     tooLate: candidate => without(candidate, (stop, at) => roomForVisit(stop, at, shortestVisit)).filter(stop => ONLY_INSIDE.has(typeOf(stop))),
     // Museums and the like without known hours that this order reaches at night.
     atNight: candidate => without(candidate, (stop, at) => !unproven(stop) || at < MUSEUMS_SHUT),
+    // Minutes past the time the traveller must be done; a few are no harm.
+    overrun(candidate) {
+      if (endMinute === null) return 0;
+      let at = startMinute, previous = start;
+      for (const stop of candidate) {
+        at += ((previous && legMinutes(previous, stop)) || 0) + stay(typeOf(stop));
+        previous = stop;
+      }
+      return Math.max(0, at - endMinute - 10);
+    },
     // [tables away from mealtimes, or sharing one; indoor sights of unknown
     // hours reached in the evening], both negated.
     score(candidate) {
@@ -87,10 +102,12 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
   };
 }
 
-/** true when a day that starts today has only dinner ahead of it. */
+/** true when only one meal is left of a day whose start is known: the dinner, or a lunch before leaving. */
 function onlyDinnerLeft(mealContext, { lunchStands = false } = {}) {
   const startMinute = dayStartMinute(mealContext);
-  return startMinute !== null && startMinute > (lunchStands ? 15 * 60 - 1 : MEALTIMES[0][1]);
+  // Done before the kitchens open for dinner leaves lunch alone: one table too.
+  return startMinute !== null && (startMinute > (lunchStands ? 15 * 60 - 1 : MEALTIMES[0][1]) ||
+    (mustEnd(mealContext) ?? 1440) < MEALTIMES[1][0] + 45);
 }
 
 /**
@@ -104,6 +121,14 @@ function eveningStopCap(mealContext, atLeast = 0) {
   return Math.max(SHORTEST_EVENING, atLeast, 1 + Math.max(0, afterDinner));
 }
 
+/** How many stops fit before the traveller must be done: a stop about every fifty minutes, never fewer than asked for. */
+function dayStopCap(mealContext, atLeast = 0) {
+  const evening = eveningStopCap(mealContext, atLeast), startMinute = dayStartMinute(mealContext), end = mustEnd(mealContext);
+  if (startMinute === null || end === null) return evening;
+  const fit = Math.max(2, atLeast, Math.floor((end - startMinute + 10) / PER_DAY_STOP));
+  return evening === null ? fit : Math.min(evening, fit);
+}
+
 /** Places seen only from inside, hours unknown, once the hours they usually keep are over; else null. */
 function createLateSightCount(mealContext) {
   const startMinute = dayStartMinute(mealContext);
@@ -111,4 +136,4 @@ function createLateSightCount(mealContext) {
   return stops => stops.filter(stop => ONLY_INSIDE.has(typeOf(stop)) && !hoursKnown(stop)).length;
 }
 
-module.exports = { eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft };
+module.exports = { dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft };

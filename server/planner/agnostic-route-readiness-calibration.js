@@ -190,6 +190,8 @@ function calibrateAgnosticRouteReadiness({
   } else if (inputs.timezone_source === "weather_provider_auto") {
     reasons.push("weather_provider_auto_timezone");
     caps.push(CAP_TOKENS.derivedTimezone);
+  } else if (inputs.timezone_source === "coordinate_boundary") {
+    reasons.push("coordinate_boundary_timezone");
   } else {
     reasons.push("timezone_unavailable");
     caps.push(CAP_TOKENS.partialContext);
