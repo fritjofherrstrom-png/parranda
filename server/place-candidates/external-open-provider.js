@@ -155,6 +155,8 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
   if (details) base.place_details = details;
   const priceLevel = normalizeSourcePriceLevel(record.source_price_level);
   if (priceLevel) base.source_price_level = priceLevel;
+  const readableName = require("../../shared/readable-name.mjs").normalizeReadableNames(record.readable_name, name);
+  if (readableName) base.readable_name = readableName;
   base.candidate_origin = CANDIDATE_ORIGIN;
   base.provider_id = EXTERNAL_OPEN_PROVIDER_META.provider_id;
   base.source_family = primaryFamily;

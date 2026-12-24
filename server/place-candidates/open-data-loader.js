@@ -36,6 +36,7 @@ const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, SIGN
 const { osmTable } = require("./table-character");
 const { createWikidataAttestingCache, createOsmAttestingCache, attestPublicPlaceRecords, MAX_CONTEXT_RECORDS } = require('./source-url-evidence');
 const { normalizeSourceNameAliases } = require("./source-name-aliases");
+const { osmReadableNames } = require("../../shared/readable-name.mjs");
 const { createOvertureSource } = require("./overture-source");
 const { createOvertureSampleCache } = require('./overture-sample-cache');
 const {
@@ -1967,6 +1968,7 @@ function mapOsmElement(element, given = null) {
   ).filter((value) => value !== name);
   const operational = extractOsmOperationalMetadata(tags, { website, openingHours });
   const details = osmPlaceDetails(tags, mapping.type);
+  const readableName = osmReadableNames(tags);
 
   return {
     id: `osm-${elementType}-${osmId}`,
@@ -1988,6 +1990,7 @@ function mapOsmElement(element, given = null) {
     ...(details ? { place_details: details } : {}),
     ...(["restaurant", "street-food"].includes(mapping.type) && osmTable(tags) ? { table: osmTable(tags) } : {}),
     ...(sourceNameAliases.length ? { source_name_aliases: sourceNameAliases } : {}),
+    ...(readableName ? { readable_name: readableName } : {}),
     ...(openingHours ? { opening_hours: openingHours } : {}),
     ...(tags.amenity === "marketplace" ? {
       osm_marketplace: true,

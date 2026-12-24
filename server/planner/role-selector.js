@@ -798,6 +798,7 @@ function formatRoleCandidate(entry, role, roleEntries, roleSpec = ROLE_SPEC) {
     provenance,
     attribution: provenance.attribution,
     ...(website ? { website } : {}),
+    ...(candidate.readable_name ? { readable_name: candidate.readable_name } : {}),
     ...(candidate.place_details ? { place_details: candidate.place_details } : {}),
     ...(normalizeSignificance(candidate.significance) ? { significance: normalizeSignificance(candidate.significance) } : {}),
     partial_preferences: fit.partial_preferences,

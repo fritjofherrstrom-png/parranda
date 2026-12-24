@@ -1,3 +1,4 @@
+import { stopTitleText } from '../../../shared/readable-name.mjs';
 /** A reading of the published day, never a new selection or a guessed story.
  * Missing source detail stays broad; requested interests cannot describe stops
  * the day did not actually publish. Recomputed after edits/Undo/restore. */
@@ -18,8 +19,8 @@ function theme(stop) {
   if (stop?.type === 'museum' && stop.place_details?.kind === 'history_museum') return 'history';
   return typeof stop?.type === 'string' && Object.hasOwn(TYPE_THEME, stop.type) ? TYPE_THEME[stop.type] : null;
 }
-function name(stop) {
-  const value = stop?.label || stop?.name;
+function name(stop, lang) {
+  const value = stopTitleText(stop, lang);
   return typeof value === 'string' && value.trim() && value.length <= 160 &&
     !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() : null;
 }
@@ -34,7 +35,7 @@ export function dayIdea(route, lang = 'en') {
   });
   const headline = words.length === 1 ? words[0] :
     `${words.slice(0, -1).join(', ')} ${lang === 'sv' ? 'och' : 'and'} ${words.at(-1)}`;
-  const first = name(stops[0]), last = name(stops.at(-1));
+  const first = name(stops[0], lang), last = name(stops.at(-1), lang);
   return { headline, journey: first && last && first !== last
     ? lang === 'sv' ? `Från ${first} till ${last}.` : `From ${first} to ${last}.` : null };
 }

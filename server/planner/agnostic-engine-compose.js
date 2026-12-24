@@ -312,6 +312,7 @@ function toSourceCandidate({
       : [],
     reconciliation: rich?.reconciliation || null,
     ...(website ? { website } : {}),
+    ...(rich?.readable_name ? { readable_name: rich.readable_name } : {}),
     ...(rich?.place_details ? { place_details: rich.place_details } : {}),
     ...(rich?.significance ? { significance: rich.significance } : {}),
     ...(Number.isFinite(rich?.table_rank) ? { table_rank: rich.table_rank } : {}),

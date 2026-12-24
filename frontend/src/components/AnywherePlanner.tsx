@@ -13,6 +13,7 @@ import type { Commitments } from "./planner/commitments";
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { normalizeDayEdit, normalizePreferencePriority, PLANNER_PREFERENCE_KEYS, togglePreferenceSelection, type DayEdit } from "../../../shared/planner-intent.mjs";
+import { stopTitleText } from "../../../shared/readable-name.mjs";
 import { normalizeDayWindow, type DayWindow } from "../../../shared/day-window.mjs";
 import { fetchPlannerLifecycle, type PlannerStage } from '../lib/planner-lifecycle.mjs';
 import {
@@ -2359,8 +2360,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const hasPrimaryRoute = routeStops.length > 0;
   const mapsPlaceContext = mode === "typed" ? classification?.placeLabel || typedPlaceLabel : null;
   const composedStops: string[] = useMemo(() => {
-    return routeStops.map((s: any) => String(s?.name || s?.label || "").trim()).filter(Boolean);
-  }, [routeStops]);
+    return routeStops.map((s: any) => stopTitleText(s, lang)).filter(Boolean);
+  }, [routeStops, lang]);
   // The engine computes far more than names — surface the TRUSTWORTHY parts:
   // the real walking numbers + per-leg distances, and the day's weather read
   // (dayflow_context comes from the trusted server-side weather provider, already
@@ -2608,7 +2609,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // alternative to part 1.
   const routeEndLabel = (end: RouteEnd) =>
     end.kind === "stop"
-      ? String(end.point.label || end.point.name || "").trim() || t(`Stopp ${end.index + 1}`, `Stop ${end.index + 1}`)
+      ? stopTitleText(end.point, lang) || t(`Stopp ${end.index + 1}`, `Stop ${end.index + 1}`)
       : mode === "near_me"
         ? t("Din position", "Your position")
         : String(end.point.label || "").trim() || (end.kind === "origin" ? t("Start", "Start") : t("Slut", "Finish"));

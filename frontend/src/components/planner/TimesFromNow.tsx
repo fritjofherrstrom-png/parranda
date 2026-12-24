@@ -4,6 +4,7 @@
  * Follow nothing says where the reader is, so the stop the times go on from is
  * the one the shown times have reached, and it is named in a list to correct.
  */
+import { stopTitleText } from "../../../../shared/readable-name.mjs";
 import { useEffect, useRef } from "react";
 import type { StreetLine, TimesFrom } from "../../lib/street-day.mjs";
 import { stopByTheClock, stopId, timesDiffer } from "../../lib/street-day.mjs";
@@ -80,7 +81,7 @@ export default function TimesFromNow({ t, street, line, stops, dayDate, at, reti
             className="min-h-11 min-w-0 flex-1 truncate rounded-parranda-btn bg-parranda-fill px-2 text-17 font-bold text-parranda-ink"
           >
             {stops.map((stop, index) => (index === line.from || line.active.includes(index)) && stopId(stop) ? (
-              <option key={index} value={index}>{index + 1}. {String(stop?.label || stop?.name || "").trim()}</option>
+              <option key={index} value={index}>{index + 1}. {stopTitleText(stop, t("sv", "en"))}</option>
             ) : null)}
           </select>
         </label>

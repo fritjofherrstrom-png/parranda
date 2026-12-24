@@ -189,6 +189,7 @@ function toComposeStops(candidates) {
       provisional: candidate.city_pack_owned !== true,
       source: candidate.source || null,
       website: normalizeSourceWebsite(candidate.website),
+      ...(candidate.readable_name ? { readableName: candidate.readable_name } : {}),
       placeDetails: require('./place-candidates/place-details').normalizePlaceDetails(candidate.place_details, candidate.type),
       ...(candidate.significance ? { significance: candidate.significance } : {}),
       ...(Number.isFinite(candidate.table_rank) ? { tableRank: candidate.table_rank } : {}),
@@ -5131,6 +5132,7 @@ function formatMainStop(stop) {
     formatted.reconciliation = stop.reconciliation || null;
     const website = normalizeSourceWebsite(stop.website);
     if (website) formatted.website = website;
+    if (stop.readableName) formatted.readable_name = stop.readableName;
     if (stop.placeDetails) formatted.place_details = stop.placeDetails;
     if (stop.significance) formatted.significance = stop.significance;
     if (stop.tableRank === 0) formatted.local_kitchen = true;

@@ -5,6 +5,7 @@
  */
 import { dayClock, retimeDay } from "./day-clock.mjs";
 import { distanceKm } from "./line-progress.mjs";
+import { stopTitle } from "../../../shared/readable-name.mjs";
 import { mapsPlaceUrl } from "./maps-links.mjs";
 import { selectedDayHoursLabel } from "./selected-day-hours.mjs";
 import { stopHoursUnknown, stopPlaceDetails } from "./stop-card-facts.mjs";
@@ -138,7 +139,8 @@ export function dayAsText({ lang, place, date, stops, timeOf, timingOf = () => "
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))
     ? new Date(`${date}T00:00:00Z`).toLocaleDateString(sv ? "sv-SE" : "en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : null;
   const blocks = stops.map((stop, index) => {
-    const name = String(stop?.label || stop?.name || "").trim();
+    const { title, local } = stopTitle(stop, lang);
+    const name = local ? `${title} (${local})` : title;
     if (!name) return null;
     const time = timeOf(stop);
     const out = skipped.has(stopId(stop)) && stopId(stop) !== "";

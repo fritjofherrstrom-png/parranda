@@ -1,3 +1,4 @@
+import { stopTitle, stopTitleText } from "../../../../shared/readable-name.mjs";
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { liveStopChoiceId } from "../../lib/live-stop-choice.mjs";
@@ -393,7 +394,7 @@ export default function StopLine({
     ? lineProgress(split.core.map((stop: any) => (isSkipped(stop) ? null : stop)), follow.state.position)
     : null;
   const currentIndex = progress?.state === "at" ? progress.index : progress?.state === "toward" ? progress.next : null;
-  const coreName = (index: number) => String(split.core[index]?.label || split.core[index]?.name || "").trim();
+  const coreName = (index: number) => stopTitleText(split.core[index], lang);
   const newRingDelays = newStationRingDelays(split.core, newStopIdentities, stale, currentIndex);
   // RANG ONCE. The ink ring and the ember "you are here" ring are the same
   // animation in two colours, so a disc that keeps the ink ring's class when
@@ -488,7 +489,7 @@ export default function StopLine({
         {detoursOpen && (
           <ul className="grid gap-2 motion-safe:animate-panel-in sm:grid-cols-2">
             {routeContextSuggestions.map((stop, index) => {
-              const name = String(stop.name || stop.label || "").trim();
+              const name = stopTitleText(stop, lang);
               if (!name) return null;
               const url = mapsPlaceUrl(
                 { ...stop, lat: stop.lat ?? undefined, lng: stop.lng ?? undefined },
@@ -680,7 +681,8 @@ export default function StopLine({
         aria-label={t("Stoppen i ordning", "The stops, in order")}
       >
         {split.core.map((stop: any, i: number) => {
-          const name = String(stop?.label || stop?.name || "").trim();
+          // The readable name leads; the one on the sign stands beneath it.
+          const { title: name, local: localName } = stopTitle(stop, lang);
           if (!name) return null;
           const routeNumber = routeStops.indexOf(stop) + 1;
           const skipped = isSkipped(stop);
@@ -861,6 +863,7 @@ export default function StopLine({
                       </span>
                     )}
                   </span>
+                  {localName && <span data-local-name="" className="text-15 leading-snug text-parranda-ink-muted wrap-anywhere">{localName}</span>}
                   {/* What kind of place, at a glance: one meta line under the
                       name (sign + the stop's own kind). It is information, not
                       a control; the whole row stays the one disclosure. Kept

@@ -477,6 +477,14 @@ function reconcileFields(canonical, duplicate, museumKindDisputed) {
     }
   }
 
+  // The same place's readable name follows it, whichever source gave it.
+  const readable = !canonical.readable_name && duplicate.readable_name
+    && require("../../shared/readable-name.mjs").normalizeReadableNames(duplicate.readable_name, canonical.label);
+  if (readable) {
+    patch.readable_name = readable;
+    filled.push("readable_name");
+  }
+
   // Retain the venue link from an already confirmed duplicate, independently
   // of its attribution URL. Existing canonical links keep their identity.
   if (typeof canonical.website !== "string" || !canonical.website.trim()) {

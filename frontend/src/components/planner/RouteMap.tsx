@@ -29,6 +29,7 @@
  * Displaced badges retain a dot at their authoritative geographic coordinate.
  * Stops, their order, route geometry and the Maps handoff remain unchanged.
  */
+import { stopTitleText } from "../../../../shared/readable-name.mjs";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -781,7 +782,7 @@ export default function RouteMap({
           const shiftY = 0;
           const photo = pinPhotoSrc(stop);
           marks.push({ lat: stop.lat, lng: stop.lng, radius: photo ? PHOTO_MARKER_RADIUS : MARKER_RADIUS });
-          const markerName = String(stop.label || stop.name || "").trim();
+          const markerName = stopTitleText(stop, t("sv", "en"));
           const badgeIndex = badgesRef.current.length;
           const open = (interaction: "hover" | "focus" | "click", event?: MouseEvent) => {
             if (!markerName) return;
