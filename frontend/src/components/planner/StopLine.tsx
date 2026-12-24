@@ -225,6 +225,7 @@ export default function StopLine({
   routeContextSuggestions,
   detoursOpen,
   actions = null,
+  addPlace = null,
   continuesFromMap = false,
   notes = null,
   detoursHost = null,
@@ -276,6 +277,8 @@ export default function StopLine({
   detoursOpen: boolean;
   /** The walk's Maps card, Save and Share: where the line ends. */
   actions?: ReactNode;
+  /** "Add a place you want to see": the line's own last row. */
+  addPlace?: ReactNode;
   /** A phone: the map stands right above, so the line starts at its edge. */
   continuesFromMap?: boolean;
   /** What the reader changed (the last edit and its Undo, the standing choices): rows beside the line, above the first station. */
@@ -1151,6 +1154,13 @@ export default function StopLine({
         );
       })}
 
+      {addPlace && (
+        // The line passes the row on its way on; a woven Live stop ends it.
+        <div className={"relative " + (split.woven.length === 0
+          ? "before:pointer-events-none before:absolute before:-top-7 before:bottom-0 before:left-[19px] before:w-1.5 before:bg-parranda-ember before:content-['']" : "mt-3")}>
+          {addPlace}
+        </div>
+      )}
       {finishLeg && (
         <p className={`${dataLine} flex min-h-8 flex-wrap items-center gap-x-1.5 pl-14`}>
           <WalkIcon className="h-3.5 w-3.5" />

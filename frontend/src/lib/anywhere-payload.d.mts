@@ -26,6 +26,16 @@ export declare function freezeComposeDateIso(options?: {
   now?: Date;
 }): string;
 
+export declare function anchorFields(anchor?: {
+  city?: string;
+  place?: string;
+  coords?: { lat: number; lng: number } | null;
+  placeSelection?: string | null;
+  placeRef?: string | null;
+  placeBias?: { lat: number; lng: number } | null;
+  placeContextSelection?: string | null;
+}): Record<string, unknown>;
+
 export declare function buildAnywherePayload(options?: {
   city?: string;
   place?: string;
@@ -53,6 +63,7 @@ export declare function buildAnywherePayload(options?: {
   place_ref?: string;
   excluded_candidate_ids?: string[];
   pinned_candidate_ids?: string[];
+  requested_place_refs?: string[];
   lat?: number;
   lng?: number;
   dates: string[] | undefined;

@@ -44,6 +44,7 @@ const { createWikidataPlaceResolver } = require("./wikidata-place-resolver");
 const { createSourceCache } = require("./source-cache");
 const { createSharedRateGate } = require("./shared-rate-gate");
 const { parsePlaceRef, isLinkablePlace } = require("./place-ref");
+const { mapLookupObjects } = require("./place-significance");
 const { createHash } = require("node:crypto");
 const { fromProviderResult, resolveWithStatus } = require("./place-resolver-status");
 
@@ -55,6 +56,7 @@ const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_REVERSE_TIMEOUT_MS = 2500;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 10;
+const MAX_NAMED_RESULTS = 20;
 const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 // Nominatim allows ~1 req/sec per application. With PARRANDA_CACHE_DIR the web
 // process and the scout worker share one gate in that volume (shared-rate-gate).
@@ -745,6 +747,32 @@ function createNominatimPlaceResolver({
     return { ok: true, outcome: "resolved", candidate: finalizeCandidate({ ...raw, confidence: "medium" }) };
   }
 
+  // Places as the map holds them (tags, position, identity), for a place the
+  // reader names. Unlike the anchor paths above this grades nothing: the
+  // caller decides what is a place to visit and how far the day reaches.
+  async function fetchObjectsQueued(baseEndpoint, params) {
+    const result = await fetchJsonQueued(() => {
+      const url = new URL(baseEndpoint);
+      for (const [key, value] of Object.entries({ ...params, format: "jsonv2", extratags: "1", namedetails: "1" })) {
+        url.searchParams.set(key, value);
+      }
+      return url;
+    });
+    if (!result.ok || !Array.isArray(result.data)) return { ok: false };
+    return { ok: true, objects: result.data.flatMap(row => {
+      const [object] = mapLookupObjects([row]);
+      const lat = parseFloat(row?.lat);
+      const lon = parseFloat(row?.lon);
+      return object && isValidCoordinate(lat, lon) ? [{ ...object, lat, lon }] : [];
+    }) };
+  }
+
+  async function objectsFor(key, baseEndpoint, params) {
+    const result = await cache.get(key, () => enqueueProviderTask(() => fetchObjectsQueued(baseEndpoint, params)),
+      { shouldStore: (value) => value && value.ok === true });
+    return result?.ok ? { status: "ok", objects: clone(result.objects) } : { status: "unavailable", objects: [] };
+  }
+
   async function drainQueue() {
     if (queueActive) return;
     queueActive = true;
@@ -834,6 +862,32 @@ function createNominatimPlaceResolver({
     );
     if (!result?.ok) return { status: "unavailable" };
     return result.outcome === "resolved" ? { status: "resolved", candidate: clone(result.candidate) } : { status: result.outcome };
+  };
+
+  // The objects behind a handful of references, in one read. An object the map
+  // no longer has is simply not among them.
+  resolvePlace.lookupObjects = async function lookupObjects(refs) {
+    const ids = [...new Set((Array.isArray(refs) ? refs : []).map(ref => parsePlaceRef(ref)?.lookupId))].sort();
+    if (!ids.length || ids.length > MAX_LIMIT || ids.includes(undefined)) return { status: "invalid", objects: [] };
+    if (!lookupEndpointValid || typeof fetcher !== "function") return { status: "unavailable", objects: [] };
+    return objectsFor(`objects-v1:${lookupEndpointIdentity}:${ids.join(",")}`, lookupEndpoint, { osm_ids: ids.join(",") });
+  };
+
+  // Places by name inside a box around a point. `bounded` keeps the answer to
+  // the day's own area; one submitted search is one request.
+  resolvePlace.searchObjects = async function searchObjects(rawQuery, { near, radiusKm } = {}) {
+    const query = normalizeQuery(rawQuery);
+    const point = normalizeBias(near);
+    if (!query || !point || !(radiusKm > 0)) return { status: "invalid", objects: [] };
+    if (!endpointValid || typeof fetcher !== "function") return { status: "unavailable", objects: [] };
+    // The centre is rounded to about a kilometre, so the box is that much wider.
+    const latDelta = (radiusKm + 1) / 111.32;
+    const lngDelta = latDelta / Math.max(0.05, Math.cos(point.lat * Math.PI / 180));
+    const viewbox = [Math.max(-180, point.lng - lngDelta), Math.min(90, point.lat + latDelta),
+      Math.min(180, point.lng + lngDelta), Math.max(-90, point.lat - latDelta)].map(value => value.toFixed(4)).join(",");
+    const identity = createHash("sha256").update(JSON.stringify([query.toLowerCase(), viewbox])).digest("hex");
+    return objectsFor(`named-v1:${endpointIdentity}:${identity}`, endpoint,
+      { q: query, viewbox, bounded: "1", limit: String(MAX_NAMED_RESULTS) });
   };
 
   return resolvePlace;
@@ -942,8 +996,8 @@ function composePlaceResolvers(primaryResolver, fallbackResolver) {
   if (typeof primaryResolver.resolveCoordinates === "function") {
     resolveAcrossSources.resolveCoordinates = (...args) => primaryResolver.resolveCoordinates(...args);
   }
-  if (typeof primaryResolver.lookupRef === "function") {
-    resolveAcrossSources.lookupRef = (...args) => primaryResolver.lookupRef(...args);
+  for (const method of ["lookupRef", "lookupObjects", "searchObjects"]) {
+    if (typeof primaryResolver[method] === "function") resolveAcrossSources[method] = (...args) => primaryResolver[method](...args);
   }
   return resolveAcrossSources;
 }

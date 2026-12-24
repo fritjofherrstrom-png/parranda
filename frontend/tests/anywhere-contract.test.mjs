@@ -651,7 +651,9 @@ test("adjustments collapse to a summary and re-compose themselves — no submit 
   assert.match(anywherePlannerSource, /\}, 400\);/);
   // The panel says so where it starts: there is nothing to submit.
   assert.match(anywherePlannerSource, /t\("Dagen byggs om direkt när du ändrar\.", "The day rebuilds as you change it\."\)/);
-  assert.equal((anywherePlannerSource.match(/type="submit"/g) || []).length, 0, "no second entry submit, even without an anchor");
+  // The search for a place to add submits a name, never the day.
+  const besideAddPlace = anywherePlannerSource.replace(componentSource("planner/AddPlace.tsx"), "");
+  assert.equal((besideAddPlace.match(/type="submit"/g) || []).length, 0, "no second entry submit, even without an anchor");
 });
 
 test("saving a live day does not freeze its adjustment controls as a restored snapshot", () => {

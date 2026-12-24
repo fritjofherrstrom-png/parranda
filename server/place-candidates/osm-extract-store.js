@@ -192,21 +192,9 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
       .sort((a, b) => b.dataMs - a.dataMs || a.region.localeCompare(b.region))[0] || null;
   }
 
-  // plan: { anchors: [{lat,lng}], radiusM, groups: [{ selectors, named }], perCategory }
-  // Returns an Overpass-shaped payload plus the snapshot it came from, or null.
-  // `perCategory` is honoured exactly as Overpass's `out center N` would be.
-  // Under the loader's whole-disc plan it is a fixed safety ceiling, so a disc
-  // is answered whole. A missing or non-finite bound is not "unbounded": it
-  // returns null. `reached` lists the groups that printed the whole bound.
-  function answer(plan) {
-    const anchors = askedAnchors(plan?.anchors);
-    const radiusM = Number(plan?.radiusM);
-    const perCategory = Math.floor(Number(plan?.perCategory));
-    if (!anchors.length || !(radiusM > 0) || !(perCategory > 0) || !Array.isArray(plan?.groups)) return null;
-    const region = regionFor(anchors, radiusM);
-    if (!region) return null;
-
-    const near = new Map();
+  // Every element of a region inside the circles, or null when a tile is broken.
+  function elementsWithin(region, anchors, radiusM) {
+    const found = new Map();
     for (const anchor of anchors) {
       // The tiles to read must hold the whole circle as distanceM measures it:
       // degrees on the same sphere, widened by the containment margin, and the
@@ -226,13 +214,32 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
             const lat = element?.lat ?? element?.center?.lat;
             const lon = element?.lon ?? element?.center?.lon;
             if (!Number.isFinite(lat) || !Number.isFinite(lon) || !element.tags) continue;
-            if (distanceM(anchor.lat, anchor.lng, lat, lon) <= radiusM) near.set(`${element.type}/${element.id}`, element);
+            if (distanceM(anchor.lat, anchor.lng, lat, lon) <= radiusM) found.set(`${element.type}/${element.id}`, element);
           }
         }
       }
     }
+    return [...found.values()];
+  }
+
+  // plan: { anchors: [{lat,lng}], radiusM, groups: [{ selectors, named }], perCategory }
+  // Returns an Overpass-shaped payload plus the snapshot it came from, or null.
+  // `perCategory` is honoured exactly as Overpass's `out center N` would be.
+  // Under the loader's whole-disc plan it is a fixed safety ceiling, so a disc
+  // is answered whole. A missing or non-finite bound is not "unbounded": it
+  // returns null. `reached` lists the groups that printed the whole bound.
+  function answer(plan) {
+    const anchors = askedAnchors(plan?.anchors);
+    const radiusM = Number(plan?.radiusM);
+    const perCategory = Math.floor(Number(plan?.perCategory));
+    if (!anchors.length || !(radiusM > 0) || !(perCategory > 0) || !Array.isArray(plan?.groups)) return null;
+    const region = regionFor(anchors, radiusM);
+    if (!region) return null;
+
+    const within = elementsWithin(region, anchors, radiusM);
+    if (!within) return null;
     // Overpass prints a set as nodes, then ways, then relations, each by id.
-    const ordered = [...near.values()].sort((a, b) =>
+    const ordered = within.sort((a, b) =>
       (KIND_ORDER[a.type] ?? 3) - (KIND_ORDER[b.type] ?? 3) || Number(a.id) - Number(b.id));
     const elements = [];
     // Groups (by index) that printed the whole bound: as with Overpass, the
@@ -257,6 +264,14 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
     };
   }
 
+  // The named places the extract holds around one point, or null where it does
+  // not cover the circle (or is broken): "not here" and "cannot say" differ.
+  function near(point, radiusM) {
+    const anchors = askedAnchors([point]);
+    const region = anchors.length && radiusM > 0 ? regionFor(anchors, radiusM) : null;
+    return region ? elementsWithin(region, anchors, radiusM) : null;
+  }
+
   // Whether answer() would read these circles from a region: the same anchor
   // filtering, the same region choice and the same age limit, without reading
   // a tile. No anchor covers nothing. A covered disc can still fail to answer
@@ -276,6 +291,7 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
 
   return {
     answer,
+    near,
     covers,
     acceptsSnapshot,
     describe: () => regions.map(region => ({

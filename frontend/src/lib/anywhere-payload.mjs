@@ -8,6 +8,7 @@
  */
 
 import { normalizePreferencePriority, normalizeDayEdit } from "../../../shared/planner-intent.mjs";
+import { requestedPlaceRefs } from "../../../shared/requested-places.mjs";
 
 export const ANYWHERE_PREFERENCES = [
   { key: "food", sv: "Mat & dryck", en: "Food & drink" },
@@ -57,6 +58,23 @@ export const DAY_RHYTHMS = [
   { key: "free", sv: "Parranda väljer", en: "Parranda chooses", noteSv: "Anpassar rytmen efter möjliga stopp och tiden som finns.", noteEn: "Adapts the rhythm to usable stops and the time available." },
 ];
 
+/**
+ * Where a day starts, as every request about it says it: a position on its
+ * own, or a place with the identity it was chosen by.
+ */
+export function anchorFields({ city, place, coords, placeSelection, placeRef, placeBias, placeContextSelection } = {}) {
+  if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)) return { lat: coords.lat, lng: coords.lng };
+  return {
+    place: place || city, place_query: place || city,
+    ...(!coords ? {
+      ...(placeSelection ? { place_selection: placeSelection } : {}),
+      ...(typeof placeRef === "string" && placeRef ? { place_ref: placeRef } : {}),
+      ...(placeBias ? { place_bias: placeBias } : {}),
+      ...(placeContextSelection ? { place_context_selection: placeContextSelection } : {}),
+    } : {}),
+  };
+}
+
 export function buildAnywherePayload({
   city,
   place,
@@ -83,20 +101,13 @@ export function buildAnywherePayload({
   //  - place (typed city): freeform text only, never a recognized city key.
   // A legacy city key is text only at this UI boundary. Public citypack
   // selection no longer bypasses any-place intake, preferences or trust gates.
-  const anchor = coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)
-    ? { lat: coords.lat, lng: coords.lng }
-    : { place: place || city, place_query: place || city };
+  const anchor = anchorFields({ city, place, coords, placeSelection, placeRef, placeBias, placeContextSelection });
   const rhythm = DAY_RHYTHMS.some(({ key }) => key === dayRhythm) ? dayRhythm : "balanced";
   const priority = normalizePreferencePriority(preferencePriority, preferences);
+  const placeRefs = requestedPlaceRefs(pinnedCandidateIds);
   const edit = invalidDayEdit === true ? null : normalizeDayEdit(dayEdit);
   return {
     ...anchor,
-    ...(!coords ? {
-      ...(placeSelection ? { place_selection: placeSelection } : {}),
-      ...(typeof placeRef === "string" && placeRef ? { place_ref: placeRef } : {}),
-      ...(placeBias ? { place_bias: placeBias } : {}),
-      ...(placeContextSelection ? { place_context_selection: placeContextSelection } : {}),
-    } : {}),
     dates,
     home_base: autoPoint,
     start: autoPoint,
@@ -131,5 +142,8 @@ export function buildAnywherePayload({
     ...(Array.isArray(pinnedCandidateIds) && pinnedCandidateIds.length
       ? { pinned_candidate_ids: [...pinnedCandidateIds] }
       : {}),
+    // A kept map place the day's own supply may not hold is read again by its
+    // identity, so it is still there after a reload, a share or a new choice.
+    ...(placeRefs.length ? { requested_place_refs: placeRefs } : {}),
   };
 }

@@ -113,7 +113,7 @@ test("the vocabulary is closed", () => {
   }
   assert.equal(isPinRefusalReason("because_i_said_so"), false);
   assert.equal(isPinRefusalReason(undefined), false);
-  assert.equal(Object.values(PIN_REFUSAL_REASONS).length, 5, "adding one is a deliberate contract change");
+  assert.equal(Object.values(PIN_REFUSAL_REASONS).length, 8, "adding one is a deliberate contract change");
 });
 
 test("every unmet commitment gets exactly one reason, in request order", () => {
@@ -145,4 +145,17 @@ test("a stale shed token cannot turn an unknown pin into a walking refusal", () 
     shedForBudget: ["far"],
   });
   assert.deepEqual(out, [{ id: "far", reason: PIN_REFUSAL_REASONS.UNKNOWN_CANDIDATE }]);
+});
+
+test("a gate's own answer names a loaded place it turned away, and only that", () => {
+  const out = classifyUnhonouredPins({
+    pinnedIds: ["far", "shut", "plain", "ghost", "offered"],
+    plannerRoles: roles("plain", "offered"),
+    loadedCandidateIds: ["far", "shut", "plain", "offered"],
+    sourceCandidates: [candidate("offered")],
+    blockedBy: new Map([["far", PIN_REFUSAL_REASONS.TOO_FAR], ["shut", PIN_REFUSAL_REASONS.CLOSED_FOR_DAY],
+      ["ghost", PIN_REFUSAL_REASONS.TOO_FAR], ["offered", PIN_REFUSAL_REASONS.TOO_FAR]]),
+  });
+  assert.deepEqual(out.map(({ reason }) => reason),
+    ["too_far", "closed_for_day", "not_offered_to_route", "unknown_candidate", "not_selected"]);
 });

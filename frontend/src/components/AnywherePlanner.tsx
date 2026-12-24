@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { normalizeDayEdit, normalizePreferencePriority, PLANNER_PREFERENCE_KEYS, togglePreferenceSelection, type DayEdit } from "../../../shared/planner-intent.mjs";
 import { fetchPlannerLifecycle, type PlannerStage } from '../lib/planner-lifecycle.mjs';
 import {
+  anchorFields,
   buildAnywherePayload,
   ANYWHERE_PREFERENCES,
   DAY_RHYTHMS,
@@ -110,6 +111,8 @@ import LiveSheet from "./planner/LiveSheet";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import StopLine from "./planner/StopLine";
+import AddPlace from "./planner/AddPlace";
+import { dayEditWithPlace, MAX_REQUESTED_PLACES, requestedPlaceRefs, type PlaceResult } from "../../../shared/requested-places.mjs";
 import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
 import { evidencedMissingIntents, noDayState } from "../lib/no-day-state.mjs";
 import ParrandaChoice from "./planner/ParrandaChoice";
@@ -2815,6 +2818,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const keepStop = (identity: string, stopLabel: string) => {
     if (!keepInPlace(identity, stopLabel)) commit(identity, "pin", stopLabel);
   };
+  const addPlace = ({ id, name }: PlaceResult) => {
+    if (keepInPlace(id, name)) return;
+    commit(id, "pin", name);
+    if (dayEdit) setDayEdit(dayEditWithPlace(relaxedDayEdit(), id));
+  };
   const releaseCommitment = (identity: string) => {
     if (!identity || !commitments[identity]) return;
     invalidateCommitmentIntent();
@@ -3243,6 +3251,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // shown (the static build and the first client render are the phone layout).
   const wideScreen = useMediaQuery("(min-width: 64rem)");
   const dayWithRoute = showDay && routeStops.length > 0;
+  // A place can be added wherever another choice would rebuild this day: not to
+  // a saved or shared copy, and not where the reader's position is gone.
+  const canAddPlace = !restoredAt && !publicReference && Boolean(lastRequestedAnchorRef.current) &&
+    !(anchorIsPosition && !nearMeCoords);
   const livePlanningAvailable = phase === "done" && !dayIsStale && !restoredAt && !stopEditPending && !livePlanPending;
   const liveSuggestionAvailable = dayWithRoute && livePlanningAvailable && !interestFailure && !liveChoiceCount &&
     !liveFollowing && installedResponseIntentRef.current === intentSequenceRef.current;
@@ -3871,6 +3883,18 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           removeStop={removeStop}
           editPending={stopEditPending || retainedInterestDay || staleNotice === "updating"}
           commit={commit}
+          addPlace={canAddPlace && (
+            <AddPlace
+              t={t}
+              lang={lang}
+              from={anchorIsPosition ? t("din position", "your position") : placeName}
+              busy={dayIsStale || pendingRecompose || stopEditPending || phase !== "done"}
+              full={requestedPlaceRefs(Object.keys(commitments).filter(id => commitments[id].kind === "pin")).length >= MAX_REQUESTED_PLACES}
+              isKept={id => commitments[id]?.kind === "pin"}
+              request={() => ({ ...anchorFields(lastRequestedAnchorRef.current ?? {}), day_rhythm: walkKey, preferences: selected })}
+              onAdd={addPlace}
+            />
+          )}
           eveningEvent={eveningEvent}
           selectedDate={liveEvents?.selected_date}
           dayOffset={dayOffset}

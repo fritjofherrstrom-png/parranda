@@ -291,6 +291,14 @@ test("an unconfigured normal deployment is not silently moved onto share limits"
   assert.equal(passed, 25);
 });
 
+test('a place search for the day spends the place lookups\' allowance, and is refused with them', () => {
+  const guard = createPublicAccessGuard({env:{PARRANDA_PUBLIC_GUARD:'enabled',PARRANDA_PUBLIC_GUARD_MAX:'1'},now:()=>1000});
+  let allowed=0;
+  for(let i=0;i<60;i++) {const res=responseSpy();guard(requestFrom(i%2?'/api/place-suggestions':'/api/day-place-search'),res,()=>allowed++);res.emit('finish');}
+  assert.equal(allowed,60);
+  const refused=responseSpy();guard(requestFrom('/api/day-place-search'),refused,()=>allowed++);assert.equal(refused.sent.status,429);
+});
+
 test('prefix lookups have their own allowance and cannot spend the day request budget', () => {
   const guard = createPublicAccessGuard({env:{PARRANDA_PUBLIC_GUARD:'enabled',PARRANDA_PUBLIC_GUARD_MAX:'1'},now:()=>1000});
   let allowed=0;

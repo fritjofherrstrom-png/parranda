@@ -246,21 +246,29 @@ function correctRecords(records, read) {
   // array (enrichment, lifecycle snapshots) behave exactly as before. Late
   // rows must still pass the corrections, so those answers are always wrapped.
   if (!changed && !late) return records;
+  return relayLoaderRecords(records, kept, rows => correctRecords(rows, read));
+}
+
+/**
+ * Give a changed copy of a loader answer what the original carried: status,
+ * metadata, and the late rows, which get the same change when they arrive.
+ */
+function relayLoaderRecords(records, target, change) {
   for (const key of Reflect.ownKeys(records)) {
     if (isIndexKey(key)) continue;
     const descriptor = Object.getOwnPropertyDescriptor(records, key);
     if (key === SOURCE_COMPLETION) {
-      const completion = Promise.resolve(records[key]).then(rows => correctRecords(rows, read));
+      const completion = Promise.resolve(records[key]).then(change);
       completion.catch(() => {}); // the original promise still carries the failure
-      Object.defineProperty(kept, key, { ...descriptor, value: completion });
+      Object.defineProperty(target, key, { ...descriptor, value: completion });
     } else if (key === SOURCE_SNAPSHOT && typeof records[key] === "function") {
       const snapshot = records[key];
-      Object.defineProperty(kept, key, { ...descriptor, value: (...args) => correctRecords(snapshot(...args), read) });
+      Object.defineProperty(target, key, { ...descriptor, value: (...args) => change(snapshot(...args)) });
     } else {
-      Object.defineProperty(kept, key, descriptor);
+      Object.defineProperty(target, key, descriptor);
     }
   }
-  return kept;
+  return target;
 }
 
 /**
@@ -287,6 +295,8 @@ function withOwnerCorrections(loader, store) {
 module.exports = {
   FILE_NAME,
   TARGET_ID,
+  correctRecords,
+  relayLoaderRecords,
   createOwnerCorrectionStore,
   foldEvents,
   typeForOsmTag,

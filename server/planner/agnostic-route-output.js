@@ -40,7 +40,7 @@ const {
 } = require("./parranda-chooses");
 const { summarizeDayflowHonesty } = require("./dayflow-honesty");
 const { buildCandidateCombinationInspect } = require("./candidate-combination-inspect");
-const { resolveAgnosticCandidateReachPolicy } = require("./candidate-reach-policy");
+const { distanceKm, resolveAgnosticCandidateReachPolicy } = require("./candidate-reach-policy");
 const { buildRouteCandidateFromCandidateCombination } = require("./candidate-combination-route-adapter");
 const { assessCityCandidateReadiness } = require("../place-candidates/readiness");
 const { readClockInstant } = require("../lib/clock");
@@ -70,7 +70,7 @@ const { calibrateAgnosticRouteReadiness } = require("./agnostic-route-readiness-
 const { buildAgnosticConstraintNegotiation } = require("./agnostic-constraint-negotiation");
 const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target");
 const { settlePinsWithinWalkingBudget } = require("./pin-walking-budget");
-const { classifyUnhonouredPins } = require("./pin-refusal-reasons");
+const { classifyUnhonouredPins, PIN_REFUSAL_REASONS } = require("./pin-refusal-reasons");
 const { collectCommitmentUpstreamEligibleIds } = require("./commitment-eligibility");
 const { EXCLUDED_LOADED_IDS } = require("./excluded-candidates");
 const { weaveEveningEventRouteStop } = require("../candidates/event-route-stop-weave");
@@ -1625,6 +1625,13 @@ async function composeAgnosticRouteOutputCore({
     capacitySourceCandidates,
     eligibility,
   } = selection;
+  const pinsBlockedBy = blockedPinReasons({
+    pinnedIds: pinnedStopIds,
+    records: resolvedTrusted.trustedRecords,
+    origin: selectionOrigin,
+    reachKm: plannerRoles.reach_policy?.max_origin_distance_km,
+    availabilityOf: candidate => availabilityHelpers.evaluateCandidateAvailability({ candidate }),
+  });
 
   // #262 — the trusted-context surface (or a cheap "skipped" marker when a hard
   // blocker meant no trusted selection ran). When context ran, explain how it
@@ -1661,6 +1668,7 @@ async function composeAgnosticRouteOutputCore({
           sourceCandidates: Array.isArray(engineSourceCandidates) ? engineSourceCandidates : [],
           loadedCandidateIds,
           shedForBudget: [],
+          blockedBy: pinsBlockedBy,
         })
       : null;
     const experiment = buildExperimentBlock({
@@ -1722,6 +1730,7 @@ async function composeAgnosticRouteOutputCore({
       liveEventChoices,
       liveSelectionPending,
       loadedCandidateIds,
+      pinsBlockedBy,
       walkingRouter,
       walkingConfig,
       eveningEventStructure,
@@ -1947,6 +1956,7 @@ async function composeAgnosticRouteViaEngine({
   liveEventChoices = [],
   liveSelectionPending = false,
   loadedCandidateIds = [],
+  pinsBlockedBy = null,
   walkingRouter = null,
   walkingConfig = null,
   eveningEventStructure = null,
@@ -2351,6 +2361,7 @@ async function composeAgnosticRouteViaEngine({
         sourceCandidates,
         loadedCandidateIds,
         shedForBudget: finalized.shedForBudget,
+        blockedBy: pinsBlockedBy,
       })
     : [];
   // The weave that was applied to the day being returned. The response path
@@ -2600,6 +2611,22 @@ function shouldTryCapacityRepair(route, walkingKmTarget) {
   if (!band) return false;
   if (!route) return true;
   return Number.isFinite(route.estimated_km) && route.estimated_km < band.floorKm;
+}
+
+/** Kept places a gate turned away before composition, with the gate's own answer. */
+function blockedPinReasons({ pinnedIds, records, origin, reachKm, availabilityOf }) {
+  const pins = new Set((Array.isArray(pinnedIds) ? pinnedIds : []).map(String));
+  const reasons = new Map();
+  if (!pins.size) return reasons;
+  for (const record of Array.isArray(records) ? records : []) {
+    if (!pins.has(String(record?.id))) continue;
+    if (Number.isFinite(reachKm) && distanceKm(origin, record) > reachKm) {
+      reasons.set(String(record.id), PIN_REFUSAL_REASONS.TOO_FAR);
+    } else if (availabilityOf(record)?.status === "closed_for_window") {
+      reasons.set(String(record.id), PIN_REFUSAL_REASONS.CLOSED_FOR_DAY);
+    }
+  }
+  return reasons;
 }
 
 function honouredPins(route, pinnedIds) {

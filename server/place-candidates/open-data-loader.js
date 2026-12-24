@@ -2248,6 +2248,8 @@ function resolveDefaultOpenDataLoader(env = process.env) {
   // The Live schedule reader reuses this same cached map acquisition without
   // starting the independent knowledge/directory/official place suppliers.
   Object.defineProperty(loader, "loadOsmPlaces", { value: osmLoader });
+  // A place the reader asks for by name is read from the same extract.
+  if (localSource) Object.defineProperty(loader, "localPlaces", { value: localSource });
   return loader;
 }
 
@@ -2762,6 +2764,7 @@ module.exports = {
   buildOverpassQuery,
   mapOverpassResponse,
   mapOsmElement,
+  findOsmMapping,
   extractOsmOperationalMetadata,
   normalizeRequestedIntents,
   supplyProfile,

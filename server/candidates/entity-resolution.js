@@ -420,7 +420,10 @@ function mergeInto(canonical, duplicate, { patch, reconciliation }, { now = null
   // reconciliation: only SAFE missing/conflicting operational fields are
   // touched (v2: coordinates). Label/type/tags are always preserved.
   const prior = canonical.reconciliation || { filled: [], conflicts: [] };
-  const merged = { ...canonical, ...patch, evidence, merged_from: mergedFrom };
+  const merged = { ...canonical, ...patch, evidence, merged_from: mergedFrom,
+    // A place the reader asked for keeps the identity it was asked for by.
+    ...(duplicate.requested_identity === true && canonical.requested_identity !== true
+      ? { id: duplicate.id, requested_identity: true } : {}) };
 
   const filled = [...prior.filled, ...reconciliation.filled];
   const conflicts = [...prior.conflicts, ...reconciliation.conflicts];
