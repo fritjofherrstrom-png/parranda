@@ -176,9 +176,13 @@ function fallbackCacheSummary(groups) {
     .filter(cache => cache?.served_stale === true);
   return summaries.sort((a, b) => (b.stale_age_seconds || 0) - (a.stale_age_seconds || 0))[0] || null;
 }
-function retainCorroboratingRows(rows, primary) {
-  return typeof rows?.[SOURCE_CORROBORATION_SELECTION] === 'function'
-    ? rows[SOURCE_CORROBORATION_SELECTION](primary) : rows;
+// `others`: the groups held beside this one. When the map did not answer, the
+// parks an encyclopedia knows still say that the area has real ones.
+function retainCorroboratingRows(rows, primary, others = []) {
+  if (typeof rows?.[SOURCE_CORROBORATION_SELECTION] !== 'function') return rows;
+  const known = others.flatMap(group => Array.isArray(group) && group !== rows &&
+    typeof group[SOURCE_CORROBORATION_SELECTION] !== 'function' ? group : []);
+  return rows[SOURCE_CORROBORATION_SELECTION](primary, known);
 }
 
 const LOADER_SUPPORTED_INTENTS = new Set([
@@ -2278,8 +2282,8 @@ function createOvertureBackgroundSource({ source, cache }) {
       walkingTargetBand: request.walkingTargetBand,
     };
     const retainedSample = [...rows];
-    const select = primary => {
-      const selected = source.select(retainedSample, { ...selection, corroborationRecords: primary });
+    const select = (primary, known = []) => {
+      const selected = source.select(retainedSample, { ...selection, corroborationRecords: primary, knownRecords: known });
       if (rows.source_error) Object.defineProperty(selected, 'source_error', { value: rows.source_error });
       if (rows.loader_metadata) withLoaderMetadata(selected, rows.loader_metadata);
       return selected;
@@ -2436,7 +2440,7 @@ function composeOpenDataLoaders(
       const cachedGroups = await Promise.all(sources.map(source => source.joinsRescue === true
         ? source.load(primaryAnchor, request)
         : typeof source.readCached === 'function' ? source.readCached(primaryAnchor, request) : []));
-      const selectedGroups = cachedGroups.map(rows => retainCorroboratingRows(rows, primaryCached));
+      const selectedGroups = cachedGroups.map(rows => retainCorroboratingRows(rows, primaryCached, cachedGroups));
       const cached = [...primaryCached, ...selectedGroups.flat()];
       const rescue = [...primaryCached, ...selectedGroups.filter((_, index) => sources[index].primaryRescue !== false).flat()];
       const profile = supplyProfile(rescue, requestedIntents);
@@ -2536,9 +2540,9 @@ function composeOpenDataLoaders(
         }
         const cached = typeof source?.readCached === "function"
           ? await Promise.resolve(source.readCached(primaryAnchor, request)).catch(() => []) : [];
-        if (Array.isArray(cached)) held.push(...retainCorroboratingRows(cached, mapEvidence || []));
+        if (Array.isArray(cached)) held.push(...retainCorroboratingRows(cached, mapEvidence || [], [...rescue.groups, held]));
       }
-      const records = [...(mapEvidence || []), ...rescue.groups.flatMap(rows => retainCorroboratingRows(rows, mapEvidence || [])), ...held];
+      const records = [...(mapEvidence || []), ...rescue.groups.flatMap(rows => retainCorroboratingRows(rows, mapEvidence || [], [...rescue.groups, held])), ...held];
       const rescueError = rescue.groups.map(rows => rows?.source_error || rows?.loader_error)
         .filter(Boolean).map(safeLoaderToken).find(Boolean) || null;
       return withLoaderMetadata(
@@ -2655,7 +2659,7 @@ function composeOpenDataLoaders(
     }
     const primaryCompletionIndex = osm?.[SOURCE_COMPLETION] ? completions.length : null;
     if (primaryCompletionIndex !== null) completions.push(osm[SOURCE_COMPLETION]);
-    const records = [...mapRecords, ...backgroundGroups.flatMap(rows => retainCorroboratingRows(rows, mapRecords))];
+    const records = [...mapRecords, ...backgroundGroups.flatMap(rows => retainCorroboratingRows(rows, mapRecords, backgroundGroups))];
     const status = records.length > 0 ? `loaded:${records.length}`
       : backgroundFailures.length ? 'error_failed_closed' : (osm.loader_status || "loaded:0");
     const collectionError = osm.loader_error || backgroundFailures[0] || null;
@@ -2701,7 +2705,7 @@ function composeOpenDataLoaders(
           : Array.isArray(primaryCompleted) ? primaryCompleted : mapRecords;
         const backgroundCompleted = [...finished.entries()].filter(([index]) => index !== primaryCompletionIndex).map(([, rows]) => rows);
         const settled = [...primaryRows, ...[...backgroundGroups, ...backgroundCompleted].flatMap(rows =>
-          Array.isArray(rows) ? retainCorroboratingRows(rows, primaryRows) : [])];
+          Array.isArray(rows) ? retainCorroboratingRows(rows, primaryRows, [...backgroundGroups, ...backgroundCompleted]) : [])];
         const unique = [...new Map(settled.map(row => [row.id, row])).values()];
         const hasFailure = rows => Boolean(rows?.source_error || rows?.loader_error ||
           rows?.loader_status === 'error_failed_closed' ||

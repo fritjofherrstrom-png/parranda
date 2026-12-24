@@ -297,5 +297,7 @@ test("a directory-only park or bar gives way where the map has its own nearby, a
   assert.deepEqual(names([]), ["Distillery Ltd", "Maruyama Park", "The Royal Park Hotel"]);
   assert.deepEqual(names([park, ...bars]), ["Maruyama Park"]);
   assert.deepEqual(names([park, ...bars.slice(1)]), ["Distillery Ltd", "Maruyama Park"], "three bars are not a choice");
+  assert.deepEqual(source.select([hotel, office], { ...at, corroborationRecords: [], knownRecords: [park] }).map(r => r.name),
+    ["Distillery Ltd"], "a park another source knows counts when the map did not answer");
   assert.deepEqual(names([{ ...park, lat: at.lat + 0.05 }]), ["Distillery Ltd", "Maruyama Park", "The Royal Park Hotel"]);
 });

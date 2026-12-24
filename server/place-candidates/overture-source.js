@@ -521,7 +521,7 @@ const MAPPED_KINDS = [GREEN, BAR];
 
 function coveredByTheMap(record, primaryRecords) {
   const kind = MAPPED_KINDS.find(({ types }) => types.includes(record.type));
-  if (!kind || !Array.isArray(primaryRecords)) return false;
+  if (!kind) return false;
   let near = 0;
   for (const primary of primaryRecords) {
     if (kind.types.includes(primary?.type) && Number.isFinite(primary.lat) && Number.isFinite(primary.lng) &&
@@ -530,14 +530,15 @@ function coveredByTheMap(record, primaryRecords) {
   return false;
 }
 
-function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], limit = DEFAULT_LIMIT } = {}) {
+function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [], limit = DEFAULT_LIMIT } = {}) {
   // Apply the same negative consistency checks to retained samples before they
   // can rank or lend corroboration. Keep stored facts and receipts unchanged.
   records = records.filter(record => !hasGreenspaceCareFacilityConflict(record) && !hasContradictoryFoodListing(record));
   const { retained, ambiguous } = corroborationSelection(records, corroborationRecords);
   const intents = normalizeUserIntents(requestedIntents).intents;
+  const known = [...(corroborationRecords || []), ...(knownRecords || [])];
   const entries = records.filter(record => !ambiguous.has(record.id) &&
-    (retained.has(record.id) || !coveredByTheMap(record, corroborationRecords))).map((record) => ({
+    (retained.has(record.id) || !coveredByTheMap(record, known))).map((record) => ({
     record,
     ...intentMatch(record, intents),
     distance: distanceKm(anchor, record),
@@ -714,14 +715,14 @@ function createOvertureSource({
   }
 
   // The bounded output for one request. A failed acquisition stays failed.
-  function select(records, { lat, lng, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [] } = {}) {
+  function select(records, { lat, lng, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [] } = {}) {
     if (!Array.isArray(records) || records.source_error) return records;
     if (!validCoordinate(lat, lng)) return [];
     return attestPublicPlaceRecords(selectRecords(records, {
       anchor: { lat, lng },
       requestedIntents,
       walkingTargetBand,
-      corroborationRecords,
+      corroborationRecords, knownRecords,
       limit: boundedLimit,
     }), 'overture');
   }
