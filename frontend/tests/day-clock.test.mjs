@@ -83,6 +83,6 @@ test("a dinner kept for the evening is never timed in the afternoon, and the sma
   const today = (time, stops) => dayClock({ date: "2027-01-09", now: `2027-01-09T${time}:00`, stops, walks: stops.map(() => 5) });
   const day = [stop("restaurant", { daypart: "midday" }), stop("museum", { daypart: "midday" }), stop("restaurant", { daypart: "evening" })];
   assert.deepEqual(today("12:00", day).times, ["12:05", "13:10", "18:00"]);
-  assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "17:25");
+  assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "18:00");
   assert.equal(today("01:00", [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })]), null);
 });

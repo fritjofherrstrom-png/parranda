@@ -183,11 +183,11 @@ for (const lang of ['sv', 'en']) test(`${lang} stop facts and controls stay comp
   const group = panel.querySelector(`[role="group"][aria-label="${lang === 'sv' ? 'Ändra stopp' : 'Edit stop'}"]`);
   assert.ok(go && group, 'going there and changing the day are two groups');
   assert.ok(go.compareDocumentPosition(group) & panel.ownerDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING, 'going there leads');
-  assert.deepEqual([...go.querySelectorAll('a')].map(a => a.textContent.trim()), lang === 'sv' ? ['Öppna i Maps', 'Webbplats'] : ['Open in Maps', 'Website']);
+  assert.deepEqual([...go.querySelectorAll('a')].map(a => a.textContent.trim()), lang === 'sv' ? ['Gå hit', 'Öppna i Maps', 'Webbplats'] : ['Walk here', 'Open in Maps', 'Website']);
   for (const button of group.querySelectorAll('button')) assert.match(button.className, /\bbg-parranda-fill\b/, 'changing the day is quiet');
   assert.doesNotMatch(panel.className, /\bborder-line\b|\bbg-parranda-fill-faint\b|\bp-4\b/, 'no card around the open stop');
   assert.deepEqual([...group.querySelectorAll('button')].map(b => b.textContent.trim()),
-    lang === 'sv' ? ['Behåll den här', 'Byt', 'Ta bort'] : ['Keep this one', 'Replace', 'Remove']);
+    lang === 'sv' ? ['Behåll den här', 'Byt', 'Ta bort', 'Hoppa över i dag'] : ['Keep this one', 'Replace', 'Remove', 'Skip today']);
   assert.equal(group.querySelector('a'), null, 'external navigation is separate from day editing');
   for (const link of panel.querySelectorAll('a')) {
     assert.doesNotMatch(link.className, /bg-parranda-terracotta/, 'external links do not dominate the place facts');
