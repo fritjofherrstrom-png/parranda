@@ -289,8 +289,9 @@ function* orders(values, prefix = []) {
   }
 }
 
-function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences = [], preferencePriority = [], dayEdit = null, mealContext = null,
-  start = null, pinnedIds = [], alternatives = [] }) {
+function orderBalancedDay(request) {
+  const { stops, geometry, geometryFor, chainKm, preferences = [], preferencePriority = [], dayEdit = null, mealContext = null,
+    start = null, pinnedIds = [], alternatives = [] } = request;
   const unchanged = { stops, geometry, changed: false };
   if (stops.length > 6) return unchanged;
   const strictEdit = dayEdit && (dayEdit.action === 'replace' || dayEdit.preserve_retained !== false);
@@ -305,9 +306,38 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   // It only starts a reorder when the engine's own order has a known time
   // conflict or a visit cut short by closing; with none the order is left alone.
   const arrivals = createArrivalHoursPolicy(stops, { start, mealContext, plan: meals ? meals.annotate : null });
-  const conflictInGivenOrder = (arrivals ? arrivals.conflictStops(stops).length > 0 : false) || (mealtimes?.cutShort(stops) || 0) > 0;
-  if (!strictEdit && !meals && !sourceWindows && !conflictInGivenOrder && (normalizeUserIntents(preferences).intents.length < 2 ||
-      !stops.some(isMeal) || stops.every(isMeal))) return unchanged;
+  const wanted = normalizeUserIntents(preferences).intents;
+  const mayReorder = strictEdit || meals || sourceWindows || (arrivals?.conflictStops(stops).length || 0) > 0 ||
+    (wanted.length >= 2 && stops.some(isMeal) && !stops.every(isMeal));
+  const room = candidate => [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate)];
+  const givenRoom = mealtimes ? room(stops) : null;
+  if (!mayReorder && !givenRoom?.some(value => value < 0)) return unchanged;
+  const chosen = new Set([...(Array.isArray(pinnedIds) ? pinnedIds : []),
+    ...(Array.isArray(dayEdit?.retained_candidate_ids) ? dayEdit.retained_candidate_ids : [])].map(String));
+  // How many of the reader's interests the day loses when these stops leave: the
+  // last place that covers one, or the last that reaches it at all (a gallery
+  // reaches culture only in part).
+  const fits = new Map(stops.map(stop => [stop, preferenceFit(stop)]));
+  const interestsLost = (day, leaving) => {
+    if (!leaving.length) return 0;
+    const kept = day.filter(stop => !leaving.includes(stop));
+    const covers = (stop, intent) => fits.get(stop).coveredPreferences.includes(intent);
+    const reaches = (stop, intent) => covers(stop, intent) || fits.get(stop).partialPreferences.includes(intent);
+    return wanted.filter(intent => [covers, reaches].some(has =>
+      day.some(stop => has(stop, intent)) && !kept.some(stop => has(stop, intent)))).length;
+  };
+  // Conflicts with closing time, worst first: a place the reader chose is
+  // reached too late (and one no order can save still comes early), any place
+  // is, an interest leaves with it, a place opens only later, a museum is
+  // reached with no time to go in, a wait, a visit cut short.
+  const timeScore = (candidate) => {
+    const closed = arrivals ? arrivals.closedStops(candidate) : [];
+    const [ended, later, wait] = arrivals ? arrivals.score(candidate) : [0, 0, 0];
+    const [late, short] = mealtimes ? room(candidate) : [0, 0];
+    const isChosen = stop => chosen.has(String(stop.id));
+    return [0 - closed.filter(isChosen).reduce((sum, stop) => sum + 1 + candidate.indexOf(stop), 0),
+      ended, 0 - interestsLost(candidate, closed.filter(stop => !isChosen(stop))), later, late, wait, short];
+  };
   const baseKm = chainKm(stops);
   const score = candidate => {
     const retained = candidate.filter(stop => dayEdit?.retained_candidate_ids.includes(stop.id));
@@ -317,8 +347,7 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
       ? candidate.findIndex(stop => !dayEdit.retained_candidate_ids.includes(stop.id)) : -1;
     return [
       ...(strictEdit ? [replacementIndex < 0 ? 0 : -Math.abs(replacementIndex - dayEdit.slot_index), -orderDrift] : []),
-      ...(arrivals ? arrivals.score(candidate) : []),
-      ...(mealtimes ? [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate)] : []),
+      ...timeScore(candidate),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
@@ -331,6 +360,8 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   for (const candidate of orders(stops)) {
     const km = chainKm(candidate);
     if (!withinOrderGuard(km, baseKm)) continue;
+    // When only a short visit started this, an order has to give it time.
+    if (!mayReorder && compare(room(candidate), givenRoom) <= 0) continue;
     const nextScore = score(candidate);
     if (compare(nextScore, best.score) <= 0) continue;
     const nextGeometry = geometryFor(candidate);
@@ -339,20 +370,34 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
       changed: candidate.some((stop, index) => stop !== stops[index]), score: nextScore };
   }
   // Rescue. When the best order inside the guard still reaches a selected
-  // place at a known time conflict (its hours have ended, or it opens only
-  // later), an order that removes the conflict may walk further than the
-  // guard, but only by the place's own access: there and back from the start
+  // place at a known time conflict (its hours have ended, it opens only later,
+  // or a museum has no time left to go in), an order that removes the conflict
+  // may walk further than the guard, but only by the place's own access: there
+  // and back from the start
   // (2 x the leg start -> place) for each place in conflict. That is the most
   // visiting a place first can add; it is never filler, and an order that
   // only walks further without fewer conflicts is never taken.
-  if (arrivals && start && arrivals.score(best.stops).some(value => value < 0)) {
-    const inConflict = arrivals.conflictStops(best.stops);
-    const allowanceKm = inConflict.reduce((sum, stop) => sum + 2 * chainKm([start, stop]), 0);
-    const before = arrivals.score(best.stops);
+  const tooLate = candidate => (mealtimes ? mealtimes.tooLate(candidate) : []);
+  const conflictScore = (candidate) => {
+    const [ended, later, wait] = arrivals.score(candidate);
+    return [ended, later, 0 - tooLate(candidate).length, wait];
+  };
+  if (arrivals && start && conflictScore(best.stops).some(value => value < 0)) {
+    const before = conflictScore(best.stops);
+    const accessKm = candidate => [...new Set([...arrivals.conflictStops(candidate), ...tooLate(candidate)])]
+      .reduce((sum, stop) => sum + 2 * chainKm([start, stop]), 0);
+    // Orders with as few conflicts can differ in which place is left in one;
+    // the allowance is the largest of theirs, whichever of them was best.
+    let allowanceKm = accessKm(best.stops);
+    for (const candidate of orders(stops)) {
+      if (withinOrderGuard(chainKm(candidate), baseKm) && compare(arrivals.score(candidate), arrivals.score(best.stops)) === 0) {
+        allowanceKm = Math.max(allowanceKm, accessKm(candidate));
+      }
+    }
     for (const candidate of orders(stops)) {
       const km = chainKm(candidate);
       if (withinOrderGuard(km, baseKm) || !withinOrderGuard(km - allowanceKm, baseKm)) continue;
-      if (compare(arrivals.score(candidate), before) <= 0) continue;
+      if (compare(conflictScore(candidate), before) <= 0) continue;
       const nextScore = score(candidate);
       if (compare(nextScore, best.score) <= 0) continue;
       const nextGeometry = geometryFor(candidate);
@@ -365,32 +410,31 @@ function orderBalancedDay({ stops, geometry, geometryFor, chainKm, preferences =
   // A place the best order still reaches after its known hours have ended
   // must not pass as a visit. It leaves the day unless the person chose it
   // (pin or kept stop); unknown or incomplete hours never trigger this.
-  const chosen = new Set([...(Array.isArray(pinnedIds) ? pinnedIds : []),
-    ...(Array.isArray(dayEdit?.retained_candidate_ids) ? dayEdit.retained_candidate_ids : [])].map(String));
+  // What is left is a new, shorter day: put in its own best order.
+  const orderedWithout = (gone, kept) => {
+    const rest = orderBalancedDay({ ...request, stops: kept, geometry: geometryFor(kept) });
+    return { ...rest, changed: true, closedOnArrivalIds: [...gone.map(stop => stop.id), ...(rest.closedOnArrivalIds || [])] };
+  };
   if (arrivals) {
     const closed = new Set(arrivals.closedStops(best.stops).filter(stop => !chosen.has(String(stop.id))));
     const kept = best.stops.filter(stop => !closed.has(stop));
-    if (closed.size && kept.length) {
-      best = { ...best, stops: kept, geometry: geometryFor(kept), changed: true,
-        closedOnArrivalIds: [...closed].map(stop => stop.id) };
+    // One stop alone is no day, so a place the reader chose keeps the other,
+    // which then says that its hours end too early.
+    const onlyChosenLeft = kept.length === 1 && chosen.has(String(kept[0].id));
+    if (closed.size && kept.length && !onlyChosenLeft) {
+      return orderedWithout([...closed], kept);
     }
   }
   // The same holds at the pace the page shows: a museum no order reaches in
   // time to go in leaves a day that still has three stops without it. One
   // at a time, since each that leaves brings the next ones forward. The only
   // place for something the reader asked for stays.
-  const wanted = normalizeUserIntents(preferences).intents;
-  const onlyOneFor = (stop, day) => preferenceFit(stop).coveredPreferences.some(intent => wanted.includes(intent) &&
-    !day.some(other => other !== stop && preferenceFit(other).coveredPreferences.includes(intent)));
-  while (mealtimes && best.stops.length > 3) {
-    const late = mealtimes.tooLate(best.stops).find(stop => !chosen.has(String(stop.id)) && !onlyOneFor(stop, best.stops));
-    if (!late) break;
-    const kept = best.stops.filter(stop => stop !== late);
-    best = { ...best, stops: kept, geometry: geometryFor(kept), changed: true,
-      closedOnArrivalIds: [...(best.closedOnArrivalIds || []), late.id] };
+  if (best.stops.length > 3) {
+    const late = tooLate(best.stops).find(stop => !chosen.has(String(stop.id)) && !interestsLost(best.stops, [stop]));
+    if (late) return orderedWithout([late], best.stops.filter(stop => stop !== late));
   }
   if (arrivals && !dayEdit && Array.isArray(alternatives) && alternatives.length) {
-    best = swapUnresolvedOpenings(best, { arrivals, alternatives, chosen, geometryFor });
+    best = swapUnresolvedOpenings(best, { arrivals, mealtimes, alternatives, chosen, geometryFor });
   }
   if (meals) {
     const planned = meals.annotate(best.stops);
@@ -437,7 +481,7 @@ const ordinaryOnly = (stop) => {
   const hours = stop?.selectedDayHours ?? stop?.selected_day_hours;
   return hours?.status === 'unknown' && planningWindows(hours) !== null;
 };
-function swapUnresolvedOpenings(day, { arrivals, alternatives, chosen, geometryFor }) {
+function swapUnresolvedOpenings(day, { arrivals, mealtimes, alternatives, chosen, geometryFor }) {
   const used = new Set(day.stops.map(stop => String(stop.id)));
   const swaps = [];
   const reference = walkOf(day.geometry);
@@ -459,6 +503,9 @@ function swapUnresolvedOpenings(day, { arrivals, alternatives, chosen, geometryF
       const fits = arrivals.statuses(trial)?.[index]?.status;
       if (!(fits === 'covers' || (fits === 'unknown' && ordinaryOnly(stop) && ordinaryOnly(alternative))) ||
           compare(arrivals.score(trial), before) <= 0) continue;
+      // Nor may it bring a museum the day reaches with no time to go in.
+      const late = mealtimes ? mealtimes.tooLate(current.stops) : [];
+      if (mealtimes?.tooLate(trial).some(item => !late.includes(item))) continue;
       const trialGeometry = geometryFor(trial);
       const trialWalk = walkOf(trialGeometry);
       if (!isComparableWalk(trialWalk, reference) || !isComparableWalk(trialWalk, walkOf(current.geometry))) continue;
