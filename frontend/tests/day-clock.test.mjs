@@ -22,7 +22,8 @@ test("a stated opening hour moves the start, and one that cannot be kept leaves 
 });
 
 test("two meals never share one mealtime", () => {
-  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant")], walks: [0, 5] }), null);
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant")], walks: [0, 5] }).times.join(), "11:30,18:00", "lunch and dinner");
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant"), stop("restaurant")], walks: [0, 5, 5] }), null, "no third mealtime");
 });
 
 test("today starts now, in the place's own time", () => {
@@ -81,7 +82,7 @@ test("regular hours beside an unconfirmed holiday count as stated hours", () => 
 test("a dinner kept for the evening is never timed in the afternoon, and the small hours have no clock", () => {
   const today = (time, stops) => dayClock({ date: "2027-01-09", now: `2027-01-09T${time}:00`, stops, walks: stops.map(() => 5) });
   const day = [stop("restaurant", { daypart: "midday" }), stop("museum", { daypart: "midday" }), stop("restaurant", { daypart: "evening" })];
-  assert.equal(today("12:00", day), null);
+  assert.deepEqual(today("12:00", day).times, ["12:05", "13:10", "18:00"]);
   assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "17:25");
   assert.equal(today("01:00", [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })]), null);
 });

@@ -9,7 +9,7 @@ const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustR
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
-const { createMealtimePolicy, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
+const { createMealtimePolicy, endsBeforeDinner, isBar, isTable, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
 const { planningWindows } = require('../place-candidates/opening-hours');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
@@ -37,6 +37,9 @@ function compare(left, right) {
 function isMeal(candidate) {
   return preferenceFit(candidate).coveredPreferences.includes('food');
 }
+
+const isPause = candidate => preferenceFit(candidate).coveredPreferences.includes('coffee');
+const adjacent = (stops, is) => stops.slice(1).filter((stop, index) => is(stop) && is(stops[index])).length;
 
 function isComparableWalk(route, baseline) {
   return route.estimated_km <= Math.max(baseline.estimated_km * 1.25, baseline.estimated_km + 0.5) &&
@@ -92,7 +95,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   context = { ...context, openSpineRoles: spineRolesHeldByFame(rankedCandidates) };
   const priority = canonicalPriority(preferencePriority, preferences);
   const timedFood = priority[0] === 'food' && createMealOrderPolicy(rankedCandidates.map(({ item }) => item), mealContext);
-  if ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food'))) return selected;
+  if ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food') && !requested.includes('coffee'))) return selected;
   // Exhaustive set evaluation is deliberately bounded to the same 12-place
   // reservoir as the existing chooser, not factorial route-order search.
   const unique = new Map();
@@ -138,6 +141,9 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // A full, food-first day still eats now until 15:00 (meal-ordering.js), and dinner after.
   const oneTable = onlyDinnerLeft(mealContext, { lunchStands: Boolean(meals) && mealContext?.fullDay === true });
   const lateSights = createLateSightCount(mealContext);
+  // Bars belong to the evening, so a day with them has its dinner too.
+  const oneLunch = !requested.includes('bars') && endsBeforeDinner(mealContext, count);
+  const tableAhead = requested.includes('food') && pool.some(({ item }) => isTable(item));
   const evaluate = entries => {
     if (required.some(id => !entries.some(({ item }) => item.id === id))) return null;
     const diagnostics = describe(entries);
@@ -152,10 +158,15 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // because a second dinner next door to the first fills it only on paper.
     const crowded = requested.length > 1 && meals >= 2 && (oneTable || mealSpacing === 'one_table' ||
       (mealSpacing && !mealsSeparable(entries.map(({ item }) => item)))) ? 1 : 0;
+    // A day that is over by the afternoon has one lunch. Asked for food, it has a
+    // table when there is one: a bakery is a snack. A third café is one too many.
+    const tables = entries.filter(({ item }) => isTable(item)).length;
+    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, tables - 1) : 0) + (tableAhead && !tables && meals ? 1 : 0) +
+      Math.max(0, entries.filter(({ item }) => isPause(item)).length - 2) : 0;
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.
     const lead = [diagnostics.exact_preference_count, diagnostics.partial_preference_count,
-      diagnostics.within_budget ? 1 : 0, -Math.max(0, meals - 2), -crowded,
+      diagnostics.within_budget ? 1 : 0, -Math.max(0, meals - 2), -crowded, -misfed,
       -diagnostics.same_spot_pairs, -diagnostics.far_repeat_count];
     const tail = [diagnostics.world_sight_quality, diagnostics.sight_quality, diagnostics.local_quality, diagnostics.operational_quality, diagnostics.trust_quality,
       diagnostics.within_target_band ? 1 : 0, -diagnostics.target_distance_km,
@@ -308,7 +319,10 @@ function orderBalancedDay(request) {
   const arrivals = createArrivalHoursPolicy(stops, { start, mealContext, plan: meals ? meals.annotate : null });
   const wanted = normalizeUserIntents(preferences).intents;
   const mayReorder = strictEdit || meals || sourceWindows || (arrivals?.conflictStops(stops).length || 0) > 0 ||
-    (wanted.length >= 2 && stops.some(isMeal) && !stops.every(isMeal));
+    (wanted.length >= 2 && stops.some(isMeal) && !stops.every(isMeal)) ||
+    // Coffee twice in a row, or a bar before anything is open to go to from it.
+    (wanted.length >= 2 && !stops.every(isPause) && adjacent(stops, isPause) > 0) ||
+    (stops.some(isBar) && !stops.every(isBar) && (mealtimes?.score(stops)[1] || 0) < 0);
   const room = candidate => [0 - mealtimes.tooLate(candidate).length, 0 - mealtimes.cutShort(candidate),
     0 - mealtimes.atNight(candidate).length];
   const givenRoom = mealtimes ? room(stops) : null;
@@ -353,6 +367,7 @@ function orderBalancedDay(request) {
       ...(meals ? meals.score(candidate) : []),
       -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
       -(isMeal(candidate[0]) && isMeal(candidate[1]) ? 1 : 0),
+      -adjacent(candidate, isPause),
       ...(mealtimes ? mealtimes.score(candidate) : []),
       -chainKm(candidate),
     ];
@@ -431,7 +446,7 @@ function orderBalancedDay(request) {
   // at a time, since each that leaves brings the next ones forward. The only
   // place for something the reader asked for stays. The same goes for a museum that
   // publishes no hours, reached after seven in the evening.
-  if (best.stops.length > 3) {
+  if (best.stops.length > 3 && !mealtimes?.assumed) {
     const late = [...tooLate(best.stops), ...(mealtimes ? mealtimes.atNight(best.stops) : [])].find(stop => !chosen.has(String(stop.id)) && !interestsLost(best.stops, [stop]));
     if (late) return orderedWithout([late], best.stops.filter(stop => stop !== late));
   }

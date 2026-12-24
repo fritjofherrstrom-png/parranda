@@ -153,7 +153,7 @@ function buildAgnosticEngineCityConfig({
     __preferFirstChoice: preferFirstChoice === true,
     __dayEdit: dayEdit ? structuredClone(dayEdit) : null,
     // Trusted server-local date/time only; the public request cannot set it.
-    __mealContext: mealContext ? { date: mealContext.date, nowLocalIso: mealContext.nowLocalIso,
+    __mealContext: mealContext ? { ...(mealContext.laterDay === true ? { laterDay: true } : {}), date: mealContext.date, nowLocalIso: mealContext.nowLocalIso,
       endMinute: Number.isFinite(mealContext.endMinute) ? mealContext.endMinute : null, fullDay: mealContext.fullDay === true } : null,
     __mealSpacing: mealSpacing === 'one_table' ? mealSpacing : mealSpacing === true,
     // How many stops are left room for when the day starts in the evening.

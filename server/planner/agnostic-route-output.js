@@ -2047,7 +2047,9 @@ async function composeAgnosticRouteViaEngine({
     : null;
 
   const clockOfDay = planningClock(contextBlock?.time);
-  const mealContext = clockOfDay ? { ...clockOfDay, fullDay: dayRhythm === 'full' } : null;
+  const later = !clockOfDay && contextBlock?.time?.timezone_known === true && effectiveDate > String(contextBlock.time.now || '').slice(0, 10);
+  const mealContext = clockOfDay ? { ...clockOfDay, fullDay: dayRhythm === 'full' }
+    : later ? { date: effectiveDate, laterDay: true, fullDay: dayRhythm === 'full' } : null;
   async function runEngine(candidates, pins = pinnedStopIds, { mealSpacing = false, preferFirstChoice = false } = {}) {
     const engineCityConfig = buildAgnosticEngineCityConfig({
       anchor: origin,

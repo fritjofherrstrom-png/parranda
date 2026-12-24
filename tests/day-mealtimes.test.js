@@ -43,10 +43,10 @@ test('mealtime never buys a longer walk than the order guard allows', () => {
 
 test('two tables in one mealtime count as one, and a stated hour is not second-guessed', () => {
   const two = [stop('a', 'restaurant', 12.57, ['food']), stop('b', 'restaurant', 12.571, ['food'])];
-  assert.deepEqual(createMealtimePolicy(two, { mealContext: at('18:00') }).score(two), [-1, 0]);
+  assert.deepEqual(createMealtimePolicy(two, { mealContext: at('18:00') }).score(two), [-1, 0, 0]);
   const late = [stop('a', 'restaurant', 12.57, ['food']), { ...stop('m', 'museum', 12.571, ['museums']),
     selected_day_hours: { status: 'known', windows: [{ opens: '10:00', closes: '21:00' }] } }];
-  assert.deepEqual(createMealtimePolicy(late, { mealContext: at('18:00') }).score(late), [0, 0]);
+  assert.deepEqual(createMealtimePolicy(late, { mealContext: at('18:00') }).score(late), [0, 0, 0]);
 });
 
 test('through the engine: a day built in the afternoon ends at the table, one built at noon has it at lunch', async () => {
