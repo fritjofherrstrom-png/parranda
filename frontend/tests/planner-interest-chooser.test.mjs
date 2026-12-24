@@ -51,7 +51,7 @@ test("grouped edits are drafted across groups and one apply sends the capped sel
   const h = await start(t);
   const editor = await open(h);
   assert.deepEqual([...editor.querySelectorAll("legend")].map(el => el.textContent), [
-    "Food & coffee", "Art & history", "Outdoors & by the water", "Markets & finds", "Evening & live",
+    "Food & coffee", "Art & history", "Outdoors & by the water", "Markets & finds", "Evening & live", "Food needs",
   ]);
   assert.ok(button(editor, "Remove Food & drink"), "legacy quick choices remain editable");
   await click(h, "Clear selection", editor);

@@ -1,3 +1,4 @@
+import type { FoodNeed } from "../../../shared/food-needs.mjs";
 import type { PlannerPreferenceKey, DayEdit } from "../../../shared/planner-intent.mjs";
 
 export interface AnywherePreference {
@@ -44,6 +45,7 @@ export declare function buildAnywherePayload(options?: {
   pinnedCandidateIds?: string[];
   liveEventChoices?: Array<{occurrence_id:string;action:"keep"|"remove"|"replace"}>;
   intentMode?: "parranda_chooses" | null;
+  foodNeeds?: readonly FoodNeed[];
 }): {
   place?: string;
   place_query?: string;
@@ -64,6 +66,7 @@ export declare function buildAnywherePayload(options?: {
   preferences: string[];
   preference_priority?: PlannerPreferenceKey[];
   day_edit?: DayEdit | null;
+  food_needs?: FoodNeed[];
   intent_mode?: "parranda_chooses";
   distance_mode: string;
   budget_tier: string;

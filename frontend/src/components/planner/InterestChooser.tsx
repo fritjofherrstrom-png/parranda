@@ -1,10 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { MAX_PLANNER_PREFERENCES, PLANNER_INTEREST_GROUPS, normalizePreferencePriority, togglePreferenceSelection } from "../../../../shared/planner-intent.mjs";
+import type { FoodNeed } from "../../../../shared/food-needs.mjs";
+import { readFoodNeeds, writeFoodNeeds } from "../../lib/food-needs.mjs";
 import { CheckIcon } from "../shared/icons";
 import { buttonClass, pillClass } from "../shared/ui";
 import { pickLabel, type Lang, type Translate } from "./copy";
+import FoodNeeds from "./FoodNeeds";
 
-export type InterestSelection = { selected: string[]; preferencePriority: string[] };
+export type InterestSelection = {
+  selected: string[];
+  preferencePriority: string[];
+  /** The interests are as they were: the day rebuilds for the reader's food needs alone. */
+  foodNeedsOnly?: boolean;
+};
 
 export default function InterestChooser({ t, lang, selected, preferencePriority, onApply, onCancel, handsBackChoice = false }: InterestSelection & {
   t: Translate;
@@ -17,6 +25,8 @@ export default function InterestChooser({ t, lang, selected, preferencePriority,
   const [draft, setDraft] = useState<InterestSelection>(() => ({
     selected, preferencePriority: normalizePreferencePriority(preferencePriority, selected),
   }));
+  const [storedNeeds] = useState<FoodNeed[]>(readFoodNeeds);
+  const [needs, setNeeds] = useState<FoodNeed[]>(storedNeeds);
   const title = useRef<HTMLHeadingElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
   const countId = useId();
@@ -25,8 +35,9 @@ export default function InterestChooser({ t, lang, selected, preferencePriority,
   const atLimit = draft.selected.length >= MAX_PLANNER_PREFERENCES;
   const ranked = draft.preferencePriority;
   const orderedSelection = [...ranked, ...draft.selected.filter(key => !ranked.includes(key))];
-  const unchanged = !handsBackChoice &&
-    selected.join(",") === draft.selected.join(",") && preferencePriority.join(",") === ranked.join(",");
+  const sameInterests = selected.join(",") === draft.selected.join(",") && preferencePriority.join(",") === ranked.join(",");
+  const foodNeedsOnly = sameInterests && [...needs].sort().join(",") !== [...storedNeeds].sort().join(",");
+  const unchanged = !handsBackChoice && sameInterests && !foodNeedsOnly;
   return (
     <section aria-label={t("Alla intressen", "All interests")} aria-describedby={countId}
       className="flex min-w-0 flex-col gap-5"
@@ -115,12 +126,18 @@ export default function InterestChooser({ t, lang, selected, preferencePriority,
         ))}
       </div>
 
+      <FoodNeeds t={t} lang={lang} needs={needs} onChange={setNeeds} />
+
       <div className="flex flex-wrap justify-end gap-2 border-t-line border-parranda-line-faint pt-3">
         <button type="button" className={buttonClass("secondary", "min-h-11 px-4 text-sm")} onClick={onCancel}>
           {t("Avbryt", "Cancel")}
         </button>
         <button type="button" aria-disabled={unchanged || undefined} className={buttonClass("primary", "min-h-11 px-4 text-sm")}
-          onClick={() => { if (!unchanged) onApply(draft); }}>
+          onClick={() => {
+            if (unchanged) return;
+            writeFoodNeeds(needs);
+            onApply(foodNeedsOnly ? { ...draft, foodNeedsOnly } : draft);
+          }}>
           {t("Uppdatera dagen", "Update day")}
         </button>
       </div>

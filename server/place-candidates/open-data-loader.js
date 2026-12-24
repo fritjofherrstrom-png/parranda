@@ -34,6 +34,7 @@ const { createBackgroundSource, SOURCE_COMPLETION, SOURCE_SNAPSHOT, SOURCE_PENDI
 const { createWikidataSource, WIKIDATA_CACHE_NAMESPACE } = require("./wikidata-source");
 const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, SIGNIFICANCE_CACHE_NAMESPACE } = require("./place-significance");
 const { osmTable } = require("./table-character");
+const { osmVisitFacts } = require("./visit-facts");
 const { createWikidataAttestingCache, createOsmAttestingCache, attestPublicPlaceRecords, MAX_CONTEXT_RECORDS } = require('./source-url-evidence');
 const { normalizeSourceNameAliases } = require("./source-name-aliases");
 const { createOvertureSource } = require("./overture-source");
@@ -1967,6 +1968,7 @@ function mapOsmElement(element, given = null) {
   ).filter((value) => value !== name);
   const operational = extractOsmOperationalMetadata(tags, { website, openingHours });
   const details = osmPlaceDetails(tags, mapping.type);
+  const visitFacts = osmVisitFacts(tags);
 
   return {
     id: `osm-${elementType}-${osmId}`,
@@ -1986,6 +1988,7 @@ function mapOsmElement(element, given = null) {
     ...(website ? { website } : {}),
     ...(sourceAddress ? { source_address: sourceAddress } : {}),
     ...(details ? { place_details: details } : {}),
+    ...(visitFacts ? { visit_facts: visitFacts } : {}),
     ...(["restaurant", "street-food"].includes(mapping.type) && osmTable(tags) ? { table: osmTable(tags) } : {}),
     ...(sourceNameAliases.length ? { source_name_aliases: sourceNameAliases } : {}),
     ...(openingHours ? { opening_hours: openingHours } : {}),

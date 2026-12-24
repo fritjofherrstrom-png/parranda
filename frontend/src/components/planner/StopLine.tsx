@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { liveStopChoiceId } from "../../lib/live-stop-choice.mjs";
 import { stopIdentity as changeStopIdentity } from "../../lib/day-change.mjs";
 /**
@@ -28,8 +28,10 @@ import { mapsPlaceUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
 import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
   stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
+import { stopReservationLabel, stopVisitFactLines } from "../../lib/visit-facts.mjs";
 import { walkingDistanceLabel, walkingLegDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import {
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -44,7 +46,9 @@ import {
   ShuffleIcon,
   TrashIcon,
   SightIcon,
+  TicketIcon,
   WalkIcon,
+  WheelchairIcon,
 } from "../shared/icons";
 import {
   busyButton,
@@ -671,6 +675,8 @@ export default function StopLine({
           const about = visitContent ? null : normalizeStopAbout(stop);
           const teaser = rowTeaser(about, subtitle, lang);
           const significanceLabel = stopSignificanceLabel(stop, lang);
+          const visitFacts = stopVisitFactLines(stop, lang);
+          const reservationLabel = stopReservationLabel(stop, lang);
           const at = clock?.times[i] ?? null;
           const partialLabels = partialPreferenceLabels(stop, selected, lang);
           const matchedLabels = stopMatchedPreferences(stop, selected).map((key) => pickLabel(key, lang));
@@ -864,6 +870,14 @@ export default function StopLine({
                       {arrivalNote.text}
                     </span>
                   )}
+                  {/* A table that must be booked is lost unless it is read before
+                      setting out; the open stop names who says so. */}
+                  {reservationLabel && (
+                    <span data-stop-reservation="" className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink">
+                      <CalendarIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+                      {reservationLabel}
+                    </span>
+                  )}
                   {/* The place before its facts: what it looks like and one
                       line of what it is. Opening the stop hands both over to
                       the panel, where they stand in full with their credits;
@@ -895,7 +909,7 @@ export default function StopLine({
                       local day, never an "open now" claim. The walk into the
                       stop is already on the line above the row, read out with
                       where it starts. */}
-                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || significanceLabel || placeDetails.address || hoursLabel || hoursUnknown) && (
+                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || significanceLabel || placeDetails.address || hoursLabel || hoursUnknown || visitFacts.length > 0) && (
                     <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-13 leading-snug text-parranda-ink-soft">
                       {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0) && (
                         <>
@@ -922,6 +936,13 @@ export default function StopLine({
                       {hoursUnknown && !hoursLabel && (
                         <span>{t("Öppettider saknas för den valda dagen", "Opening hours unavailable for the selected day")}</span>
                       )}
+                      {visitFacts.map(({ kind, text }) => (
+                        <Fragment key={text}>
+                          {kind === "access" ? <WheelchairIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />
+                            : <TicketIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />}
+                          <span data-visit-fact={kind}>{text}</span>
+                        </Fragment>
+                      ))}
                     </div>
                   )}
                   {(pin || website) && (

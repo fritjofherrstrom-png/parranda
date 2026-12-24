@@ -985,3 +985,32 @@ test('a map snapshot label reaches the shared day whole, and a malformed one ref
   forged.agnostic_route_output_experiment.source_status.collection.map_snapshot={extracts:[{region:'b-large',data_timestamp:'last week'}],includes_live_answer:false};
   assert.equal(projectPublishedDay({published:forged,intent:intent(),privacy:privacy(),language:'en'}),null);
 });
+
+test('a shared day keeps each stop’s stated facts and never the reader’s own food needs', async () => {
+  const facts = { wheelchair: { value: 'limited', source: 'osm' }, reservation: { value: 'required', source: 'osm' }, vegan: { value: 'yes', source: 'osm' } };
+  const rows = records().map(row => ({ ...row, visit_facts: facts }));
+  const published = await publication({ food_needs: ['vegan', 'halal'] }, { openDataLoader: makeLoader(rows) });
+  assert.deepEqual(published.agnostic_route_output_experiment.food_needs, ['vegan', 'halal'], 'answered to the reader who asked');
+  const projected = projectPublishedDay({ published, intent: intent(), privacy: privacy(), language: 'en' });
+  assert.ok(projected);
+  // The nearby city pack may add stops of its own; these are the source's.
+  const stops = projected.result.days[0].primary_route.main_stops.filter(stop => stop.origin === 'external_open');
+  assert.ok(stops.length > 0);
+  for (const stop of stops) assert.deepEqual(stop.visit_facts, facts);
+  assert.doesNotMatch(JSON.stringify(projected), /food_need|halal/);
+  published.days[0].primary_route.main_stops[0].visit_facts = { wheelchair: { value: 'ramp', source: 'osm' } };
+  assert.equal(projectPublishedDay({ published, intent: intent(), privacy: privacy(), language: 'en' }), null, 'a value outside the vocabulary is refused');
+});
+
+test('food needs outside the closed list are refused, never dropped in silence', async () => {
+  const server = buildApp({ openDataLoader: makeLoader(records()), placeSuggestions: null, reviewedPlaceSource: null, sourceCatalog: null, eventSupply: null });
+  const listener = server.listen(0, '127.0.0.1');
+  try {
+    await once(listener, 'listening');
+    for (const food_needs of ['vegan', ['nuts'], { vegan: true }, ['vegan', 1], Array(9).fill('vegan')]) {
+      const response = await requestJson(listener, { path: '/api/route-recommendations?lang=en', body: { lat: 41.9, lng: 12.49, dates: [DATE], preferences: ['food'], food_needs } });
+      assert.equal(response.status, 400);
+      assert.deepEqual(response.body, { error: 'invalid_food_needs' });
+    }
+  } finally { await new Promise(resolve => listener.close(resolve)); }
+});

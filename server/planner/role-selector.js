@@ -24,6 +24,7 @@ const { normalizeWalkingTargetBand } = require("../place-candidates/day-capacity
 const { normalizeSourceWebsite } = require("../lib/source-website");
 const { normalizeSignificance, significanceRank } = require("../place-candidates/place-significance");
 const { tableRank, EVERYDAY_RANK } = require("../place-candidates/table-character");
+const { normalizeVisitFacts, foodNeedRank } = require("../place-candidates/visit-facts");
 const {
   distanceKm,
   sanitizeCandidateReachPolicy,
@@ -93,6 +94,10 @@ const LOCAL_BREADTH_FOR_CHAIN_FALLBACK = 3;
 const MAX_CAPACITY_FRONTIER_CANDIDATES = 2;
 const MIN_CAPACITY_FRONTIER_GAIN_KM = 0.3;
 const WALKING_TARGET_TO_SPREAD_FACTOR = 0.55;
+// A table that states the reader's food need leads the meal only within the
+// widest reach a walking day has (candidate-reach-policy.js). A municipality
+// has no reach of its own, and a menu is not worth a day trip.
+const FOOD_NEED_REACH_KM = 5;
 
 // A pinned candidate must survive the per-role ranking cut.
 //
@@ -143,7 +148,8 @@ function retainMealPeriods(entries, limit, pins, format, context) {
       const a = formatted.get(candidate), b = formatted.get(selected[index]);
       if (pins.has(b.candidate_id) || !usable(selected[index]) || a.confidence !== b.confidence ||
           a.origin !== b.origin || a.provenance?.source_tier !== b.provenance?.source_tier ||
-          a.provenance?.human_verified !== b.provenance?.human_verified) continue;
+          a.provenance?.human_verified !== b.provenance?.human_verified ||
+          (a.food_need_rank ?? 0) > (b.food_need_rank ?? 0)) continue;
       const proposal = [...selected]; proposal[index] = candidate;
       const next = score(proposal);
       if (next > best) { best = next; replacement = { candidate, index }; }
@@ -165,7 +171,7 @@ function retainEquivalentTypeOptions(entries, limit) {
     const { candidate, fit, derived, availability, calibration, gates } = entry;
     const hours = availability?.selected_day_hours;
     const key = JSON.stringify([
-      entry.candidate_status, entry.local_feel_rank, entry.significance_rank || 0, entry.table_rank ?? 1, fit.coverage_rank, fit.primary_score,
+      entry.candidate_status, entry.local_feel_rank, entry.significance_rank || 0, entry.table_rank ?? 1, entry.food_need_rank ?? 0, fit.coverage_rank, fit.primary_score,
       fit.covered_preferences, fit.partial_preferences, fit.missing_preferences,
       operationalViabilityRank(entry), availability?.status, availability?.eligible,
       hours?.status, hours?.date, hours?.timezone, hours?.all_day, hours?.windows,
@@ -239,11 +245,12 @@ function selectPlannerRoleCandidates(cityConfig, payload = {}, helpers = {}) {
 
   const roleEntries = {};
   for (const [role, spec] of Object.entries(activeRoleSpec)) {
-    roleEntries[role] = buildRankedEntriesForRole(role, spec, roleCandidatePool, localFeelActive, helpers.placeTimezone || null);
+    roleEntries[role] = buildRankedEntriesForRole(role, spec, roleCandidatePool, localFeelActive, helpers.placeTimezone || null, helpers.foodNeeds || []);
     if (localFeelActive) roleEntries[role] = suppressConflictingMapPins(roleEntries[role]);
   }
   if (localFeelActive) {
     applyReservoirChainFallbackPolicy(roleEntries);
+    if (helpers.foodNeeds?.length) roleEntries.food_anchor = leadWithFoodNeeds(roleEntries.food_anchor);
   }
 
   const roleRelevantCandidateCount = uniqueEntryCandidateCount(Object.values(roleEntries).flat());
@@ -580,6 +587,7 @@ function applyReservoirChainFallbackPolicy(roleEntries = {}) {
     for (const entry of entries) {
       if (
         Number(entry.local_feel_rank) >= 2 &&
+        entry.food_need_rank !== 0 &&
         entry.candidate_status !== "fallback" &&
         entry.candidate_status !== "missing"
       ) {
@@ -597,9 +605,12 @@ function applyReservoirChainFallbackPolicy(roleEntries = {}) {
   }
 }
 
-function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = false, timezone = null) {
+function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = false, timezone = null, foodNeeds = []) {
   const sights = localFeelActive && SIGHT_ROLES.has(role);
   const table = localFeelActive && role === "food_anchor";
+  const needs = table ? foodNeeds : [];
+  const origin = candidatePool.context.origin;
+  const inReach = candidate => !validCoordinates(origin) || distanceKm(origin, candidate) <= FOOD_NEED_REACH_KM;
   const entries = candidatePool.pool
     .map(({ candidate, derived, gates, evidence, availability, operational, experimental_admission }) => {
       const fit = scoreCandidateFit({
@@ -641,6 +652,9 @@ function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = 
         // A meal: the food of this place first, a format every city has last.
         ...(table && candidate.candidate_origin === "external_open"
           ? { table_rank: tableRank(candidate.table, timezone) } : {}),
+        // What the reader must be able to eat, as the place's sources state it.
+        ...(needs.length
+          ? { food_need_rank: Math.max(foodNeedRank(candidate.visit_facts, needs), inReach(candidate) ? 0 : needs.length) } : {}),
       };
     })
     .filter((entry) => entry && entry.candidate_status !== "missing");
@@ -685,6 +699,17 @@ function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = 
     ...rankByLocalFeel(byStatus.partialAdmitted),
     ...rankByLocalFeel(byStatus.fallback),
   ];
+}
+
+// A meal the reader can eat comes before a better documented one they may
+// not. Nothing leaves the list, a fallback stays a fallback, and where no
+// table answers the need better than another the order is left alone.
+function leadWithFoodNeeds(entries) {
+  const meal = entry => entry.candidate_status !== "fallback" && entry.fit.covered_preferences.length > 0;
+  const ranks = new Set(entries.filter(meal).map(entry => entry.food_need_rank));
+  if (ranks.size < 2) return entries;
+  const lead = entry => (meal(entry) ? entry.food_need_rank : Number.MAX_SAFE_INTEGER);
+  return [...entries].sort((a, b) => lead(a) - lead(b));
 }
 
 // Two map pins with the same exact name can be far enough apart to resist
@@ -779,6 +804,7 @@ function roleAdmissionFields(entry) {
     ...(Number.isFinite(entry.local_feel_rank) ? { local_feel_rank: entry.local_feel_rank } : {}),
     ...(entry.significance_rank ? { significance_rank: entry.significance_rank } : {}),
     ...(Number.isFinite(entry.table_rank) ? { table_rank: entry.table_rank } : {}),
+    ...(Number.isFinite(entry.food_need_rank) ? { food_need_rank: entry.food_need_rank } : {}),
     ...(availability ? { availability: { ...availability } } : {}),
     ...(operational ? { operational_viability: { ...operational, reasons: [...operational.reasons] } } : {}),
   };
@@ -800,6 +826,7 @@ function formatRoleCandidate(entry, role, roleEntries, roleSpec = ROLE_SPEC) {
     ...(website ? { website } : {}),
     ...(candidate.place_details ? { place_details: candidate.place_details } : {}),
     ...(normalizeSignificance(candidate.significance) ? { significance: normalizeSignificance(candidate.significance) } : {}),
+    ...(normalizeVisitFacts(candidate.visit_facts) ? { visit_facts: normalizeVisitFacts(candidate.visit_facts) } : {}),
     partial_preferences: fit.partial_preferences,
     missing_preferences: fit.missing_preferences,
     fit_reasons: fit.reasons,

@@ -112,6 +112,7 @@ import SavedDays from "./planner/SavedDays";
 import StopLine from "./planner/StopLine";
 import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
 import { evidencedMissingIntents, noDayState } from "../lib/no-day-state.mjs";
+import { foodNeedNote, readFoodNeeds } from "../lib/food-needs.mjs";
 import ParrandaChoice from "./planner/ParrandaChoice";
 import { parrandaChoiceView, readParrandaChoosesFlag } from "../lib/parranda-choice.mjs";
 import { plannerPageCopy } from "../lib/page-copy.mjs";
@@ -765,6 +766,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         liveEventChoices: activeLedger.liveEventChoices,
         // An explicit interest edit is the reader's own choice, never the mode.
         intentMode: choosesEnabled && !interestEdit ? intentMode : null,
+        foodNeeds: readFoodNeeds(),
       });
       const { response, body: rawBody } = await fetchPlannerLifecycle(`/api/route-recommendations?lang=${langOverride ?? lang}&${LIVE_COMPLETION_QUERY}${anchor.coords ? "" : "&include_day_snapshot=1"}`, {
         payload,
@@ -3143,8 +3145,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       : previousShare?.entry === share.entry && previousShare.publication.ref === share.publication.ref
         ? previousShare.publicRestoredAt : undefined);
     invalidateCommitmentIntent();
-    // The reader's own interests end "Parranda chooses".
-    setIntentMode(null);
+    // The reader's own interests end "Parranda chooses"; what they can eat does not.
+    if (!draft.foodNeedsOnly) setIntentMode(null);
     const onScreen = lastEntryRef.current;
     const nextEdit = relaxedDayEdit();
     const date = navigationDateIsoRef.current ??
@@ -3163,7 +3165,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setPreferencePriority(draft.preferencePriority);
     resolveAndRun({
       preferencesOverride: draft.selected, preferencePriorityOverride: draft.preferencePriority,
-      dayEditOverride: nextEdit, interestEdit: true,
+      dayEditOverride: nextEdit, interestEdit: !draft.foodNeedsOnly,
     }).catch(() => {});
   };
   const clearPriority = () => {
@@ -3443,8 +3445,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     removedTotal > 0 && t(`${removedTotal} ${removedTotal === 1 ? "bortvald" : "bortvalda"}`, `${removedTotal} removed`),
   ].filter(Boolean) as string[];
   const hasLedgerChoices = ledgerParts.length > 0 || liveChoiceCount > 0;
-  const dayNotes = (receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
+  // What the day's tables leave unsaid about the reader's food needs.
+  const foodNote = foodNeedNote(primaryRoute?.main_stops, safeResponse?.agnostic_route_output_experiment?.food_needs, lang);
+  const dayNotes = (foodNote || receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
     <>
+      {foodNote && <p data-food-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{foodNote}</p>}
       {receiptShown && dayChange && (
         <div role="status" className="flex items-start gap-2">
           <p className="min-w-0 flex-1 break-words py-3 text-13 leading-snug text-parranda-ink-soft">

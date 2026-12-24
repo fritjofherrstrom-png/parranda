@@ -262,6 +262,26 @@ export function WalkIcon({ className }: IconProps) {
   );
 }
 
+/** What a visit asks for: booking, admission, price, the menu. */
+export function TicketIcon({ className }: IconProps) {
+  return <Icon className={className}><path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3V7ZM14 7v2M14 11v2M14 15v2" /></Icon>;
+}
+
+/** A booking to make before the day. */
+export function CalendarIcon({ className }: IconProps) {
+  return <Icon className={className}><path d="M4 6h16v14H4V6ZM4 10.5h16M8.5 3.5V8M15.5 3.5V8" /></Icon>;
+}
+
+export function WheelchairIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <circle cx="11" cy="4.5" r="1.8" />
+      <path d="M11 8.5V14h5l2.5 5.5M11 10.5h4" />
+      <path d="M8 11.5a5 5 0 1 0 6.5 6.5" />
+    </Icon>
+  );
+}
+
 /** The day theme. */
 export function SunIcon({ className }: IconProps) {
   return (

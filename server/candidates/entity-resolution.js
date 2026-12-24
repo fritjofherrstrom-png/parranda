@@ -32,6 +32,7 @@ const { normalizeOpeningHours } = require("../place-candidates/opening-hours");
 const { normalizeSourceWebsite } = require("../lib/source-website");
 const { normalizeSignificance } = require("../place-candidates/place-significance");
 const { normalizeTable } = require("../place-candidates/table-character");
+const { normalizeVisitFacts, mergeVisitFacts } = require("../place-candidates/visit-facts");
 const { evaluateOperationalViability } = require("../place-candidates/operational-viability");
 const { normalizePlaceDetails, normalizeSourcePriceLevel, sourcePlaceDetails } = require("../place-candidates/place-details");
 
@@ -552,6 +553,25 @@ function reconcileFields(canonical, duplicate, museumKindDisputed) {
       patch.source_price_level = incomingPrice;
       filled.push(priceField);
     }
+  }
+
+  // Practical facts, field by field: the one that is stated wins over silence,
+  // and two different answers leave the field unsaid for good. The displayed
+  // price follows the decision just made above.
+  const currentFacts = normalizeVisitFacts(canonical.visit_facts);
+  const disputedFacts = candidate => (candidate.reconciliation?.conflicts || [])
+    .map(conflict => String(conflict.field)).filter(field => field.startsWith('visit_facts.')).map(field => field.slice(12));
+  const alreadyDisputed = new Set(disputedFacts(canonical));
+  const inherited = disputedFacts(duplicate).filter(key => !alreadyDisputed.has(key));
+  const mergedFacts = mergeVisitFacts(currentFacts, duplicate.visit_facts, new Set([...alreadyDisputed, ...inherited]));
+  for (const key of [...inherited, ...mergedFacts.conflicts]) conflicts.push({ field: `visit_facts.${key}`, kept: null });
+  const { price: _price, ...facts } = mergedFacts.facts || {};
+  const price = Object.hasOwn(patch, priceField)
+    ? patch[priceField] && normalizeVisitFacts(duplicate.visit_facts)?.price : currentFacts?.price;
+  const nextFacts = normalizeVisitFacts({ ...facts, ...(price ? { price } : {}) });
+  if (JSON.stringify(nextFacts) !== JSON.stringify(currentFacts)) {
+    patch.visit_facts = nextFacts;
+    if (Object.keys(nextFacts || {}).some(key => !currentFacts?.[key])) filled.push('visit_facts');
   }
 
   const canHas = hasCoords(canonical);

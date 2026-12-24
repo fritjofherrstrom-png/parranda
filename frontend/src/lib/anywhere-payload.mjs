@@ -8,6 +8,7 @@
  */
 
 import { normalizePreferencePriority, normalizeDayEdit } from "../../../shared/planner-intent.mjs";
+import { normalizeFoodNeeds } from "../../../shared/food-needs.mjs";
 
 export const ANYWHERE_PREFERENCES = [
   { key: "food", sv: "Mat & dryck", en: "Food & drink" },
@@ -75,6 +76,7 @@ export function buildAnywherePayload({
   pinnedCandidateIds = [],
   liveEventChoices = [],
   intentMode = null,
+  foodNeeds = [],
 } = {}) {
   const autoPoint = { type: "auto", label: "Parranda väljer" };
   // Two exclusive anchor modes, mirroring the engine's intake precedence:
@@ -89,6 +91,7 @@ export function buildAnywherePayload({
   const rhythm = DAY_RHYTHMS.some(({ key }) => key === dayRhythm) ? dayRhythm : "balanced";
   const priority = normalizePreferencePriority(preferencePriority, preferences);
   const edit = invalidDayEdit === true ? null : normalizeDayEdit(dayEdit);
+  const needs = normalizeFoodNeeds(foodNeeds);
   return {
     ...anchor,
     ...(!coords ? {
@@ -106,6 +109,8 @@ export function buildAnywherePayload({
     preferences,
     ...(priority.length ? { preference_priority: priority } : {}),
     ...(dayEdit != null || invalidDayEdit === true ? { day_edit: edit } : {}),
+    // What the reader must be able to eat: ranks tables, never an interest.
+    ...(needs.length ? { food_needs: needs } : {}),
     // "Parranda chooses": sent only when the reader asked for it, and only
     // without picks of their own (explicit preferences always win). Omitted
     // otherwise, so the default request is unchanged.

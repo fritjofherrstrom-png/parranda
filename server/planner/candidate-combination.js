@@ -120,7 +120,9 @@ function buildCandidateCombination(plannerRoles = {}, dayflowHonesty = {}, optio
 // repeat it on the remainder, preserving tier order without upgrading trust.
 function plannerUsableOptionsForRole(role = {}) {
   const focus = Array.isArray(role.focus_intents) ? role.focus_intents : [];
-  const usableAll = (Array.isArray(role.candidates) ? role.candidates : []).filter(
+  const covers = (candidate) =>
+    Array.isArray(candidate.covered_preferences) && candidate.covered_preferences.length > 0;
+  const usable = (Array.isArray(role.candidates) ? role.candidates : []).filter(
     (candidate) =>
       candidate.planner_usable === true &&
       candidate.candidate_status !== "fallback" &&
@@ -128,6 +130,13 @@ function plannerUsableOptionsForRole(role = {}) {
       (!focus.length || [...(candidate.covered_preferences || []), ...(candidate.partial_preferences || [])]
         .some(intent => focus.includes(intent))),
   );
+  // The reader's food need, present only on the food role and only when asked
+  // for. A table that states it leads; when none does, every table is equal
+  // and the tier below is the same as without the need.
+  const needRanks = usable.filter(covers).map((candidate) => candidate.food_need_rank).filter(Number.isFinite);
+  const bestNeed = Math.min(...needRanks);
+  const usableAll = needRanks.some((rank) => rank > bestNeed)
+    ? usable.filter((candidate) => covers(candidate) && candidate.food_need_rank === bestNeed) : usable;
   const gatePassing = usableAll.filter(
     (candidate) => !(candidate.experimental_admission && candidate.experimental_admission.allowed === true),
   );
@@ -137,8 +146,6 @@ function plannerUsableOptionsForRole(role = {}) {
     return trustTier;
   }
 
-  const covers = (candidate) =>
-    Array.isArray(candidate.covered_preferences) && candidate.covered_preferences.length > 0;
   const covering = trustTier.filter(covers);
   const coveragePool = covering.length ? covering : trustTier;
   // A sight people travel to see answers a sight role before a lesser one that
