@@ -44,10 +44,14 @@ const usable = record => evaluateOperationalViability({ candidate: record }).rou
   !(Array.isArray(record?.sources) && record.sources.length && record.sources.every(source => source?.family === "open_knowledge"));
 
 /** The visited places, under every id they have here, that can be left out of these records. */
-function visitedToLeaveOut(records, visitedIds) {
+function visitedToLeaveOut(records, visitedIds, heldIds = []) {
   const ids = new Set(visitedIds);
   if (!ids.size || !Array.isArray(records)) return new Set();
-  const asked = records.filter(record => ids.has(idOf(record)));
+  // What the reader keeps or asks for by name stays, also when another day has
+  // the same place under another source's id.
+  const keeps = new Set(heldIds);
+  const held = keeps.size ? records.filter(record => keeps.has(idOf(record))) : [];
+  const asked = records.filter(record => ids.has(idOf(record)) && !held.some(other => other === record || samePlace(record, other)));
   const visited = records.filter(record => asked.some(other => other === record || samePlace(record, other)));
   const known = new Set(visited);
   const leaveOut = new Set();
@@ -61,11 +65,11 @@ function visitedToLeaveOut(records, visitedIds) {
   return leaveOut;
 }
 
-function preferringUnvisited(loader, visitedIds) {
+function preferringUnvisited(loader, visitedIds, heldIds = []) {
   if (typeof loader !== "function" || !visitedIds?.length) return loader;
   const wrapped = async (...args) => {
     const records = await loader(...args);
-    const leaveOut = visitedToLeaveOut(records, visitedIds);
+    const leaveOut = visitedToLeaveOut(records, visitedIds, heldIds);
     return leaveOut.size ? withoutExcludedCandidates(async () => records, [...leaveOut])() : records;
   };
   if (typeof loader.enrichSelected === "function") wrapped.enrichSelected = loader.enrichSelected.bind(loader);

@@ -171,4 +171,18 @@ test("a place can be added to a saved day too, and its readable name is the one 
   await h.clock.advance(500);
   assert.deepEqual(composes(h)[0].body.requested_place_refs, ["r7726080"]);
   assert.deepEqual(composes(h)[0].body.dates, [DATE]);
+  // It could not join: said by the name it was chosen by. Undo gives the saved day back.
+  await h.fetchMock.respond(composes(h)[0], day(STOPS, { requested: 1, honored: [], unhonored: [{ id: PRADO[0], reason: "too_far" }] }));
+  await h.clock.advance(50);
+  assert.match(h.text(), /Kiyomizu-dera is too far away/);
+  await click(h, /^Undo$/);
+  await h.clock.advance(500);
+  assert.match(h.text(), /Saved day/);
+});
+
+test("a guess is offered as a guess", async t => {
+  const h = await open(t);
+  await search(h, "Muzeum Prado", { status: "similar", places: [RESULT] });
+  assert.match(h.text(), /no place called exactly “Muzeum Prado”. Did you mean one of these\?/);
+  assert.ok(button(h, /^Add Museo del Prado$/));
 });

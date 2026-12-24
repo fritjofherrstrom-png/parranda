@@ -139,6 +139,22 @@ test("undo after a passed day was planned for today gives the saved day back, st
   } finally { await h.unmount(); }
 });
 
+test("the hours to choose from are the place's own: none is gone where it is still yesterday", async () => {
+  const today = isoDateFromOffset(0), yesterday = isoDateFromOffset(-1);
+  const h = await mountPlanner({ url: "http://localhost/anywhere?place=Testville&prefs=culture&lang=en" });
+  const starts = async (now) => {
+    const real = Date.now; Date.now = () => Date.parse(now);
+    try { await click(h, button(h, /^Adjust/)); } finally { Date.now = real; }
+    return [...h.container.querySelectorAll("select")][0].options.length;
+  };
+  try {
+    await h.clock.advance(500);
+    await h.fetchMock.respond(calls(h)[0], answer(today, { timezone: "Etc/UTC", timezone_trust: "coordinate_boundary" }));
+    assert.ok(await starts(`${yesterday}T23:30:00Z`) > 20);
+    await click(h, button(h, /^Adjust|^Done$/));
+  } finally { await h.unmount(); }
+});
+
 test("the day says what it cannot keep of the reader's end", () => {
   const time = { timezone_known: true, timezone: "Europe/Stockholm", timezone_trust: "coordinate_boundary", plan_end: "18:00" };
   const concert = { label: "Jazz", is_live_event: true, starts_at: "2027-01-10T19:00:00Z" };

@@ -870,7 +870,7 @@ function createNominatimPlaceResolver({
     const ids = [...new Set((Array.isArray(refs) ? refs : []).map(ref => parsePlaceRef(ref)?.lookupId))].sort();
     if (!ids.length || ids.length > MAX_LIMIT || ids.includes(undefined)) return { status: "invalid", objects: [] };
     if (!lookupEndpointValid || typeof fetcher !== "function") return { status: "unavailable", objects: [] };
-    return objectsFor(`objects-v1:${lookupEndpointIdentity}:${ids.join(",")}`, lookupEndpoint, { osm_ids: ids.join(",") });
+    return objectsFor(`objects-v2:${lookupEndpointIdentity}:${ids.join(",")}`, lookupEndpoint, { osm_ids: ids.join(",") });
   };
 
   // Places by name inside a box around a point. `bounded` keeps the answer to
@@ -886,7 +886,7 @@ function createNominatimPlaceResolver({
     const viewbox = [Math.max(-180, point.lng - lngDelta), Math.min(90, point.lat + latDelta),
       Math.min(180, point.lng + lngDelta), Math.max(-90, point.lat - latDelta)].map(value => value.toFixed(4)).join(",");
     const identity = createHash("sha256").update(JSON.stringify([query.toLowerCase(), viewbox])).digest("hex");
-    return objectsFor(`named-v1:${endpointIdentity}:${identity}`, endpoint,
+    return objectsFor(`named-v2:${endpointIdentity}:${identity}`, endpoint,
       { q: query, viewbox, bounded: "1", limit: String(MAX_NAMED_RESULTS) });
   };
 

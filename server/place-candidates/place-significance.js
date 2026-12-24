@@ -210,7 +210,7 @@ function mapLookupObjects(payload) {
       ...(row.extratags && typeof row.extratags === 'object' ? row.extratags : {}),
       ...(typeof row.category === 'string' ? { [row.category]: row.type } : {}),
       // The names a reader may read, beside the one on the sign.
-      ...Object.fromEntries(['name', 'name:en', 'name:sv', 'int_name'].flatMap(key =>
+      ...Object.fromEntries(['name', 'name:en', 'name:sv', 'int_name', 'alt_name', 'short_name', 'official_name', 'loc_name'].flatMap(key =>
         typeof row.namedetails?.[key] === 'string' ? [[key, row.namedetails[key]]] : [])),
     } }];
   });

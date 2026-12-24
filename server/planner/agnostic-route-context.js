@@ -335,7 +335,10 @@ const clockLabel = minute => `${pad2(Math.floor(minute / 60))}:${pad2(minute % 6
 function planningWindow(value, date, nowIso) {
   const window = normalizeDayWindow(value);
   const open = { start: null, end: null };
-  if (!window || typeof nowIso !== "string" || date < nowIso.slice(0, 10)) return open;
+  if (!window || typeof nowIso !== "string" || date < nowIso.slice(0, 10)) {
+    // The reader's today may be the place's yesterday.
+    return window?.end && typeof nowIso === "string" ? { ...open, endPassed: window.end } : open;
+  }
   const today = nowIso.slice(0, 10) === date;
   const now = Number(nowIso.slice(11, 13)) * 60 + Number(nowIso.slice(14, 16));
   const end = clockMinutes(window.end);

@@ -9,7 +9,7 @@ import { typeLabel, type Lang, type Translate } from "./copy";
 /** Longer than the server's own wait, so its answer wins over this one. */
 const SEARCH_WAIT_MS = 15000;
 
-type Answer = { query: string; status: "ready" | "partial" | "unavailable"; places: PlaceResult[] };
+type Answer = { query: string; status: "ready" | "partial" | "similar" | "unavailable"; places: PlaceResult[] };
 
 /**
  * "Add a place you want to see": one quiet row where the line of stops ends.
@@ -71,7 +71,7 @@ export default function AddPlace({ t, lang, from, busy, full, isKept, request, o
         body: JSON.stringify({ ...request(), query }),
       });
       const body = await response.json();
-      if (response.ok && ["ready", "partial"].includes(body?.status) && Array.isArray(body.places)) {
+      if (response.ok && ["ready", "partial", "similar"].includes(body?.status) && Array.isArray(body.places)) {
         next = { query, status: body.status, places: body.places.map(readPlaceResult).filter((place: PlaceResult | null) => place !== null) };
       }
     } catch { /* No answer is said as no answer, never as no match. */ }
@@ -86,6 +86,7 @@ export default function AddPlace({ t, lang, from, busy, full, isKept, request, o
     : !answer ? null
     : answer.status === "unavailable" ? t("Det gick inte att söka just nu. Försök igen om en stund.", "Searching isn’t possible right now. Try again in a moment.")
     : !answer.places.length ? t(`Hittade ingen plats att besöka som heter ”${answer.query}” i dagens område.`, `Found no place to visit called “${answer.query}” in the area of this day.`)
+    : answer.status === "similar" ? t(`Kartan har ingen plats som heter precis ”${answer.query}”. Menade du någon av de här?`, `The map has no place called exactly “${answer.query}”. Did you mean one of these?`)
     : answer.status === "partial" ? t("Kartan svarade inte. Det här är bara platser som redan är hämtade.", "The map did not answer. These are only places already fetched.")
     : null;
 

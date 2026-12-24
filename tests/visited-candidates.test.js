@@ -38,6 +38,14 @@ test('one place from two sources is one place: seen once is seen, and it is no o
   assert.equal((await preferringUnvisited(async () => [...twins(3), ...closed], seen)()).length, 10, 'closed museums are no choice');
 });
 
+test('a place the reader asks for stays, also when another day has it under another id', async () => {
+  const others = rows('museum', 'museum', 6, 5);
+  const mine = record('osm-way-1', 'museum', 0, { name: 'Museo del Prado' }), twin = record('overture-prado', 'museum', 0, { name: 'Museo del Prado', sources: [] });
+  const loader = async () => [mine, twin, ...others];
+  assert.ok(ids(await preferringUnvisited(loader, ['overture-prado'], ['osm-way-1'])()).includes('osm-way-1'));
+  assert.ok(!ids(await preferringUnvisited(loader, ['overture-prado'])()).includes('osm-way-1'));
+});
+
 test('only ids are read, and only so many', () => {
   assert.deepEqual(parseVisitedCandidateIds(['a-1', 'a-1', '<b>', 4, null]), ['a-1']);
   assert.equal(parseVisitedCandidateIds(Array.from({ length: 500 }, (_, i) => `p-${i}`)).length, 120);

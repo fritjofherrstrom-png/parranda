@@ -123,6 +123,20 @@ test('a café is found by its exact name, a square by its kind, and a nonsense w
   });
 });
 
+test('a place is found by any name the map gives it, with or without the city', async () => {
+  const named = (id, name, names) => ({ ...row('way', id, 'tourism', 'museum', name, 40.4140, -3.6990), namedetails: { name, ...names } });
+  const rows = [named(1, 'Museo Nacional del Prado', { 'name:en': 'Prado Museum', 'name:sv': 'Pradomuseet' }), named(2, 'Museum of Modern Art', { short_name: 'MoMA' }),
+    named(3, 'Elizabeth Tower', { alt_name: 'Clock Tower;Big Ben' })];
+  const search = (query, only) => createRequestedPlaces({ placeResolver: createNominatimPlaceResolver({ minIntervalMs: 0,
+    fetcher: async () => ({ ok: true, json: async () => [only] }) }) }).search({ query, near: MADRID, radiusKm: 3, placeNames: ['Madrid', 'Madrid, Spanien'] });
+  for (const [query, at] of [['Prado Museum', 0], ['pradomuseet', 0], ['the Prado', 0], ['Prado Madrid', 0], ['moma', 1], ['Big Ben', 2]]) {
+    const { status, places } = await search(query, rows[at]);
+    assert.deepEqual([status, places[0]?.place_ref], ['ready', `w${at + 1}`], query);
+  }
+  const unread = await search('Muzeum Prado', rows[0]);
+  assert.deepEqual([unread.status, unread.places[0]?.name], ['similar', 'Museo Nacional del Prado'], 'offered as a guess, not denied');
+});
+
 test('one place drawn twice on the map is offered once, and a namesake elsewhere stays', async () => {
   const temple = (id, lat) => row('way', id, 'tourism', 'museum', 'Templo de Debod', lat, -3.7178);
   const places = createRequestedPlaces({ placeResolver: mapService({ rows: [temple(1, 40.4240), temple(2, 40.4249), temple(3, 40.4310)] }).resolver });

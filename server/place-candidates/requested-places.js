@@ -22,7 +22,6 @@ const { KINDS, kindOf } = require('./place-significance');
 const { attestPublicPlaceRecords, publicSourceUrlsForRecords } = require('./source-url-evidence');
 const { relayLoaderRecords } = require('../planner/owner-corrections');
 const { distanceKm } = require('../planner/candidate-reach-policy');
-const { osmReadableNames } = require('../../shared/readable-name.mjs');
 const { PIN_REFUSAL_REASONS } = require('../planner/pin-refusal-reasons');
 
 const MAX_RESULTS = 6;
@@ -49,10 +48,13 @@ const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, ''
 
 // 0 the exact name, 1 every word asked for is a word of the name, 2 each begins
 // one ("comer" in "Café Comercial"). Anything looser is not that place.
-function nameMatch(names, query) {
+// The city the day is in says where, not what ("Prado Madrid"), like an article.
+function nameMatch(names, query, placeNames = []) {
   const asked = fold(query);
   if (!asked) return null;
-  const words = asked.split(' ');
+  const where = new Set(['the', ...placeNames.flatMap(name => fold(name).split(' '))]);
+  const all = asked.split(' '), telling = all.filter(word => !where.has(word));
+  const words = telling.length ? telling : all;
   const grades = names.map(fold).filter(Boolean).map(name => {
     const own = name.split(' ');
     return name === asked ? 0 : words.every(word => own.includes(word)) ? 1
@@ -62,7 +64,11 @@ function nameMatch(names, query) {
 }
 
 const namesOf = record => [record.name, ...Object.values(record.readable_name || {}), ...(record.source_name_aliases || [])];
-const namesOfObject = ({ tags = {} }) => [tags.name, tags.alt_name, tags.official_name, ...Object.values(osmReadableNames(tags) || {})];
+// Every name the map gives the place: a reader may know the Prado by its English
+// name, and MoMA by its short one.
+const NAME_KEY = /^(?:name(?::[a-z]{2,3}(?:[-_][a-z]+)?)?|int_name|alt_name|short_name|official_name|loc_name)$/i;
+const namesOfObject = object => Object.entries(object?.tags || {})
+  .flatMap(([key, value]) => (NAME_KEY.test(key) && typeof value === 'string' ? value.split(';') : []));
 const isKnown = record => Boolean(record.significance) || (record.sources || []).some(source => source.provider === 'wikidata');
 
 // What hangs on a loader (enrich, readCached, ...) keeps working on its stand-in.
@@ -113,21 +119,30 @@ function createRequestedPlaces({ localPlaces = null, placeResolver = null, corre
   }
 
   /** Places by name within the day's reach, best match first. */
-  async function search({ query, near, radiusKm }) {
+  async function search({ query, near, radiusKm, placeNames = [] }) {
     const found = new Map();
-    const add = records => {
+    const similar = new Map();
+    const add = (records, names = new Map()) => {
       for (const record of correct(records.filter(Boolean))) {
         const distance = distanceKm(near, record);
-        const match = nameMatch(namesOf(record), query);
-        if (match === null || distance > radiusKm || record.operational_status === 'inactive' || found.has(record.id)) continue;
-        found.set(record.id, { record, distance, match });
+        if (distance > radiusKm || record.operational_status === 'inactive' || found.has(record.id)) continue;
+        const match = nameMatch([...namesOf(record), ...(names.get(record.id) || [])], query, placeNames);
+        if (match !== null) found.set(record.id, { record, distance, match });
+        else if (names.size) similar.set(record.id, { record, distance, match: 3 });
       }
     };
+    const addObjects = objects => {
+      const names = new Map(objects.map(object => [`osm-${object?.type}-${object?.id}`, namesOfObject(object)]));
+      add(objects.map(recordOf), names);
+    };
     add([...remembered.values()]);
-    add(localObjects(near, radiusKm).filter(object => nameMatch(namesOfObject(object), query) !== null).map(recordOf));
+    addObjects(localObjects(near, radiusKm).filter(object => nameMatch(namesOfObject(object), query, placeNames) !== null));
     const answer = await ask('searchObjects', query, { near, radiusKm });
-    add(answer.objects.map(recordOf));
-    const places = [...found.values()]
+    addObjects(answer.objects);
+    // The map found something by a name this cannot read off it: offered as
+    // that, never as "no such place".
+    const close = !found.size && similar.size > 0;
+    const places = [...(close ? similar : found).values()]
       .sort((a, b) => a.match - b.match || isKnown(b.record) - isKnown(a.record) || a.distance - b.distance ||
         a.record.id.localeCompare(b.record.id))
       // A museum and the building it is in are two objects on the map and one place to go.
@@ -137,7 +152,7 @@ function createRequestedPlaces({ localPlaces = null, placeResolver = null, corre
       .map(({ record, distance }) => ({ place_ref: placeRefForCandidateId(record.id), name: record.name, type: record.type,
         ...(record.readable_name ? { readable_name: record.readable_name } : {}),
         distance_km: Math.round(distance * 10) / 10 }));
-    return { status: answer.status === 'ok' ? 'ready' : places.length ? 'partial' : 'unavailable', places };
+    return { status: close ? 'similar' : answer.status === 'ok' ? 'ready' : places.length ? 'partial' : 'unavailable', places };
   }
 
   /** One day's requested places, read at most once however often it loads. */

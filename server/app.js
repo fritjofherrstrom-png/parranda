@@ -49,7 +49,7 @@ const {
   summarizePinnedOutcome,
 } = require("./planner/pinned-candidates");
 const { holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
-const withoutVisited = (records, ids) => { const out = visitedToLeaveOut(records, ids); return records.filter(record => !out.has(String(record.id))); };
+const withoutVisited = (records, ids, heldIds) => { const out = visitedToLeaveOut(records, ids, heldIds); return records.filter(record => !out.has(String(record.id))); };
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
 const { normalizeDayWindow } = require('../shared/day-window.mjs');
@@ -1680,7 +1680,7 @@ function buildApp({
       if (!anchor) return response.json({ status: 'unavailable', places: [] });
       const reach = resolveAgnosticCandidateReachPolicy({ anchorMode: intake.mode, spatialScope,
         dayRhythm: request.body?.day_rhythm, preferences: Array.isArray(request.body?.preferences) ? request.body.preferences : [] });
-      response.json(await requestedPlaces.search({ query, near: anchor,
+      response.json(await requestedPlaces.search({ query, near: anchor, placeNames: [parsePlaceQuery(request), intake.resolved?.label],
         radiusKm: reach?.max_origin_distance_km ?? REGIONAL_PLACE_SEARCH_KM }));
     } catch (_) {
       if (!response.headersSent) response.json({ status: 'unavailable', places: [] });
@@ -2190,7 +2190,7 @@ function buildApp({
       let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
         holding(publicationLoader(lifecycle ? lifecycleLoader(dayLoader, lifecycle, snapshotOptions) : dayLoader), heldIds),
         excludedCandidateIds,
-      ), visitedCandidateIds);
+      ), visitedCandidateIds, heldIds);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
       // the server already loaded and gated, never introduce one.
       const pinnedCandidateIds = parsePinnedCandidateIds([
@@ -2533,13 +2533,13 @@ function buildApp({
       // untouched (structure surfaces even while the synthesized route stays in the
       // diagnostic block, so the intelligence is visible before any deploy flip).
       const curatedCandidates = requestedRhythm && isAgnosticEngineComposeRequested(request)
-        ? withoutVisited(nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds }), visitedCandidateIds)
+        ? withoutVisited(nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds }), visitedCandidateIds, heldIds)
         : [];
       if (lifecycle && curatedCandidates.length) {
         scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
           holding(publicationLoader(lifecycleLoader(dayLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
           excludedCandidateIds,
-        ), visitedCandidateIds);
+        ), visitedCandidateIds, heldIds);
       }
       let agnosticPlaceStructure = null;
       if (isExternalCandidatesRequested(request) && typeof scopedOpenDataLoader === "function") {

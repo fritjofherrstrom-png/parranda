@@ -414,6 +414,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const undoEchoRef = useRef<string | null>(null);
   // The inputs a restored day was opened with (see restoreEntry).
   const restoredInputsRef = useRef<string | null>(null);
+  // The entries opened as saved days, so that Undo gives them back as such.
+  const shownAsSavedRef = useRef(new WeakSet<SavedEntry>());
   const [shareCopied, setShareCopied] = useState(false);
   // What the last Share did, for exactly the day it was pressed on.
   const [shareOutcome, setShareOutcome] = useState<{ entry: SavedEntry; kind: "kept" | "unkept" | "gone"; omitted: number; url?: string } | null>(null);
@@ -1546,6 +1548,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setPositionNeeded(false);
     setPhase("done");
     if (kind === "navigation") adoptedInputsRef.current = true;
+    if (kind === "saved") shownAsSavedRef.current.add(entry);
     setRestoredAt(kind === "saved" ? entry.savedAt : null);
     setNavigationCapturedAt(kind === "navigation" ? entry.savedAt : null);
   }
@@ -1646,8 +1649,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         }
       }
     }
-    // A day that has passed is a saved day again, with its label and its rebuild.
-    if (nextDayOffset < 0 && !share?.publicRestoredAt) {
+    // What was a saved day is one again, with its label and its rebuild. So is
+    // a day whose date has passed meanwhile.
+    if ((nextDayOffset < 0 || shownAsSavedRef.current.has(previous)) && !share?.publicRestoredAt) {
       restoredInputsRef.current = undoEchoRef.current;
       setRestoredAt(previous.savedAt);
     }
@@ -2903,7 +2907,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const keepStop = (identity: string, stopLabel: string) => {
     if (!keepInPlace(identity, stopLabel)) commit(identity, "pin", stopLabel);
   };
-  const addPlace = ({ id, name }: PlaceResult) => {
+  const addPlace = (place: PlaceResult) => {
+    // By the name the reader chose it by: a place that cannot join the day is
+    // on no stop that could say it later.
+    const { id } = place, name = stopTitleText(place, lang);
     if (keepInPlace(id, name)) return;
     commit(id, "pin", name);
     if (dayEdit) setDayEdit(dayEditWithPlace(relaxedDayEdit(), id));

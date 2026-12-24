@@ -174,6 +174,10 @@ export default function AnchorCard({
     if (!open) setInterestChooserOpen?.(false);
     setAdjustOpen(open);
   };
+  // Today at the place, once its clock is known: it may still be yesterday there.
+  const pickedDate = chosenDate ?? freezeComposeDateIso({ dayOffset });
+  const clockThere = placeClock(placeTime);
+  const pickedIsToday = pickedDate === (clockThere?.date ?? freezeComposeDateIso());
   // The control the reader just tapped carries the ring from the tap itself —
   // while its compose is still queued behind the debounce — until the new day
   // is on screen, so the wait is tied to the choice that caused it. The ring
@@ -474,8 +478,7 @@ export default function AnchorCard({
               onPick={(offset) => { if (onSetDay(offset) !== false) touch(`day:${offset}`); }}
               ring={(offset) => ring(`day:${offset}`)} />
             {onSetHours && (
-              <HoursPicker lang={lang} value={dayWindow} isToday={(chosenDate ?? freezeComposeDateIso({ dayOffset })) === freezeComposeDateIso()}
-                now={placeClock(placeTime)?.clock ?? null}
+              <HoursPicker lang={lang} value={dayWindow} isToday={pickedIsToday} now={pickedIsToday ? clockThere?.clock ?? null : null}
                 onChange={(next) => { if (onSetHours(next) !== false) touch("hours"); }} ring={ring("hours")} />
             )}
           </div>
