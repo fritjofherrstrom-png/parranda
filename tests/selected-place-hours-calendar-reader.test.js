@@ -24,7 +24,9 @@ test('actual owner date closures become temporal facts, not permanent lifecycle 
     assert.equal(result.eligible, false, date);
     assert.equal(result.selected_day_hours.date, date);
   }
-  assert.equal(project(detail, '2027-12-24').status, 'known', 'a 2026 exception cannot be silently renewed');
+  const nextYear = project(detail, '2027-12-24');
+  assert.deepEqual([nextYear.status, nextYear.eligible], ['unknown', true], 'a 2026 exception cannot be silently renewed, nor the ordinary week');
+  assert.equal(nextYear.ordinary_day_hours.status, 'known');
 });
 test('explicit holiday hours override the ordinary week without losing source identity', () => {
   const result = project(detail, '2026-10-31');

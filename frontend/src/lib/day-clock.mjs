@@ -27,7 +27,7 @@ const BANDS = { morning: [6 * 60, 11 * 60 + 30], midday: [11 * 60, 15 * 60 + 30]
 const FIRST_START = 9 * 60 + 30;
 const LAST_START = 20 * 60;
 const LATEST = 23 * 60 + 30;
-const SHORT_VISIT = 30;
+const shortVisit = (stop) => stop?.type === "museum" ? 45 : 30;
 const CLOCK = /^(\d{2}):(\d{2})$/;
 const LOCAL = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)/;
 
@@ -39,7 +39,7 @@ export const usualStay = (stop) => STAY[String(stop?.type || "")] ?? DEFAULT_STA
 /** false only when the source's own complete hours say this visit cannot be made then. */
 function hoursAllow(stop, arrival) {
   const hours = stop?.selected_day_hours;
-  if (hours?.status === "closed") return false;
+  if (hours?.status === "closed" || stop?.arrival_hours?.status === "ended") return false;
   // A holiday leaves today's hours unconfirmed, but the card still shows the
   // regular ones. A time must not contradict them either.
   const regular = hours?.status === "unknown" ? hours.ordinary_status : null;
@@ -48,7 +48,7 @@ function hoursAllow(stop, arrival) {
   if (!Array.isArray(windows)) return true;
   const spans = windows.map((window) => [minutes(window?.opens), minutes(window?.closes)]);
   if (!spans.length || spans.some(([opens, closes]) => opens === null || closes === null)) return true;
-  const need = Math.min(SHORT_VISIT, usualStay(stop));
+  const need = Math.min(shortVisit(stop), usualStay(stop));
   return spans.some(([opens, closes]) => arrival >= opens && arrival + need <= (closes <= opens ? closes + 1440 : closes));
 }
 

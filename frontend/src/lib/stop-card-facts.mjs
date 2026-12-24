@@ -100,12 +100,24 @@ const ARRIVAL_NOTES = {
   },
 };
 
+// The same conflicts read off a holiday's ordinary hours, which nobody has
+// confirmed for the day: said as what is usual, never as that day's fact.
+const USUAL_ARRIVAL_NOTES = {
+  opens_later: { sv: (at) => `Öppnar vanligtvis ${at}, efter att du beräknas komma fram`, en: (at) => `Usually opens ${at}, after you're expected to arrive` },
+  ended: { sv: () => "Besöket hinns inte före ordinarie stängning", en: () => "Not enough time for the visit before the usual closing time" },
+  wait: { sv: (at) => `Öppnar vanligtvis ${at}. Dagen räknar med en kort väntan`, en: (at) => `Usually opens ${at}. The day allows a short wait` },
+  planned_later: { sv: (at) => `Öppnar vanligtvis ${at}. Besöket ligger senare i dagen`, en: (at) => `Usually opens ${at}. The visit is planned for later in the day` },
+};
+
 export function stopArrivalNote(stop, lang = "en") {
   const fact = stop?.arrival_hours;
   if (!fact || typeof fact !== "object" || !Object.hasOwn(ARRIVAL_NOTES, fact.status)) return null;
   const note = ARRIVAL_NOTES[fact.status];
   const language = lang === "sv" ? "sv" : "en";
   const at = typeof fact.opens === "string" && ARRIVAL_CLOCK.test(fact.opens) ? fact.opens : null;
+  if (stop.selected_day_hours?.status === "unknown" && (at || fact.status === "ended")) {
+    return { tone: note.tone, text: USUAL_ARRIVAL_NOTES[fact.status][language](at) };
+  }
   return { tone: note.tone, text: at && note.timed ? note.timed[language](at) : note.untimed[language] };
 }
 

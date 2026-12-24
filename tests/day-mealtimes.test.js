@@ -103,3 +103,53 @@ test('a full food-first day at 14:35 keeps lunch now and dinner later', async ()
   assert.equal(meals(day).filter(Boolean).length, 2, day.stops.map(s => s.id).join());
   assert.deepEqual([meals(day)[0], meals(day).at(-1)], [true, true]);
 });
+
+// Christmas Eve in Copenhagen: the museum was reached at 17:25 and closes at 18.
+const hours = (opens, closes, status = 'known') => ({ selectedDayHours: status === 'known'
+  ? { status, all_day: false, windows: [{ opens, closes }] }
+  : { status, all_day: false, windows: [], ordinary_status: 'known', ordinary_windows: [{ opens, closes }], uncertainty: 'holiday_exceptions' } });
+
+for (const status of ['known', 'unknown']) {
+  test(`a museum is seen before the table when it would be reached at its closing door (${status} hours)`, () => {
+    const stops = [{ ...stop('first', 'museum', 12.570, ['museums']), ...hours('10:00', '17:00', status) }, stop('table', 'restaurant', 12.574, ['food']),
+      { ...stop('second', 'museum', 12.574, ['museums']), ...hours('10:00', '18:00', status) }, stop('statue', 'monument', 12.578, ['museums'])];
+    const result = order('15:10', stops);
+    const place = id => result.stops.findIndex(s => s.id === id);
+    assert.ok(result.stops.length === 4 && place('first') < place('table') && place('second') < place('table'));
+    assert.equal(createMealtimePolicy(stops, { mealContext: at('15:10') }).cutShort(stops), 1);
+    assert.equal(createMealtimePolicy(stops, { mealContext: at('15:10') }).cutShort(result.stops), 0);
+  });
+}
+
+test('a day with room for every visit keeps its order', () => {
+  const stops = [{ ...stop('first', 'museum', 12.570, ['museums']), ...hours('10:00', '20:00') }, stop('garden', 'garden', 12.575, ['green']),
+    { ...stop('second', 'museum', 12.580, ['museums']), ...hours('10:00', '20:00') }];
+  assert.deepEqual(order('10:00', stops).stops.map(s => s.id), ['first', 'garden', 'second']);
+});
+
+test('a museum no order reaches with time to go in leaves the day, unless the reader kept it', () => {
+  const stops = ['a', 'b', 'c'].map((id, i) => ({ ...stop(id, 'museum', 12.570 + i * .002, ['museums']), ...hours('10:00', '18:00', 'unknown') }));
+  const day = [...stops, stop('table', 'restaurant', 12.576, ['food'])];
+  const result = order('15:20', day);
+  assert.equal(result.stops.length, 3);
+  assert.equal(result.closedOnArrivalIds.length, 1);
+  assert.equal(order('15:20', day, { pinnedIds: ['a', 'b', 'c'] }).stops.length, 4);
+  assert.equal(order('12:00', day).stops.length, 4, 'an earlier start has room for all three');
+});
+
+test('the only place for something the reader asked for stays, however late', () => {
+  const day = [stop('m1', 'museum', 12.570, ['museums']), { ...stop('archive', 'library', 12.571, ['green']), ...hours('10:00', '16:50') },
+    stop('m2', 'museum', 12.572, ['museums']), stop('table', 'restaurant', 12.573, ['food'])];
+  // No other order is short enough, so the archive is reached 16:35.
+  const fixed = { geometry: { estimatedKm: 1 }, geometryFor: c => ({ estimatedKm: c[0].id === 'm1' && c.at(-1).id === 'table' ? 1 : 3 }) };
+  const ids = preferences => order('15:20', day, { ...fixed, preferences }).stops.map(s => s.id);
+  assert.ok(ids(['food', 'culture', 'green']).includes('archive'));
+  assert.ok(!ids(['food', 'culture']).includes('archive'));
+});
+
+test('an order that reaches every museum in time is chosen before one that leaves a museum out', () => {
+  const day = [{ ...stop('a', 'museum', 12.570, ['museums']), ...hours('10:00', '17:00') }, { ...stop('b', 'museum', 12.574, ['museums']), ...hours('10:00', '16:00') },
+    { ...stop('c', 'museum', 12.572, ['museums']), ...hours('10:00', '16:00') }, { ...stop('table', 'restaurant', 12.576, ['food']), ...hours('11:00', '17:00') }];
+  const result = order('13:00', day);
+  assert.equal(result.stops.length, 4, result.stops.map(s => s.id).join());
+});

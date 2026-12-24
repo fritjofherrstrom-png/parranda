@@ -27,7 +27,7 @@
  */
 
 const { buildAgnosticCityContext } = require("../candidates/agnostic-context");
-const { normalizeSelectedDayHoursFact } = require("../place-candidates/opening-hours");
+const { FEAST_DAY_UNCONFIRMED, normalizeSelectedDayHoursFact } = require("../place-candidates/opening-hours");
 const { normalizeSourceWebsite } = require("../lib/source-website");
 const { copyReviewedVenueMentions } = require("../place-candidates/venue-mentions");
 const { plannerUsableOptionsForRole } = require("./candidate-combination");
@@ -322,6 +322,7 @@ function toSourceCandidate({
     ...(rich?.availability ? { availability: {
       eligible: rich.availability.eligible === true,
       status: rich.availability.status,
+      ...(rich.availability.reason === FEAST_DAY_UNCONFIRMED ? { reason: FEAST_DAY_UNCONFIRMED } : {}),
     } } : {}),
     source: {
       kind: rich?.origin === "curated_catalog" ? "city_catalog" : "open_geo_source",
@@ -697,9 +698,10 @@ function mapSameRoleReserve({
     : null;
   const selectionIds = [...(Array.isArray(pinnedIds) ? pinnedIds : []), ...(Array.isArray(retainedIds) ? retainedIds : [])];
   const richIndex = buildRichCandidateIndex(plannerRoles);
+  // On a feast day the ordinary hours are the best there is for any place.
   const knownOpenInWindow = (rich) => rich?.availability?.eligible === true &&
-    rich.availability.status === "available_in_window" &&
-    rich.availability.selected_day_hours?.status === "known";
+    ((rich.availability.status === "available_in_window" && rich.availability.selected_day_hours?.status === "known") ||
+      rich.availability.reason === FEAST_DAY_UNCONFIRMED);
   const reserve = [];
   for (const roleEntry of Array.isArray(plannerRoles?.roles) ? plannerRoles.roles : []) {
     const role = roleEntry?.role;

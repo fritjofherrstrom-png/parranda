@@ -14,7 +14,7 @@
 //   12 minutes per km, at least 2 minutes a leg (route-engine walkingKm and
 //   estimatedWalkMinutes). Router legs are longer, never shorter.
 // - Stay. A MINIMUM stay per stop: 15 minutes for a short pause (a coffee,
-//   a drink) and 30 for every other stop. It is not published or promised.
+//   a drink), 45 for a museum and 30 for every other stop. It is not published or promised.
 // - Timeline. One sequential line per order (planTimeline): the planned
 //   arrival at a stop is the planned departure from the one before plus the
 //   leg; the departure is the start of the visit plus the minimum stay. A
@@ -37,7 +37,8 @@
 // - 'unproven': a minimum visit fits a window open at the planned arrival,
 //   or the hours are unknown, all-day, or incomplete (a window the
 //   normalizer had to drop, or the four-window cap). Unknown hours stay
-//   unknown.
+//   unknown. On an unconfirmed holiday the ordinary hours are the limit: a
+//   day never plans a place outside them, nor reports it as covered.
 //
 // What a composed day reports per stop (arrivalStatus), from the same facts:
 // - 'covers': complete known hours are open at the planned arrival and fit a
@@ -54,13 +55,13 @@
 //     arrival. The wait is published with the opening time, never implied.
 //   Anything longer stays 'opens_later' and is published as such. It is not
 //   a placement: the line never waits for it, and it stays a conflict.
-const { normalizeSelectedDayHoursFact } = require('../place-candidates/opening-hours');
+const { normalizeSelectedDayHoursFact, planningWindows } = require('../place-candidates/opening-hours');
 const { preferenceFit } = require('./preference-focus');
 
 const WALK_DETOUR = 1.22;
 const WALK_MINUTES_PER_KM = 12;
 const MIN_LEG_MINUTES = 2;
-const MIN_STAY_MINUTES = Object.freeze({ pause: 15, visit: 30 });
+const MIN_STAY_MINUTES = Object.freeze({ pause: 15, visit: 30, museum: 45 });
 const PAUSE_PREFERENCES = new Set(['coffee', 'bars']);
 const MAX_MARKED_WAIT_MINUTES = 30;
 // The daypart bands of candidates/candidate-pool.js resolveTimeBandFromHour.
@@ -92,7 +93,7 @@ const isPause = (stop) => {
   const interests = preferenceFit(stop).coveredPreferences;
   return interests.length > 0 && interests.every(intent => PAUSE_PREFERENCES.has(intent));
 };
-const minimumStayMinutes = (stop) => (isPause(stop) ? MIN_STAY_MINUTES.pause : MIN_STAY_MINUTES.visit);
+const minimumStayMinutes = (stop) => MIN_STAY_MINUTES[isPause(stop) ? 'pause' : (stop?.kind || stop?.type) === 'museum' ? 'museum' : 'visit'];
 
 // The trusted start of a day that starts today, in local minutes; else null.
 function dayStartMinute(context) {
@@ -139,19 +140,21 @@ function assessArrival(stop, arrival) {
   if (!fact) return unproven;
   if (fact.status === 'closed') return { verdict: 'closed_on_arrival', known: true, ahead: [] };
   if (fact.status === 'known' && fact.all_day) return { verdict: 'unproven', known: true, ahead: [] };
-  if (fact.status !== 'known') return unproven;
-  if (!Array.isArray(raw?.windows) || raw.windows.length !== fact.windows.length ||
-      !fact.windows.length || fact.windows.length >= 4) return unproven;
+  // An unconfirmed holiday is planned inside the ordinary hours, and stays
+  // unknown there: it is never reported as open (known: false).
+  const known = fact.status === 'known';
+  const windows = planningWindows(raw);
+  if (!windows) return unproven;
   const stay = minimumStayMinutes(stop);
-  const spans = fact.windows.map(window => [clock(window.opens), clock(window.closes)]);
+  const spans = windows.map(window => [clock(window.opens), clock(window.closes)]);
   if (spans.some(([opens, closes]) => !Number.isFinite(opens) || !Number.isFinite(closes))) return unproven;
   // A window still usable after the planned arrival: a minimum visit can end
   // before it closes.
   const ahead = spans.filter(([opens, closes]) => Math.max(planned, opens) + stay <= closes);
-  if (!ahead.length) return { verdict: 'closed_on_arrival', known: true, ahead };
+  if (!ahead.length) return { verdict: 'closed_on_arrival', known, ahead };
   // Open when the day gets there. A later arrival is never assumed.
   const fits = ahead.some(([opens]) => opens <= planned);
-  return { verdict: fits ? 'unproven' : 'opens_later', known: true, ahead, planned };
+  return { verdict: fits ? 'unproven' : 'opens_later', known, ahead, planned };
 }
 
 // The verdict for one stop at its planned arrival (see the header).
