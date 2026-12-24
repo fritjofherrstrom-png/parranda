@@ -28,6 +28,7 @@
  *   - NO network in tests: `fetcher` is injectable.
  */
 
+const { normalizeReadableNames } = require("../../shared/readable-name.mjs");
 const { attestWikidataRecords } = require('./source-url-evidence');
 
 const DEFAULT_WIKIDATA_ENDPOINT = "https://query.wikidata.org/sparql";
@@ -36,7 +37,7 @@ const DEFAULT_RADIUS_KM = 1.5;
 const DEFAULT_LIMIT = 25;
 // Earlier normalized rows discarded lifecycle claims. Preserve the old files,
 // but never serve them as if their absence of negative facts were meaningful.
-const WIKIDATA_CACHE_NAMESPACE = "wikidata-v2-lifecycle";
+const WIKIDATA_CACHE_NAMESPACE = "wikidata-v3-names";
 const MAX_LIMIT = 60;
 const MAX_RADIUS_KM = 5;
 // WDQS can be slow on a COLD query for an area (~10-30s) and fast once warm
@@ -96,7 +97,7 @@ function buildWikidataQuery({ lat, lng, radiusKm, limit, labelLangs }) {
   // Property paths and the lifecycle EXISTS can multiply identical solutions
   // in WDQS. Deduplicate there, before LIMIT; mapper deduplication is too late
   // to recover places whose rows were crowded out by one repeated identity.
-  return `SELECT DISTINCT ?item ?itemLabel ?lat ?lng ?classRoot ?website ?ceased WHERE {
+  return `SELECT DISTINCT ?item ?itemLabel ?lat ?lng ?classRoot ?website ?ceased ?nameEn ?nameSv WHERE {
   SERVICE wikibase:around {
     ?item wdt:P625 ?aroundLoc .
     bd:serviceParam wikibase:center "Point(${lng} ${lat})"^^geo:wktLiteral .
@@ -112,6 +113,8 @@ function buildWikidataQuery({ lat, lng, radiusKm, limit, labelLangs }) {
   }
   ?item wdt:P625 ?pt .
   OPTIONAL { ?item wdt:P856 ?website . }
+  OPTIONAL { ?item rdfs:label ?nameEn . FILTER(LANG(?nameEn) = "en") }
+  OPTIONAL { ?item rdfs:label ?nameSv . FILTER(LANG(?nameSv) = "sv") }
   BIND(EXISTS {
     ?item p:P576 ?endingStatement .
     ?endingStatement a wikibase:BestRank ; psv:P576 ?endingTime .
@@ -160,6 +163,7 @@ function mapWikidataBinding(binding) {
   const classification = CLASS_BY_QID.get(classRoot);
   if (!classification) return null; // unmapped class → drop (defensive; query already filters)
   const { type, kind } = classification;
+  const readableName = normalizeReadableNames({ en: binding.nameEn?.value, sv: binding.nameSv?.value }, name);
   const website = normalizePublicWebsite(binding.website && binding.website.value);
   // P576 means dissolved/abolished/demolished. Only a non-deprecated best-rank
   // claim whose entire stated Gregorian year/month/day has elapsed is a veto.
@@ -191,6 +195,7 @@ function mapWikidataBinding(binding) {
     // P856 is source-owned operational metadata. It never raises confidence;
     // the background local-event scout may use it as a bounded website seed.
     ...(website ? { website } : {}),
+    ...(readableName ? { readable_name: readableName } : {}),
     ...(ceased ? { operational_status: "inactive", operational_reasons: ["wikidata_dissolved"] } : {}),
   };
 }

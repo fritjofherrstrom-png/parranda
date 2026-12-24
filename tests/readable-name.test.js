@@ -31,3 +31,13 @@ test('through the engine the name reaches the stop and the local name stays its 
   assert.equal(stop.label, '清水寺');
   assert.deepEqual(stop.readable_name, { en: 'Kiyomizu-dera' });
 });
+
+test('Wikidata gives the names too, where the map does not answer', () => {
+  const { mapWikidataBinding, buildWikidataQuery } = require('../server/place-candidates/wikidata-source');
+  const literal = value => ({ type: 'literal', value });
+  const row = { item: { value: 'http://www.wikidata.org/entity/Q221716' }, itemLabel: literal('清水寺'), lat: literal('34.99'), lng: literal('135.78'),
+    classRoot: { value: 'http://www.wikidata.org/entity/Q33506' }, nameEn: literal('Kiyomizu-dera') };
+  assert.deepEqual(mapWikidataBinding(row).readable_name, { en: 'Kiyomizu-dera' });
+  assert.equal(mapWikidataBinding({ ...row, itemLabel: literal('Tate Modern') }).readable_name, undefined);
+  assert.match(buildWikidataQuery({ lat: 35, lng: 135, radiusKm: 2, limit: 10, labelLangs: ['ja', 'en'] }), /LANG\(\?nameEn\) = "en"/);
+});
