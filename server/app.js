@@ -2657,7 +2657,7 @@ function buildApp({
         ...compositionArgs,
         onRetainComposition: upgradeRequested || dayPublication ? snapshot => {
           dayPublication?.retain(snapshot, { preferences, preferencePriority, dayRhythm: requestedRhythm,
-            excludedCandidateIds, pinnedCandidateIds, liveEventChoices, dayEdit });
+            excludedCandidateIds, pinnedCandidateIds, liveEventChoices, dayEdit, dayWindow });
           if (upgradeRequested) {
             try { retainedComposition = retainComposition(snapshot); } catch (_) { retainedComposition = null; }
           }

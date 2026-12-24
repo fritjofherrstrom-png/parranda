@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mountPlanner } from "./helpers/planner-harness.mjs";
+import { LAST_KEY, buildSavedEntry, savedEntryId } from "../src/lib/anywhere-storage.mjs";
+import { isoDateFromOffset, offsetOfDate } from "../src/lib/anywhere-payload.mjs";
+import { decodeShareParams, encodeShareParams } from "../src/lib/anywhere-share.mjs";
+import { dayClock, dayClockNote } from "../src/lib/day-clock.mjs";
+
+const stops = [{ id: "a", label: "Museum", lat: 55.6, lng: 13, type: "museum", tags: [] }, { id: "b", label: "Square", lat: 55.601, lng: 13, type: "square", tags: [] }];
+const answer = (date, time = {}) => ({
+  days: [{ date, experimental_agnostic_route_applied: true, primary_route: { id: "__agnostic_compose__", main_stops: stops, estimated_km: 0.9,
+    legs: [{ to_label: "Square", distance_km: 0.2, estimated_walk_minutes: 3 }], map_route_points: [], map_path_points: [] }, alternatives: [] }],
+  agnostic_route_output_experiment: { intake: { status: "resolved", resolved: { label: "Testville" } },
+    promotion: { promote: true, readiness: "promotable_limited" }, source_status: { status: "loaded:10" },
+    context: { time: { timezone_known: true, now: `${isoDateFromOffset(0)}T09:00:00`, ...time } } },
+});
+const saved = (offset, inputs = {}) => buildSavedEntry({ place: "Testville", dateIso: isoDateFromOffset(offset), savedAt: "2026-08-20T12:00:00Z",
+  safeResponse: answer(isoDateFromOffset(offset)), classification: { status: "composed_limited", placeLabel: "Testville", limitations: [] },
+  inputs: { place: "Testville", mode: "typed", selected: ["culture"], walkKey: "balanced", dayOffset: 0, ...inputs } });
+const calls = h => h.fetchMock.calls.filter(c => c.url.startsWith("/api/route-recommendations"));
+const button = (h, name) => [...h.container.querySelectorAll("button")].find(b => name.test(b.textContent.trim()));
+const click = (h, control) => { assert.ok(control, "control exists"); return h.act(() => control.dispatchEvent(new h.window.Event("click", { bubbles: true }))); };
+const set = (h, control, value) => h.act(() => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(control), "value").set.call(control, value);
+  control.dispatchEvent(new h.window.Event("input", { bubbles: true }));
+  control.dispatchEvent(new h.window.Event("change", { bubbles: true }));
+});
+
+test("any date up to a year ahead can be planned, with the hours the traveller has", async () => {
+  const h = await mountPlanner({ url: "http://localhost/anywhere?place=Testville&prefs=culture&lang=en" });
+  try {
+    await h.clock.advance(500);
+    await h.fetchMock.respond(calls(h)[0], answer(isoDateFromOffset(0)));
+    await click(h, button(h, /^Adjust/));
+    const date = h.container.querySelector('input[type="date"]');
+    assert.equal(date.min, isoDateFromOffset(0));
+    await set(h, date, "0002-01-01");
+    await h.clock.advance(500);
+    assert.equal(calls(h).length, 1, "a half-typed year is no day");
+    await set(h, date, isoDateFromOffset(23));
+    await h.clock.advance(500);
+    assert.deepEqual(calls(h)[1].body.dates, [isoDateFromOffset(23)]);
+    assert.equal(calls(h)[1].body.day_window, undefined);
+    await h.fetchMock.respond(calls(h)[1], answer(isoDateFromOffset(23)));
+    assert.match(h.window.location.search, new RegExp(`day=${isoDateFromOffset(23)}`));
+    assert.doesNotMatch(h.text(), /Included in tomorrow/);
+
+    const end = [...h.container.querySelectorAll("select")].find(s => /Done by/.test(s.parentElement.textContent));
+    await set(h, end, "14:30");
+    await h.clock.advance(500);
+    assert.deepEqual(calls(h)[2].body.day_window, { start: null, end: "14:30" });
+    assert.deepEqual(calls(h)[2].body.dates, [isoDateFromOffset(23)], "the date stays");
+    await h.fetchMock.respond(calls(h)[2], answer(isoDateFromOffset(23), { plan_date: isoDateFromOffset(23), plan_start: "10:00", plan_end: "14:30" }));
+    assert.deepEqual(h.readStorage(LAST_KEY).inputs.dayWindow, { start: null, end: "14:30" });
+    assert.match(h.text(), /approximate from 10:00/);
+  } finally { await h.unmount(); }
+});
+
+test("a saved day changes when its controls are used, and only then", async () => {
+  const h = await mountPlanner({ url: "http://localhost/anywhere?restore=last&lang=en", storage: { [LAST_KEY]: saved(4) } });
+  try {
+    await h.clock.advance(2000);
+    assert.equal(calls(h).length, 0);
+    await click(h, button(h, /^Adjust/));
+    await click(h, button(h, /^Tomorrow$/));
+    await h.clock.advance(500);
+    assert.deepEqual(calls(h)[0]?.body.dates, [isoDateFromOffset(1)]);
+    await h.fetchMock.respond(calls(h)[0], answer(isoDateFromOffset(1)));
+    assert.match(h.text(), /Undo/);
+    assert.doesNotMatch(h.text(), /Saved day/);
+  } finally { await h.unmount(); }
+});
+
+test("a saved day whose date has passed is planned for today", async () => {
+  const h = await mountPlanner({ url: "http://localhost/anywhere?restore=last&lang=en", storage: { [LAST_KEY]: saved(-6, { dayOffset: 1 }) } });
+  try {
+    await click(h, button(h, /^Adjust/));
+    for (const name of [/^Today$/, /^Tomorrow$/]) assert.equal(button(h, name).getAttribute("aria-pressed"), "false");
+    await click(h, button(h, /^Full$/));
+    await h.clock.advance(1000);
+    assert.equal(calls(h).length, 1);
+    assert.deepEqual(calls(h)[0].body.dates, [isoDateFromOffset(0)]);
+    assert.equal(calls(h)[0].body.day_rhythm, "full");
+  } finally { await h.unmount(); }
+});
+
+test("a stop can be taken out of a saved day without rebuilding it first", async () => {
+  const h = await mountPlanner({ url: "http://localhost/anywhere?restore=last&lang=en", storage: { [LAST_KEY]: saved(2) } });
+  try {
+    const open = [...h.container.querySelectorAll("button[aria-expanded]")].find(b => /Museum/.test(b.textContent));
+    await click(h, open);
+    await click(h, button(h, /^Remove/));
+    await h.clock.advance(500);
+    assert.equal(calls(h)[0]?.body.day_edit?.action, "remove");
+    assert.deepEqual(calls(h)[0].body.dates, [isoDateFromOffset(2)]);
+  } finally { await h.unmount(); }
+});
+
+test("a link carries the date and the hours, and an old date becomes today", () => {
+  const iso = isoDateFromOffset(12);
+  const link = encodeShareParams({ place: "Testville", dayOffset: 12, dateIso: iso, dayWindow: { start: "10:00", end: "14:30" } });
+  assert.match(link, new RegExp(`day=${iso}&from=10%3A00&until=14%3A30`));
+  const read = decodeShareParams(link);
+  assert.equal(read.dayOffset, 12);
+  assert.deepEqual(read.dayWindow, { start: "10:00", end: "14:30" });
+  assert.equal(decodeShareParams("place=x&day=2020-01-01").dayOffset, 0);
+  assert.equal(decodeShareParams("place=x&day=2026-02-31").dayOffset, 0);
+  assert.equal(decodeShareParams("place=x&from=14:00&until=13:00").dayWindow, undefined);
+  assert.equal(offsetOfDate("2027-03-29", new Date(2027, 2, 27, 23, 30)), 2, "clocks going forward do not lose a day");
+  const day = { place: "x", dateIso: iso, selected: ["food"], walkKey: "balanced" };
+  assert.notEqual(savedEntryId(day), savedEntryId({ ...day, dayWindow: { start: null, end: "14:30" } }));
+});
+
+test("the times begin when the traveller does, and say when the day runs past the end", () => {
+  const input = { stops: [{ type: "museum" }, { type: "square" }], walks: [0, 10], date: "2026-11-05", now: "2026-10-27T12:00:00", planStart: "10:00" };
+  const open = dayClock({ ...input, planEnd: "12:30" });
+  assert.deepEqual([open.start, open.suggested, open.over, open.done], ["10:00", false, false, "11:40"]);
+  assert.match(dayClockNote(open, "sv"), /från 10:00.*Klar runt 11:40/);
+  assert.match(dayClockNote(dayClock({ ...input, planEnd: "11:00" }), "en"), /only around 11:40, after your 11:00/);
+});

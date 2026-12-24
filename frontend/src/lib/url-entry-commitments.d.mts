@@ -12,4 +12,5 @@ export declare function urlEntryCommitments(entry: SavedEntry | null, context?: 
   invalidDayEdit?: boolean;
   /** The mode the next compose sends; a ledger applies only to its own mode. */
   intentMode?: string | null;
+  dayWindow?: import("../../../shared/day-window.mjs").DayWindow | null;
 }): { applies: boolean; entries: Record<string, CommitmentEntry> };

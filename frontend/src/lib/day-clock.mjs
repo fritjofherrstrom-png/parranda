@@ -86,18 +86,21 @@ const five = (minute) => Math.round(minute / 5) * 5;
  * @param {{ stops: any[], walks: (number | null)[], date?: string | null, now?: string | null }} input
  *   walks: minutes into each stop; the first from where the day starts (0 when it starts there).
  *   now: the place's local time when the day was built, "2026-12-23T14:51:00".
- * @returns {{ start: string, suggested: boolean, times: string[], stay: [number, number] } | null}
+ *   planStart, planEnd: the hours the traveller gave the day, "10:00".
+ * @returns {{ start: string, suggested: boolean, times: string[], stay: [number, number], done?: string, end?: string, over?: boolean } | null}
  */
-export function dayClock({ stops, walks, date = null, now = null }) {
+export function dayClock({ stops, walks, date = null, now = null, planStart = null, planEnd = null }) {
   if (!Array.isArray(stops) || stops.length < 2 || walks?.length !== stops.length) return null;
   if (!walks.every((walk) => Number.isFinite(walk) && walk >= 0)) return null;
   if (stops.some((stop) => stop?.is_live_event === true)) return null;
   const local = LOCAL.exec(String(now || ""));
   if (!local || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || date < local[1]) return null;
   let start = null;
-  const suggested = date !== local[1];
+  // A start the traveller chose is the start, on any day.
+  const chosen = minutes(planStart);
+  const suggested = date !== local[1] && chosen === null;
   if (!suggested) {
-    const begins = five(Number(local[2]) * 60 + Number(local[3]));
+    const begins = chosen ?? five(Number(local[2]) * 60 + Number(local[3]));
     const times = walkDay(stops, walks, begins);
     // The day is already under way: its times are said as they fall, late or
     // not. Only an hour the source states can take them away, or a dinner the
@@ -113,8 +116,11 @@ export function dayClock({ stops, walks, date = null, now = null }) {
   }
   if (start === null) return null;
   const stays = stops.map(usualStay);
-  return { start: clockLabel(start), suggested, times: walkDay(stops, walks, start).map((minute) => clockLabel(five(minute))),
-    stay: [Math.min(...stays), Math.max(...stays)] };
+  const times = walkDay(stops, walks, start);
+  const done = five(times.at(-1) + stays.at(-1)), end = minutes(planEnd);
+  return { start: clockLabel(start), suggested, times: times.map((minute) => clockLabel(five(minute))),
+    stay: [Math.min(...stays), Math.max(...stays)],
+    ...(end !== null ? { done: clockLabel(done % 1440), end: planEnd, over: done > end + 10 } : {}) };
 }
 
 /**
@@ -136,10 +142,14 @@ export function dayClockNote(clock, lang = "en") {
   if (!clock) return "";
   const [least, most] = clock.stay;
   const stay = least === most ? `${least}` : `${least}–${most}`;
-  if (lang === "sv") return clock.suggested
+  // The end the traveller must keep comes first when the day does not hold it.
+  const ending = !clock.end ? "" : lang === "sv"
+    ? clock.over ? ` Klar först runt ${clock.done}, efter din sluttid ${clock.end}: hoppa över ett stopp eller korta ett besök.` : ` Klar runt ${clock.done}.`
+    : clock.over ? ` Done only around ${clock.done}, after your ${clock.end}: skip a stop or shorten a visit.` : ` Done around ${clock.done}.`;
+  if (lang === "sv") return (clock.suggested
     ? `Börja gärna ${clock.start}. Tiderna är ungefärliga och räknar med ${stay} min per stopp.`
-    : `Tiderna är ungefärliga från ${clock.start} och räknar med ${stay} min per stopp.`;
-  return clock.suggested
+    : `Tiderna är ungefärliga från ${clock.start} och räknar med ${stay} min per stopp.`) + ending;
+  return (clock.suggested
     ? `A good start is ${clock.start}. Times are approximate and allow ${stay} min per stop.`
-    : `Times are approximate from ${clock.start} and allow ${stay} min per stop.`;
+    : `Times are approximate from ${clock.start} and allow ${stay} min per stop.`) + ending;
 }

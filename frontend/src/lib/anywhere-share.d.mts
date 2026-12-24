@@ -1,3 +1,4 @@
+import type { DayWindow } from "../../../shared/day-window.mjs";
 import type { PlannerPreferenceKey, DayEdit } from "../../../shared/planner-intent.mjs";
 
 export interface ShareInputs {
@@ -9,6 +10,9 @@ export interface ShareInputs {
   dayEdit?: DayEdit | null;
   invalidDayEdit?: boolean;
   dayOffset?: number;
+  /** The absolute date, when the day is further ahead than tomorrow. */
+  dateIso?: string | null;
+  dayWindow?: DayWindow | null;
   walkKey?: string;
   lang?: string;
 }
@@ -23,4 +27,4 @@ export declare function shareablePlace(inputs?: { place?: string | null; placeLa
 export declare function decodeShareParams(
   search: string | URLSearchParams,
   allowedPrefKeys?: readonly string[] | null,
-): { city: string | null; place: string; placeRef: string | null; invalidPlaceRef: boolean; preferences: string[]; explicitEmptyPreferences?: boolean; preferencePriority?: PlannerPreferenceKey[]; dayEdit?: DayEdit | null; invalidDayEdit?: boolean; dayOffset: 0 | 1; walkKey: string; lang: "sv" | "en" | null };
+): { city: string | null; place: string; placeRef: string | null; invalidPlaceRef: boolean; preferences: string[]; explicitEmptyPreferences?: boolean; preferencePriority?: PlannerPreferenceKey[]; dayEdit?: DayEdit | null; invalidDayEdit?: boolean; dayOffset: number; dayWindow?: DayWindow; walkKey: string; lang: "sv" | "en" | null };

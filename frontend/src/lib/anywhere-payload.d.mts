@@ -1,3 +1,4 @@
+import type { DayWindow } from "../../../shared/day-window.mjs";
 import type { PlannerPreferenceKey, DayEdit } from "../../../shared/planner-intent.mjs";
 
 export interface AnywherePreference {
@@ -44,6 +45,7 @@ export declare function buildAnywherePayload(options?: {
   pinnedCandidateIds?: string[];
   liveEventChoices?: Array<{occurrence_id:string;action:"keep"|"remove"|"replace"}>;
   intentMode?: "parranda_chooses" | null;
+  dayWindow?: DayWindow | null;
 }): {
   place?: string;
   place_query?: string;
@@ -71,3 +73,5 @@ export declare function buildAnywherePayload(options?: {
   include_external_candidates?: number;
   agnostic_engine_compose?: number;
 };
+export declare function offsetOfDate(iso: unknown, now?: Date): number | null;
+export declare const MAX_DAYS_AHEAD: number;

@@ -49,11 +49,15 @@ export function inlineCompletion(registry, typed) {
   return raw + label.slice(raw.length);
 }
 
-export function curatedCityHref(entry, lang = "en") {
+// Only a day other than today is said in the address.
+const setDay = (params, day) => { if (typeof day === "string" && /^(1|\d{4}-\d{2}-\d{2})$/.test(day)) params.set("day", day); };
+
+export function curatedCityHref(entry, lang = "en", day = null) {
   if (!entry || !entry.key) return null;
   const params = new URLSearchParams();
   params.set("place", String(entry.label || entry.key));
   params.set("planner", "open");
+  setDay(params, day);
   params.set("lang", lang === "sv" ? "sv" : "en");
   return `/anywhere?${params.toString()}`;
 }
@@ -62,7 +66,7 @@ export function curatedCityHref(entry, lang = "en") {
  * The submit decision: where does this input take the user?
  * @returns {{ type: "city"|"anywhere", href: string } | null}
  */
-export function routeForInput(registry, raw, lang = "en", { placeRef = null } = {}) {
+export function routeForInput(registry, raw, lang = "en", { placeRef = null, day = null } = {}) {
   const value = String(raw || "").trim();
   if (!value) return null;
   const uiLang = lang === "sv" ? "sv" : "en";
@@ -71,7 +75,7 @@ export function routeForInput(registry, raw, lang = "en", { placeRef = null } = 
   // value, but otherwise the user's text belongs to the any-city planner.
   const entry = resolveEntry(registry, value);
   if (entry && entry.key) {
-    return { type: "anywhere", href: curatedCityHref(entry, uiLang) };
+    return { type: "anywhere", href: curatedCityHref(entry, uiLang, day) };
   }
   const params = new URLSearchParams();
   params.set("place", value);
@@ -79,6 +83,7 @@ export function routeForInput(registry, raw, lang = "en", { placeRef = null } = 
   // other languages; the server re-validates it.
   if (typeof placeRef === "string" && /^[nwr][1-9]\d{0,11}$/.test(placeRef)) params.set("place_ref", placeRef);
   params.set("planner", "open");
+  setDay(params, day);
   params.set("lang", uiLang);
   return { type: "anywhere", href: `/anywhere?${params.toString()}` };
 }

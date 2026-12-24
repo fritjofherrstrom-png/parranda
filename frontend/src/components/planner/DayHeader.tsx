@@ -200,6 +200,7 @@ export default function DayHeader({
   rechecking = false,
   restoredAt,
   canUpdateSaved = true,
+  rebuildSavedLabel,
   resolveAndRun,
 }: {
   t: Translate;
@@ -246,6 +247,8 @@ export default function DayHeader({
   rechecking?: boolean;
   restoredAt: string | null;
   canUpdateSaved?: boolean;
+  /** A saved day whose date has passed is rebuilt for today, and says so. */
+  rebuildSavedLabel?: string;
   resolveAndRun: () => void;
 }) {
   // The day's facts as quiet chips: how far, how many stops and the selected
@@ -386,7 +389,7 @@ export default function DayHeader({
             {t("Sparad dag", "Saved day")} · {new Date(restoredAt).toLocaleDateString(lang === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", year: "numeric" })} —{" "}
             {canUpdateSaved ? (
               <button type="button" onClick={() => resolveAndRun()} className={`${inlineLinkTarget} font-semibold underline underline-offset-2 hover:text-parranda-clay`}>
-                {t("bygg om för färska events", "rebuild for fresh events")}
+                {rebuildSavedLabel ?? t("bygg om för färska events", "rebuild for fresh events")}
               </button>
             ) : (
               <span>{t("Den sparade dagen kan inte uppdateras säkert. ", "We cannot safely update this saved day. ")}

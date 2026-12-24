@@ -192,6 +192,7 @@ export default function StopLine({
   dayContextNote,
   dayDate = null,
   placeNow = null,
+  planHours = null,
   assemblyNotes = [],
   split,
   routeStops,
@@ -241,6 +242,8 @@ export default function StopLine({
   /** The day's date and the place's local time when it was built: what the times start from. */
   dayDate?: string | null;
   placeNow?: string | null;
+  /** The hours the traveller gave the day, as the server planned with them. */
+  planHours?: { plan_start?: string; plan_end?: string } | null;
   /** Where the places came from and how the day sits on the clock. */
   assemblyNotes?: string[];
   split: { core: any[]; woven: any[] };
@@ -267,7 +270,7 @@ export default function StopLine({
   commit: (identity: string, kind: "exclude" | "pin", commitLabel: string, liveAction?: "remove" | "replace") => void;
   eveningEvent: any;
   selectedDate: string | null | undefined;
-  dayOffset: 0 | 1;
+  dayOffset: number;
   follow: PositionSession;
   following: boolean;
   canFollowToday: boolean;
@@ -295,6 +298,8 @@ export default function StopLine({
     walks: split.core.map((stop: any, i: number) => (i === 0 ? startLeg?.minutes ?? 0 : legForStop(stop)?.minutes ?? null)),
     date: dayDate,
     now: placeNow,
+    planStart: planHours?.plan_start ?? null,
+    planEnd: planHours?.plan_end ?? null,
   });
   // Read as each station reads its heading below: the first one always opens its daypart.
   const dayparts = stopDayparts(split.core, clock);

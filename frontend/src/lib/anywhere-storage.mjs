@@ -1,5 +1,6 @@
 import { anchorKey } from './recompose-retention.mjs';
 import { normalizePreferencePriority, normalizeDayEdit } from '../../../shared/planner-intent.mjs';
+import { normalizeDayWindow } from '../../../shared/day-window.mjs';
 
 /**
  * Pure helpers for saving any-city days (retention) — no localStorage here so the
@@ -40,17 +41,19 @@ export function normalizeSavedWalkKey(value) {
  * with different preferences or walking contracts, are different days — and a
  * record written for one must not be readable by the other.
  */
-export function savedEntryId({ city, place, placeLabel, dateIso, selected, walkKey, preferencePriority, dayEdit, invalidDayEdit = false, intentMode = null } = {}) {
+export function savedEntryId({ city, place, placeLabel, dateIso, selected, walkKey, preferencePriority, dayEdit, invalidDayEdit = false, intentMode = null, dayWindow = null } = {}) {
   const c = String(city || "").trim().toLowerCase();
   const p = (placeLabel || place || "").trim();
   const anchor = c ? `city:${c}` : p || "pos";
   const priority = normalizePreferencePriority(preferencePriority, selected);
   const edit = invalidDayEdit === true ? null : normalizeDayEdit(dayEdit);
   const mode = savedIntentMode(intentMode, selected);
+  const window = normalizeDayWindow(dayWindow);
   return `${anchor}::${dateIso || ""}::${prefsKey(selected)}::rhythm=${normalizeSavedWalkKey(walkKey)}` +
     (priority.length ? `::prio=${priority.join(",")}` : "") +
     (edit ? `::edit=${JSON.stringify(edit)}` : dayEdit != null || invalidDayEdit === true ? "::edit=invalid" : "") +
-    (mode ? `::mode=${mode}` : "");
+    (mode ? `::mode=${mode}` : "") +
+    (window ? `::hours=${window.start || ""}-${window.end || ""}` : "");
 }
 
 /**
@@ -128,6 +131,7 @@ export function buildSavedEntry({
       dayEdit: normalizedInputs?.dayEdit,
       invalidDayEdit: normalizedInputs?.invalidDayEdit,
       intentMode: inputs?.intentMode,
+      dayWindow: inputs?.dayWindow,
     }),
     label: (label || p || "Min position").trim(),
     place: p || null,

@@ -8,6 +8,7 @@
  */
 
 import { normalizePreferencePriority, normalizeDayEdit } from "../../../shared/planner-intent.mjs";
+import { normalizeDayWindow } from "../../../shared/day-window.mjs";
 
 export const ANYWHERE_PREFERENCES = [
   { key: "food", sv: "Mat & dryck", en: "Food & drink" },
@@ -32,6 +33,20 @@ export function isoDateFromOffset(offsetDays = 0, from = new Date()) {
   const day = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${month}-${day}`;
 }
+
+const realDate = (iso) => {
+  const time = typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : NaN;
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === iso ? time : null;
+};
+
+/** How many days ahead of the viewer's today a date lies (negative when past), or null for no real date. */
+export function offsetOfDate(iso, now = new Date()) {
+  const date = realDate(iso);
+  return date === null ? null : Math.round((date - realDate(isoDateFromOffset(0, now))) / 86400000);
+}
+
+/** A day can be planned this far ahead: regular hours still mean something, the calendar's do not. */
+export const MAX_DAYS_AHEAD = 365;
 
 /**
  * Freeze the local calendar date for one compose intent.
@@ -75,6 +90,7 @@ export function buildAnywherePayload({
   pinnedCandidateIds = [],
   liveEventChoices = [],
   intentMode = null,
+  dayWindow = null,
 } = {}) {
   const autoPoint = { type: "auto", label: "Parranda väljer" };
   // Two exclusive anchor modes, mirroring the engine's intake precedence:
@@ -112,6 +128,8 @@ export function buildAnywherePayload({
     ...(intentMode === "parranda_chooses" && !(Array.isArray(preferences) && preferences.length)
       ? { intent_mode: "parranda_chooses" }
       : {}),
+    // The hours the traveller has. Omitted when open, so the default request is unchanged.
+    ...(normalizeDayWindow(dayWindow) ? { day_window: normalizeDayWindow(dayWindow) } : {}),
     distance_mode: "no_limit",
     budget_tier: "standard",
     experimental_agnostic_route_output: 1,

@@ -55,8 +55,9 @@ function finiteKm(value) {
 }
 
 function isDayOffset(value) {
-  return value === 0 || value === 1;
+  return Number.isInteger(value);
 }
+const hours = (window) => window?.start || window?.end ? `${window.start || ""}–${window.end || ""}` : null;
 
 function appliedPinIds(entry) {
   const pins = entry?.commitments?.appliedPins;
@@ -118,7 +119,7 @@ export function describeDayChange(previous, next, { cause = null, trigger = null
       : null;
   const day =
     isDayOffset(was.dayOffset) && isDayOffset(now.dayOffset) && was.dayOffset !== now.dayOffset
-      ? { from: was.dayOffset, to: now.dayOffset }
+      ? { from: was.dayOffset, to: now.dayOffset, fromDate: previous?.dateIso ?? null, toDate: next?.dateIso ?? null }
       : null;
   const wasPicks = Array.isArray(was.selected) ? was.selected : [];
   const nowPicks = Array.isArray(now.selected) ? now.selected : [];
@@ -130,6 +131,7 @@ export function describeDayChange(previous, next, { cause = null, trigger = null
     inputs: {
       walk,
       day,
+      hours: hours(was.dayWindow) !== hours(now.dayWindow) ? { from: hours(was.dayWindow), to: hours(now.dayWindow) } : null,
       picksAdded: nowPicks.filter((key) => !wasPicks.includes(key)),
       // Handing the choice to Parranda clears the reader's own picks, but it
       // does not take them away: the line says what Parranda chose instead,
@@ -174,7 +176,7 @@ function listPhrase(names, sv) {
  * beyond the connecting words.
  *
  * @param {ReturnType<typeof describeDayChange>} change
- * @param {{ lang?: string, walkLabel?: (key: string) => string, pickLabel?: (key: string) => string, dayLabel?: (offset: 0 | 1) => string }} [labels]
+ * @param {{ lang?: string, walkLabel?: (key: string) => string, pickLabel?: (key: string) => string, dayLabel?: (offset: number, dateIso?: string | null) => string }} [labels]
  * @returns {string[]}
  */
 export function dayChangeSegments(change, { lang = "en", walkLabel = (key) => key, pickLabel = (key) => key, dayLabel = (offset) => String(offset) } = {}) {
@@ -189,7 +191,8 @@ export function dayChangeSegments(change, { lang = "en", walkLabel = (key) => ke
   // labelled "Parranda chooses"): said once, by what Parranda chose.
   const rhythmHandedOver = Boolean(inputs.parrandaChose) && inputs.walk?.to === "free";
   if (inputs.walk && !rhythmHandedOver) segments.push(`${walkLabel(inputs.walk.from)} → ${walkLabel(inputs.walk.to)}`);
-  if (inputs.day) segments.push(`${dayLabel(inputs.day.from)} → ${dayLabel(inputs.day.to)}`);
+  if (inputs.day) segments.push(`${dayLabel(inputs.day.from, inputs.day.fromDate)} → ${dayLabel(inputs.day.to, inputs.day.toDate)}`);
+  if (inputs.hours) segments.push(inputs.hours.to ? `${sv ? "Tid" : "Hours"} ${inputs.hours.to}` : sv ? "Hela dagen" : "The whole day");
   if (inputs.parrandaChose) {
     const names = inputs.parrandaChose.map(pickLabel);
     segments.push(names.length
