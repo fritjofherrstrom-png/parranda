@@ -280,3 +280,22 @@ test("a warm directory never pre-empts a map primary that answers within the bou
   assert.ok(result.some((record) => record.id === "osm-node-1"));
   assert.notEqual(result.loader_metadata?.primary_collection, "background_refresh");
 });
+
+test("a directory-only park or bar gives way where the map has its own nearby, and serves where it has none", () => {
+  const source = createOvertureSource({ queryRows: async () => [] });
+  const at = { lat: 35.0, lng: 135.76 };
+  const listed = (id, name, category, hierarchy, dLat = 0) => mapOvertureRow(row({ id: `0000000${id}-fb2b-4680-a518-8df6bf53c0b9`, name, category,
+    category_hierarchy: [hierarchy], websites: [], lat: at.lat + dLat, lng: at.lng }));
+  const hotel = listed(1, "The Royal Park Hotel", "park", "park");
+  const office = listed(2, "Distillery Ltd", "wine_bar", "wine_bar");
+  const confirmed = listed(3, "Maruyama Park", "park", "park", 0.004);
+  const mapped = (id, name, type, dLat) => ({ id, name, type, lat: at.lat + dLat, lng: at.lng, tags: [],
+    sources: [{ provider: "osm", family: "map", tier: "inferred", url: `https://www.openstreetmap.org/node/${id}` }] });
+  const park = mapped("11", "Maruyama Park", "park", 0.004);
+  const bars = [1, 2, 3, 4].map(n => mapped(`2${n}`, `Bar ${n}`, "bar", n / 1000));
+  const names = corroborationRecords => source.select([hotel, office, confirmed], { ...at, corroborationRecords }).map(r => r.name).sort();
+  assert.deepEqual(names([]), ["Distillery Ltd", "Maruyama Park", "The Royal Park Hotel"]);
+  assert.deepEqual(names([park, ...bars]), ["Maruyama Park"]);
+  assert.deepEqual(names([park, ...bars.slice(1)]), ["Distillery Ltd", "Maruyama Park"], "three bars are not a choice");
+  assert.deepEqual(names([{ ...park, lat: at.lat + 0.05 }]), ["Distillery Ltd", "Maruyama Park", "The Royal Park Hotel"]);
+});

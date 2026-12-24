@@ -86,3 +86,14 @@ test("a dinner kept for the evening is never timed in the afternoon, and the sma
   assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "18:00");
   assert.equal(today("01:00", [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })]), null);
 });
+
+test("a day without a table says when lunchtime comes, and only then", async () => {
+  const { lunchGap } = await import("../src/lib/day-clock.mjs");
+  const day = [stop("museum"), stop("church"), stop("park"), stop("gallery")];
+  const clock = dayClock({ ...tomorrow, stops: day, walks: [0, 10, 10, 10] });
+  const gap = lunchGap(day, clock);
+  assert.ok(gap.before > 0 && gap.at >= "11:30" && gap.at <= "13:45", JSON.stringify([clock.times, gap]));
+  assert.equal(lunchGap(day.with(gap.before, stop("cafe")), clock), null, "a café at noon feeds you");
+  assert.equal(lunchGap(day, { ...clock, times: ["15:00", "16:00", "17:00", "18:00"] }), null);
+  assert.equal(lunchGap(day, null), null);
+});

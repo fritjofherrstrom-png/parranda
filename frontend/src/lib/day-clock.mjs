@@ -218,6 +218,27 @@ export function stopDayparts(stops, clock) {
   return read;
 }
 
+const FEEDS = new Set([...MEALS, "street-food", "cafe", "cafe-bar", "bakery", "market", "event_market"]);
+
+/**
+ * Where a day without a table meets lunchtime: the stop it is had before, and
+ * about when. Null when the day already has somewhere to eat around noon, or
+ * is not out then.
+ *
+ * @returns {{ before: number, at: string } | null}
+ */
+export function lunchGap(stops, clock) {
+  const times = clock?.times?.map(minutes);
+  if (!times || times.length !== stops.length) return null;
+  if (stops.some((stop, index) => times[index] !== null && FEEDS.has(String(stop?.type || "")) && within(times[index], [11 * 60, 15 * 60]))) return null;
+  for (let index = 1; index < stops.length; index += 1) {
+    if (times[index - 1] === null || times[index] === null) continue;
+    const leaves = five(times[index - 1] + usualStay(stops[index - 1]));
+    if (within(leaves, [LUNCH[0], 13 * 60 + 45])) return { before: index, at: clockLabel(leaves) };
+  }
+  return null;
+}
+
 /** The assumption, said once where the times begin. */
 export function dayClockNote(clock, lang = "en") {
   if (!clock) return "";

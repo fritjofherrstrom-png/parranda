@@ -83,3 +83,4 @@ export declare function primaryRouteStops(
     | null
     | undefined,
 ): MapStop[];
+export function mapsSearchNearStopUrl(query: string, stop: any): string | null;

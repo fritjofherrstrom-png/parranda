@@ -25,7 +25,7 @@ import { eventSourceLink } from "../../lib/pulse-view.mjs";
 import LiveEventTiming from "./LiveEventTiming";
 import VenueMentions from "./VenueMentions";
 import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
-import { mapsPlaceUrl, mapsWalkToUrl } from "../../lib/maps-links.mjs";
+import { mapsPlaceUrl, mapsSearchNearStopUrl, mapsWalkToUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
 import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
   stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
@@ -67,7 +67,7 @@ import type { PositionSession } from "./useFollowPosition";
 import WalkingContinuation from "./WalkingContinuation";
 import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, rowTeaser } from "../../lib/place-media.mjs";
 import { StopPhotoBand, StopPhotoFigure } from "./StopPhoto";
-import { dayClockNote, stopDayparts } from "../../lib/day-clock.mjs";
+import { dayClockNote, lunchGap, stopDayparts } from "../../lib/day-clock.mjs";
 import { stopId, streetLine, type TimesFrom } from "../../lib/street-day.mjs";
 import SkippedStop from "./SkippedStop";
 import TimesFromNow from "./TimesFromNow";
@@ -314,6 +314,9 @@ export default function StopLine({
   const line = lineFrom(street.timesFrom);
   const { plan, clock, lead: leadLeg } = line;
   const retimed = clock !== null && "hours" in clock ? clock : null;
+  // A day without a table still meets lunchtime. Said where it happens; Maps knows what is there.
+  const lunch = lunchGap(split.core, clock);
+  const lunchUrl = lunch && mapsSearchNearStopUrl("lunch", split.core[lunch.before - 1]);
   const isSkipped = (stop: any) => street.skipped.has(stopId(stop));
   // Read as each station reads its heading below: the first one always opens its daypart.
   // Times counted anew start from the headings the plan had.
@@ -777,6 +780,14 @@ export default function StopLine({
                 ? ` before:pointer-events-none before:absolute before:-right-2 before:bottom-0 before:left-12 before:rounded-parranda before:bg-parranda-fill-faint before:content-[''] ${backdropTop(legShown, laterDaypart)}`
                 : "")}
             >
+              {lunch?.before === i && lunchUrl && (
+                <p data-lunch="" className={`${dataLine} flex min-h-11 flex-wrap items-center gap-x-1.5 pl-14 pr-1${stale ? " opacity-45" : ""}`}>
+                  {t(`Lunchdags runt ${lunch.at}.`, `Lunchtime around ${lunch.at}.`)}
+                  <a href={lunchUrl} target="_blank" rel="noopener noreferrer" className={`${inlineLinkTarget} font-semibold underline underline-offset-2 hover:text-parranda-clay`}>
+                    {t("Sök lunch i närheten", "Find lunch nearby")}<span className="sr-only"> {t("i Google Maps", "in Google Maps")}</span>
+                  </a>
+                </p>
+              )}
               {legShown && leg && (
                 // Linje 2 board: the walk between stations as one quiet fact,
                 // "9 min · 700 m". Under a kilometre in metres, to the nearest

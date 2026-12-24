@@ -91,6 +91,11 @@ export function mapsDirectionsToUrl(destination) {
   return target ? `${MAPS}/dir/?${new URLSearchParams({ api: "1", destination: target }).toString()}` : null;
 }
 
+/** A Maps search around a stop, for something the day itself does not have. */
+export function mapsSearchNearStopUrl(query, stop) {
+  return validCoord(stop) ? mapsNearbyUrl(`${query} near ${stop.lat},${stop.lng}`) : null;
+}
+
 /** A plain Maps search. Without a place in it, Maps searches near the phone. */
 export function mapsNearbyUrl(query) {
   return `${MAPS}/search/?${new URLSearchParams({ api: "1", query }).toString()}`;

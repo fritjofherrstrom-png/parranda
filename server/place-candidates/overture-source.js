@@ -508,13 +508,34 @@ function spreadAcrossWalkingReach(entries, { band }) {
   });
 }
 
+// Places a map draws and a directory only lists. One live day had a hotel named
+// after a park as its park, another a distillery's office as its wine bar. Where
+// the map has places of the kind close by, a directory row nobody else confirms
+// is not needed; where it has none, the row is still the best there is.
+const MAPPED_NEARBY_KM = 1.2;
+const GREEN = { types: ['park', 'garden'], mapped: 1 };
+const BAR = { types: ['bar', 'wine-bar', 'cocktail-bar'], mapped: 4 };
+const MAPPED_KINDS = [GREEN, BAR];
+
+function coveredByTheMap(record, primaryRecords) {
+  const kind = MAPPED_KINDS.find(({ types }) => types.includes(record.type));
+  if (!kind || !Array.isArray(primaryRecords)) return false;
+  let near = 0;
+  for (const primary of primaryRecords) {
+    if (kind.types.includes(primary?.type) && Number.isFinite(primary.lat) && Number.isFinite(primary.lng) &&
+        distanceKm(record, primary) <= MAPPED_NEARBY_KM && ++near >= kind.mapped) return true;
+  }
+  return false;
+}
+
 function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], limit = DEFAULT_LIMIT } = {}) {
   // Apply the same negative consistency checks to retained samples before they
   // can rank or lend corroboration. Keep stored facts and receipts unchanged.
   records = records.filter(record => !hasGreenspaceCareFacilityConflict(record) && !hasContradictoryFoodListing(record));
   const { retained, ambiguous } = corroborationSelection(records, corroborationRecords);
   const intents = normalizeUserIntents(requestedIntents).intents;
-  const entries = records.filter(record => !ambiguous.has(record.id)).map((record) => ({
+  const entries = records.filter(record => !ambiguous.has(record.id) &&
+    (retained.has(record.id) || !coveredByTheMap(record, corroborationRecords))).map((record) => ({
     record,
     ...intentMatch(record, intents),
     distance: distanceKm(anchor, record),
