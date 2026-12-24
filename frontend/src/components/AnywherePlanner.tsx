@@ -113,6 +113,8 @@ import { RingMark } from "./shared/RingMark";
 import LiveSheet from "./planner/LiveSheet";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
+import TripNote from "./planner/TripNote";
+import { nextDayHref, otherDaysHere, plannedPlaceIds } from "../lib/trip-days.mjs";
 import StopLine from "./planner/StopLine";
 import CopyDayText from "./planner/CopyDayText";
 import OnTheStreet from "./planner/OnTheStreet";
@@ -205,11 +207,12 @@ function adjustmentSignature(
   edit: DayEdit | null = null,
   intentMode: string | null = null,
   dayWindow: DayWindow | null = null,
+  reusePlannedAt: string | null = null,
 ): string {
   const ledger = Object.keys(commitments)
     .sort()
     .map((id) => [id, commitments[id]?.kind ?? null, commitments[id]?.liveAction ?? null]);
-  return JSON.stringify([selected, dayOffset, walkKey, ledger, normalizePreferencePriority(priority, selected), normalizeDayEdit(edit), intentMode, normalizeDayWindow(dayWindow)]);
+  return JSON.stringify([selected, dayOffset, walkKey, ledger, normalizePreferencePriority(priority, selected), normalizeDayEdit(edit), intentMode, normalizeDayWindow(dayWindow), reusePlannedAt]);
 }
 
 // A published day or an explicitly empty choice can be restored by Undo;
@@ -377,6 +380,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // nothing keyed to it (the Live sheet's own queries) starts over.
   const [completedLive, setCompletedLive] = useState<{ day: any; liveEvents: LiveEvents; view: any; entry: SavedEntry | null } | null>(null);
   const [savedDays, setSavedDays] = useState<SavedEntry[]>([]);
+  // Where the reader lets a day repeat places from their other saved days. Elsewhere it does not.
+  const [reusePlannedAt, setReusePlannedAt] = useState<string | null>(null);
   const [savedWriteError, setSavedWriteError] = useState<
     { action: "save"; entry: SavedEntry } | { action: "remove"; id: string } | null
   >(null);
@@ -763,6 +768,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         kind: "pin" as const,
         label: String(activeLedger.entries[id]?.label ?? commitments[id]?.label ?? ""),
       }));
+      const avoidedDays = reusePlannedAt === nextAnchorKey ? [] : otherDaysHere(readLS<SavedEntry[]>(SAVED_KEY, []), { anchorKey: nextAnchorKey, dateIso: effectiveDateIso });
       const payload = buildAnywherePayload({
         place: anchor.place,
         coords: anchor.coords ?? null,
@@ -779,6 +785,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           ...(excludedOverride ?? activeLedger.excludedIds),
           ...(effectiveDayEdit ? [effectiveDayEdit.candidate_id, ...effectiveDayEdit.removed_candidate_ids] : []),
         ])].filter(id => !id.startsWith("live:")),
+        visitedCandidateIds: plannedPlaceIds(avoidedDays),
         pinnedCandidateIds: sentPinIds.filter(id => !id.startsWith("live:")),
         liveEventChoices: activeLedger.liveEventChoices,
         // An explicit interest edit is the reader's own choice, never the mode.
@@ -1089,7 +1096,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           classification: cls,
           // The mode is the anchor's, not this render's: an arrival composes
           // from the first render, before the near-me mode it set has landed.
-          inputs: { city: null, place: authoritativePlace ?? null, placeSelection: anchor.placeSelection, placeRef: anchor.placeRef ?? null, placeLabel: anchor.selectionLabel, mode: anchor.coords ? "near_me" : "typed", dayOffset: effectiveDayOffset, walkKey: effectiveWalkKey, selected: prefs, preferencePriority: effectivePriority, dayEdit: persistedDayEdit, liveSheetSort, intentMode: payload.intent_mode ?? null, ...(effectiveDayWindow ? { dayWindow: effectiveDayWindow } : {}) },
+          inputs: { city: null, place: authoritativePlace ?? null, placeSelection: anchor.placeSelection, placeRef: anchor.placeRef ?? null, placeLabel: anchor.selectionLabel, mode: anchor.coords ? "near_me" : "typed", dayOffset: effectiveDayOffset, walkKey: effectiveWalkKey, selected: prefs, preferencePriority: effectivePriority, dayEdit: persistedDayEdit, liveSheetSort, intentMode: payload.intent_mode ?? null, ...(effectiveDayWindow ? { dayWindow: effectiveDayWindow } : {}),
+            ...(avoidedDays.length ? { avoidedDates: avoidedDays.map((day) => day.dateIso!) } : {}), ...(reusePlannedAt === nextAnchorKey && nextAnchorKey ? { reusePlannedAt } : {}) },
           // Frozen from the SAME request that produced this day: the ledger it
           // carried and the verdict that came back. Recorded here rather than
           // at save time, because by then the live ledger may have moved on
@@ -1453,6 +1461,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       if (typeof i.walkKey === "string") setWalkKey(normalizeSavedWalkKey(i.walkKey));
       if (Array.isArray(i.selected)) setSelected(i.selected);
       setIntentMode(i.intentMode === "parranda_chooses" ? "parranda_chooses" : null);
+      setReusePlannedAt(i.reusePlannedAt ?? null);
       setAnsweredIntentMode(i.intentMode === "parranda_chooses" ? "parranda_chooses" : null);
       setModeAwaiting(false);
     }
@@ -1521,7 +1530,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     // changes from here is an adjustment like any other.
     restoredInputsRef.current = adjustmentSignature(Array.isArray(i?.selected) ? i.selected : selected, offsetOfDate(entry.dateIso) ?? 0,
       typeof i?.walkKey === "string" ? normalizeSavedWalkKey(i.walkKey) : walkKey, restoredCommitments.applies ? restoredCommitments.entries : {},
-      normalizePreferencePriority(i?.preferencePriority, i?.selected), restoredEdit, i?.intentMode === "parranda_chooses" ? "parranda_chooses" : null, i?.dayWindow);
+      normalizePreferencePriority(i?.preferencePriority, i?.selected), restoredEdit, i?.intentMode === "parranda_chooses" ? "parranda_chooses" : null, i?.dayWindow, i?.reusePlannedAt ?? null);
     setDayIsStale(false);
     setRouteAnchorCoords(null);
     setPositionNeeded(false);
@@ -1585,7 +1594,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const ledger = readCommitmentSnapshot(previous.commitments, { anchorKey: dayAnchorKey, dayKey: previous.id });
     const nextCommitments = ledger.applies ? { ...ledger.entries } : {};
     const nextIntentMode = inputs.intentMode === "parranda_chooses" ? "parranda_chooses" : null;
-    undoEchoRef.current = adjustmentSignature(nextSelected, nextDayOffset, nextWalkKey, nextCommitments, nextPriority, nextEdit, nextIntentMode, nextDayWindow);
+    undoEchoRef.current = adjustmentSignature(nextSelected, nextDayOffset, nextWalkKey, nextCommitments, nextPriority, nextEdit, nextIntentMode, nextDayWindow, inputs.reusePlannedAt ?? null);
+    setReusePlannedAt(inputs.reusePlannedAt ?? null);
     setIntentMode(nextIntentMode);
     setAnsweredIntentMode(nextIntentMode);
     setModeAwaiting(false);
@@ -1955,7 +1965,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     lastComposeDateIsoRef.current = navigationDateIsoRef.current;
     // What was shortened or taken out of the day is still what this reader wants.
     if (dayEditScopeRef.current) dayEditScopeRef.current = { ...dayEditScopeRef.current, dateIso: navigationDateIsoRef.current };
-    undoEchoRef.current = adjustmentSignature(selected, 0, walkKey, commitments, preferencePriority, dayEdit, intentMode, dayWindow);
+    undoEchoRef.current = adjustmentSignature(selected, 0, walkKey, commitments, preferencePriority, dayEdit, intentMode, dayWindow, reusePlannedAt);
     setDayOffset(0);
     return true;
   }
@@ -2207,11 +2217,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       adoptedInputsRef.current = false;
       return;
     }
-    if (undoEcho !== null && undoEcho === adjustmentSignature(selected, dayOffset, walkKey, commitments, preferencePriority, dayEdit, intentMode, dayWindow)) return;
+    if (undoEcho !== null && undoEcho === adjustmentSignature(selected, dayOffset, walkKey, commitments, preferencePriority, dayEdit, intentMode, dayWindow, reusePlannedAt)) return;
     if (navigationSuspendedRef.current || !hasAnchor || phase === "idle") return;
     // Opening a saved day rebuilds nothing. Changing it does, when its place can be asked about again.
     if (restoredAt && (!lastRequestedAnchorRef.current ||
-      restoredInputsRef.current === adjustmentSignature(selected, dayOffset, walkKey, commitments, preferencePriority, dayEdit, intentMode, dayWindow))) return;
+      restoredInputsRef.current === adjustmentSignature(selected, dayOffset, walkKey, commitments, preferencePriority, dayEdit, intentMode, dayWindow, reusePlannedAt))) return;
     if (recomposeTimerRef.current) clearTimeout(recomposeTimerRef.current);
     setPendingRecompose(true);
     recomposeTimerRef.current = setTimeout(() => {
@@ -2236,7 +2246,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       setPendingRecompose(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, preferencePriority, dayEdit, dayOffset, dateChoiceVersion, walkKey, commitments, intentMode, dayWindow]);
+  }, [selected, preferencePriority, dayEdit, dayOffset, dateChoiceVersion, walkKey, commitments, intentMode, dayWindow, reusePlannedAt]);
   // The queued sign never outlives its timer. Declared after the debounce
   // effect, so it runs after it in every commit: a cleanup-and-re-arm in the
   // same commit has already set the timer again and is never mistaken for a
@@ -3537,6 +3547,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     removedTotal > 0 && t(`${removedTotal} ${removedTotal === 1 ? "bortvald" : "bortvalda"}`, `${removedTotal} removed`),
   ].filter(Boolean) as string[];
   const hasLedgerChoices = ledgerParts.length > 0 || liveChoiceCount > 0;
+  const tripEntry = lastEntryRef.current;
+  const tripAnchorKey = tripEntry ? savedEntryAnchorKey(tripEntry) : null;
+  const tripDays = publicReference || !canUpdateSaved ? [] : otherDaysHere(savedDays, { anchorKey: tripAnchorKey, dateIso: tripEntry?.dateIso });
+  const tripNote = tripDays.length > 0 && (
+    <TripNote t={t} lang={lang} days={tripDays} avoided={tripEntry?.inputs?.avoidedDates ?? []} allowed={reusePlannedAt === tripAnchorKey} stops={routeStops}
+      pending={stopEditPending || staleNotice === "updating"} onReuse={(allow) => {
+        const next = allow ? tripAnchorKey : null;
+        if (next === reusePlannedAt) resolveAndRun().catch(() => {});
+        else setReusePlannedAt(next);
+      }} />
+  );
   const dayNotes = (receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
     <>
       {receiptShown && dayChange && (
@@ -3979,7 +4000,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           detoursOpen={detoursOpen}
           setDetoursOpen={setDetoursOpen}
           continuesFromMap={Boolean(mapOverview)}
-          notes={dayNotes}
+          notes={(dayNotes || tripNote) && <>{dayNotes}{tripNote}</>}
           detoursHost={detoursHost}
           aboutHost={aboutHost}
           actions={<>
@@ -3991,6 +4012,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               routeEndLabel={routeEndLabel}
               saveDay={saveDay}
               isSaved={isSaved}
+              nextDayHref={isSaved ? nextDayHref(lastEntryRef.current, savedDays, lang) : null}
               canShare={canShare}
               shareDay={shareDay}
               shareCopied={shareCopied}

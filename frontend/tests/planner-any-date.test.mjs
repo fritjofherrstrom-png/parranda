@@ -44,6 +44,7 @@ test("any date up to a year ahead can be planned, with the hours the traveller h
     await h.fetchMock.respond(calls(h)[1], answer(isoDateFromOffset(23)));
     assert.match(h.window.location.search, new RegExp(`day=${isoDateFromOffset(23)}`));
     assert.doesNotMatch(h.text(), /Included in tomorrow/);
+    assert.match(h.text(), /no weather forecast, and few events are listed yet/);
 
     const end = [...h.container.querySelectorAll("select")].find(s => /Done by/.test(s.parentElement.textContent));
     await set(h, end, "14:30");

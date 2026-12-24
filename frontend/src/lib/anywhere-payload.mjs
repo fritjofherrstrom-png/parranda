@@ -87,6 +87,7 @@ export function buildAnywherePayload({
   invalidDayEdit = false,
   dayRhythm = "balanced",
   excludedCandidateIds = [],
+  visitedCandidateIds = [],
   pinnedCandidateIds = [],
   liveEventChoices = [],
   intentMode = null,
@@ -140,6 +141,10 @@ export function buildAnywherePayload({
     // when empty so the default request is unchanged.
     ...(Array.isArray(excludedCandidateIds) && excludedCandidateIds.length
       ? { excluded_candidate_ids: [...excludedCandidateIds] }
+      : {}),
+    // The places on the reader's other saved days here: they give way when there are others.
+    ...(Array.isArray(visitedCandidateIds) && visitedCandidateIds.length
+      ? { visited_candidate_ids: [...visitedCandidateIds] }
       : {}),
     // "Keep this one" — selection-only, and omitted entirely when empty so the
     // default request is unchanged.

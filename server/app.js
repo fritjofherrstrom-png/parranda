@@ -48,6 +48,8 @@ const {
   parsePinnedCandidateIds,
   summarizePinnedOutcome,
 } = require("./planner/pinned-candidates");
+const { parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
+const withoutVisited = (records, ids) => { const out = visitedToLeaveOut(records, ids); return records.filter(record => !out.has(String(record.id))); };
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
 const { normalizeDayWindow } = require('../shared/day-window.mjs');
@@ -2122,6 +2124,11 @@ function buildApp({
       const excludedCandidateIds = [...new Set([...parseExcludedCandidateIds(
         request.body?.excluded_candidate_ids ?? request.body?.excludedCandidateIds,
       ), ...(dayEdit ? [dayEdit.candidate_id, ...dayEdit.removed_candidate_ids] : [])])];
+      // Places on the traveller's other saved days here, but never one they kept or are editing.
+      const heldIds = new Set([...parsePinnedCandidateIds(request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds),
+        ...(dayEdit ? dayEdit.retained_candidate_ids : [])]);
+      const visitedCandidateIds = parseVisitedCandidateIds(request.body?.visited_candidate_ids)
+        .filter(id => !heldIds.has(id) && !excludedCandidateIds.includes(id));
       let snapshotTimezone = null;
       const scopedWeatherProvider = lifecycle && requestedRhythm
         ? memoizePlannerWeather(weatherProvider || defaultWeatherProvider) : weatherProvider;
@@ -2132,10 +2139,10 @@ function buildApp({
             trustedTimezone:snapshotTimezone,weatherProvider:scopedWeatherProvider,clock,lang,dayWindow,timezoneOfCoordinates}),
         }) } : {};
       const publicationLoader = loader => dayPublication ? dayPublication.observeLoader(loader) : loader;
-      let scopedOpenDataLoader = withoutExcludedCandidates(
+      let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
         publicationLoader(lifecycle ? lifecycleLoader(openDataLoader, lifecycle, snapshotOptions) : openDataLoader),
         excludedCandidateIds,
-      );
+      ), visitedCandidateIds);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
       // the server already loaded and gated, never introduce one.
       const pinnedCandidateIds = parsePinnedCandidateIds(
@@ -2477,13 +2484,13 @@ function buildApp({
       // untouched (structure surfaces even while the synthesized route stays in the
       // diagnostic block, so the intelligence is visible before any deploy flip).
       const curatedCandidates = requestedRhythm && isAgnosticEngineComposeRequested(request)
-        ? nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds })
+        ? withoutVisited(nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds }), visitedCandidateIds)
         : [];
       if (lifecycle && curatedCandidates.length) {
-        scopedOpenDataLoader = withoutExcludedCandidates(
+        scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
           publicationLoader(lifecycleLoader(openDataLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })),
           excludedCandidateIds,
-        );
+        ), visitedCandidateIds);
       }
       let agnosticPlaceStructure = null;
       if (isExternalCandidatesRequested(request) && typeof scopedOpenDataLoader === "function") {

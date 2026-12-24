@@ -26,6 +26,10 @@ export interface SavedInputs {
   intentMode?: "parranda_chooses" | null;
   /** The hours the traveller gave the day; absent when open. */
   dayWindow?: DayWindow | null;
+  /** The dates of the other saved days here whose places this day steered clear of. */
+  avoidedDates?: string[];
+  /** The anchor where the reader lets a day repeat them. */
+  reusePlannedAt?: string | null;
 }
 
 export interface SavedEntry {

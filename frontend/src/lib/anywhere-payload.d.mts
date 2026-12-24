@@ -42,6 +42,7 @@ export declare function buildAnywherePayload(options?: {
   invalidDayEdit?: boolean;
   dayRhythm?: "calm" | "balanced" | "full" | "free";
   excludedCandidateIds?: string[];
+  visitedCandidateIds?: string[];
   pinnedCandidateIds?: string[];
   liveEventChoices?: Array<{occurrence_id:string;action:"keep"|"remove"|"replace"}>;
   intentMode?: "parranda_chooses" | null;
