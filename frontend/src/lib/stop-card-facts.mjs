@@ -67,6 +67,14 @@ export function stopHoursUnknown(stop) {
     (stop?.selected_day_hours?.status === "unknown" || !selectedDayHoursLabel(stop?.selected_day_hours, "en"));
 }
 
+const SHUT_EARLY_WEEK = new Set(["museum", "gallery", "shop", "bookshop", "vintage-shop", "market", "library"]);
+/** Shops rest on Sundays and museums on Mondays in many places: then missing hours are worth seeing before the walk. */
+export function hoursWorthChecking(stop, date) {
+  if (!stopHoursUnknown(stop) || !SHUT_EARLY_WEEK.has(String(stop?.type || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return false;
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 || day === 1;
+}
+
 // The day's own arrival estimate against the place's known hours, as the
 // server reports it (arrival_hours: basis "planning_estimate"). Only the
 // conflicts the server reports are said; covering and unknown hours have no

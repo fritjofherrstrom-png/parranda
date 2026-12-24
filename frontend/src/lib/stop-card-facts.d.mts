@@ -20,6 +20,7 @@ export interface StopArrivalNote {
 
 export function stopTypeLabel(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): string;
 export function stopHoursUnknown(stop: StopCardFactsInput | null | undefined): boolean;
+export function hoursWorthChecking(stop: StopCardFactsInput | null | undefined, date: string | null | undefined): boolean;
 export function stopArrivalNote(stop: StopCardFactsInput | null | undefined, lang?: "sv" | "en"): StopArrivalNote | null;
 export function stopWebsiteUrl(stop: StopCardFactsInput | null | undefined): string | null;
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stopHoursUnknown, stopTypeLabel, stopWebsiteUrl } from "../src/lib/stop-card-facts.mjs";
+import { hoursWorthChecking, stopHoursUnknown, stopTypeLabel, stopWebsiteUrl } from "../src/lib/stop-card-facts.mjs";
 
 import * as cardFacts from "../src/lib/stop-card-facts.mjs";
 
@@ -222,4 +222,13 @@ test("an opening time is shown only when it is a clock time", () => {
     { tone: "note", text: "Öppnar snart. Dagen räknar med en kort väntan" });
   assert.deepEqual(cardFacts.stopArrivalNote(arriving("planned_later", null), "sv"),
     { tone: "note", text: "Besöket ligger senare i dagen" });
+});
+
+test("missing hours are worth a look on a Sunday or Monday, for places that often rest then", () => {
+  const shop = { type: "vintage-shop" };
+  assert.equal(hoursWorthChecking(shop, "2027-01-10"), true);
+  assert.equal(hoursWorthChecking({ type: "museum" }, "2027-01-11"), true);
+  assert.equal(hoursWorthChecking(shop, "2027-01-12"), false);
+  assert.equal(hoursWorthChecking({ type: "park" }, "2027-01-10"), false);
+  assert.equal(hoursWorthChecking(shop, null), false);
 });

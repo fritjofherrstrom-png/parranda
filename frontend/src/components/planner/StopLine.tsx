@@ -27,7 +27,7 @@ import VenueMentions from "./VenueMentions";
 import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
 import { mapsPlaceUrl, mapsSearchNearStopUrl, mapsWalkToUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
-import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
+import { hoursWorthChecking, stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
   stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
 import { walkingDistanceLabel, walkingLegDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import {
@@ -904,6 +904,14 @@ export default function StopLine({
                     <span className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink-soft">
                       <ClockIcon className="mt-px h-3.5 w-3.5" />
                       {hoursLabel}
+                    </span>
+                  )}
+                  {!hoursClosed && !arrivalNote && !skipped && hoursWorthChecking(stop, dayDate) && (
+                    <span data-check-hours="" className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink-soft">
+                      <ClockIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+                      {new Date(`${dayDate}T00:00:00Z`).getUTCDay() === 0
+                        ? t("Söndag, och öppettiderna är okända. Kolla innan du går.", "A Sunday, and its hours are unknown. Check before you go.")
+                        : t("Måndag, och öppettiderna är okända. Kolla innan du går.", "A Monday, and its hours are unknown. Check before you go.")}
                     </span>
                   )}
                   {/* The day's arrival against the place's own hours, from the
