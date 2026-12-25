@@ -84,7 +84,7 @@ test('a bar that opens too late for the train leaves, and the lunch and the muse
     ...rows('bar', 'bar', 4, 5).map(row => ({ ...row, ...evening }))];
   const { stops } = await plan({ date: LATER, window: { start: '10:00', end: '17:00' }, rhythm: 'balanced',
     app: { openDataLoader: async () => structuredClone(bars) }, extra: { preferences: ['food', 'culture', 'bars'] } });
-  assert.ok(stops.length >= 3, stops.map(stop => stop.id).join(' > '));
+  assert.ok(stops.length >= 4, `the bar's room goes to something open: ${stops.map(stop => stop.id).join(' > ')}`);
   assert.deepEqual(['restaurant', 'museum', 'bar'].map(type => stops.some(stop => stop.type === type)), [true, true, false], stops.map(stop => stop.id).join(' > '));
 });
 

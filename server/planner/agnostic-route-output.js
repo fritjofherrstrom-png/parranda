@@ -59,7 +59,7 @@ const { normalizeSelectedHoursCalendar, resolveCandidateDayHours } = require('..
 const { validateAgnosticWalkingOrder } = require("./agnostic-route-walking-validation");
 const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
-const { dayStopCap } = require("./mealtimes");
+const { dayStopCap, opensAfterDay } = require("./mealtimes");
 const { clockMinutes } = require("../../shared/day-window.mjs");
 const { closureAtArrival } = require("./arrival-estimate");
 const { buildAgnosticRouteOrdering, daypartForRole, knownLastDaypartForRole, timeBandRank } = require("./agnostic-route-ordering");
@@ -1451,7 +1451,14 @@ async function composeAgnosticRouteOutputCore({
   // the later arrival check could only leave the day without a table. What the
   // person keeps stays theirs.
   const keptByPerson = new Set((Array.isArray(selectionRequestIds) ? selectionRequestIds : []).map(String));
+  // Nor does a bar take the room of a sight in a day that is over before bars
+  // open, unless an evening out is all that was asked for.
+  const asksForMoreThanBars = normalizeUserIntents(preferences).intents.some(intent => intent !== 'nightlife');
   const withRoomForVisit = (candidate, availability) => {
+    if (asksForMoreThanBars && !keptByPerson.has(String(candidate?.id)) &&
+        opensAfterDay(candidate, ctx?.endMinute)) {
+      return { ...availability, eligible: false, status: 'closed_for_window', reason: 'opens_after_the_day_ends' };
+    }
     if (!trustedTimeAppliesToRequestedDate || !availabilityWindow || availability?.eligible !== true ||
         keptByPerson.has(String(candidate?.id)) ||
         closureAtArrival({ ...candidate, selected_day_hours: availability.selected_day_hours }, availabilityWindow.startMinute) !== 'closed_on_arrival') return availability;

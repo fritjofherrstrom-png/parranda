@@ -7,7 +7,7 @@
 // (frontend/src/lib/day-clock.mjs), coarser here because only the hour matters.
 const { dayStartMinute, legMinutes } = require('./arrival-estimate');
 const { planningWindows } = require('../place-candidates/opening-hours');
-const { DOOR_WAIT, usualStayOf, waitsForEvening } = require('../../shared/usual-stays.mjs');
+const { BARS_OPEN_FROM, DOOR_WAIT, usualStayOf, waitsForEvening } = require('../../shared/usual-stays.mjs');
 
 const TABLES = new Set(['restaurant', 'taverna', 'pizza']);
 const INDOOR = new Set(['museum', 'gallery', 'castle', 'palace', 'church', 'mosque', 'synagogue', 'temple', 'library']);
@@ -59,6 +59,9 @@ const mustEnd = mealContext => (Number.isFinite(mealContext?.endMinute) ? mealCo
 const startOf = mealContext => dayStartMinute(mealContext) ?? (mealContext?.laterDay !== true ? null
   : mustEnd(mealContext) === null ? USUAL_START : Math.max(EARLIEST_START, Math.min(USUAL_START, mustEnd(mealContext) - 180)));
 /** A day with an end is planned against it, also when its start is only the usual one. */
+/** A bar, which waits for the evening, in a day that ends before it could be visited. */
+const opensAfterDay = (stop, endMinute) => Number.isFinite(endMinute) && BARS.has(typeOf(stop)) &&
+  BARS_OPEN_FROM + usualStayOf(typeOf(stop)) > endMinute;
 const plannedStart = mealContext => (mustEnd(mealContext) === null ? dayStartMinute(mealContext) : startOf(mealContext));
 
 function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) {
@@ -184,4 +187,4 @@ function createLateSightCount(mealContext) {
 const isTable = stop => TABLES.has(typeOf(stop));
 const isBar = stop => BARS.has(typeOf(stop));
 
-module.exports = { isBar, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft };
+module.exports = { isBar, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, opensAfterDay };
