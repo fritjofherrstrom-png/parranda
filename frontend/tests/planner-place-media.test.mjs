@@ -73,7 +73,8 @@ for (const lang of ['sv', 'en']) {
     assert.match(tile.parentElement.className, /bg-parranda-fill/, 'placeholder until the image arrives');
     assert.match(tile.className, /motion-safe:transition/, 'the fade is off under reduced motion');
     const teaser = museumRow.querySelector('[data-stop-teaser]');
-    assert.ok(museum(lang).about.text.includes(teaser.textContent), 'the source\'s own words, in the reader\'s language');
+    const said = teaser.textContent.replace(/…$/, '');
+    assert.ok([museum(lang).about.text, museum(lang).subtitle.text].some(text => text.includes(said)), 'the source\'s own words, in the reader\'s language');
     assert.doesNotMatch(teaser.textContent, /^Medelhavsmuseet/, 'the row has just said the name');
     assert.equal(teaser.getAttribute('lang'), lang);
     assert.match(teaser.className, /line-clamp-2/);
@@ -81,8 +82,8 @@ for (const lang of ['sv', 'en']) {
     for (const r of [museumRow, gardenRow]) {
       assert.match(r.firstElementChild.className, /rounded-full/, 'the station still leads the row');
     }
-    assert.equal(museumRow.lastElementChild, tile.parentElement, 'the photo ends the row, where the arrow stands on the others');
-    assert.equal(gardenRow.lastElementChild.tagName.toLowerCase(), 'svg', 'a stop without a photo ends in its arrow');
+    assert.equal(museumRow.lastElementChild, tile.parentElement, 'the photo ends the row, level with the name');
+    for (const r of [museumRow, gardenRow]) assert.equal(r.querySelectorAll('svg.transition-\\[rotate\\,color\\]').length, 1, 'every row says it opens, in the same way');
 
     const panel = await open(h, 'Medelhavsmuseet');
     const figure = panel.querySelector('figure[data-stop-photo="figure"]');

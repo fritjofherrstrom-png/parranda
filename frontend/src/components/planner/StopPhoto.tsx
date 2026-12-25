@@ -76,14 +76,14 @@ function useImageState() {
  * what it is, and the open stop repeats the photo with its credit. An upright
  * photo keeps its upper part, where a tower or a gable is.
  */
-export function StopPhotoTile({ media, type, muted = false }: { media: StopMedia; type: unknown; muted?: boolean }) {
+export function StopPhotoTile({ media, type, muted = false, stale = false }: { media: StopMedia; type: unknown; muted?: boolean; stale?: boolean }) {
   const { failed, attempt, imgProps } = useImageState();
   const src = mediaSrc(media, TILE_WIDTH);
   if (!src) return null;
   return (
     <span
       data-stop-photo={failed ? "tile-fallback" : "tile"}
-      className={`relative flex h-18 w-18 shrink-0 items-center justify-center overflow-hidden rounded-parranda-btn bg-parranda-fill text-parranda-ink-meta ${innerEdge}` + (muted ? " opacity-70" : "")}
+      className={`relative flex h-18 w-18 shrink-0 items-center justify-center overflow-hidden rounded-parranda-btn bg-parranda-fill text-parranda-ink-meta transition-opacity ${innerEdge}` + (stale ? " opacity-45" : muted ? " opacity-70" : "")}
     >
       {failed ? <CategoryGlyph type={type} className="h-5 w-5" /> : (
         <img

@@ -3601,8 +3601,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const endNotes = dayEndNotes(routeStops, planHours, lang);
   const dayNotes = (foodNote || endNotes.length > 0 || receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
     <>
-      {endNotes.map((note) => <p key={note} data-end-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{note}</p>)}
-      {foodNote && <p data-food-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{foodNote}</p>}
+      {endNotes.map((note) => <p key={note} data-end-note="" role="status" className="py-2 text-pretty text-13 leading-snug text-parranda-ink">{note}</p>)}
+      {foodNote && <p data-food-note="" role="status" className="py-2 text-pretty text-13 leading-snug text-parranda-ink">{foodNote}</p>}
       {receiptShown && dayChange && (
         <div role="status" className="flex items-start gap-2">
           <p className="min-w-0 flex-1 break-words py-3 text-13 leading-snug text-parranda-ink-soft">

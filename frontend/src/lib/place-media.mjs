@@ -220,9 +220,29 @@ export function dayMediaCredits(stops) {
 
 /** Where a first sentence stops naming the place and starts saying what it is. */
 const SAYS_WHAT = {
-  sv: /(\S+)\s(?:är|var)\s(?=(?:ett|en|det|den|de)\s)/giu,
-  en: /(\S+)\s(?:is|was|are|were)\s(?=(?:an?|the|one)\s)/giu,
+  sv: /(\S+)\s(är|var)\s(?=(?:ett|en|det|den|de)\s)/giu,
+  en: /(\S+)\s(is|was|are|were)\s(?=(?:an?|the|one)\s)/giu,
 };
+/** What the place no longer is keeps its verb: "was a church" must never read "a church". */
+const PAST = new Set(['var', 'was', 'were']);
+/** A side clause after the thing itself; the row has no room to finish it. */
+const SIDE_CLAUSE = {
+  sv: /,\s(?:som|där|vars|vilken|vilket|vilka)\s/iu,
+  en: /,\s(?:which|who|whose|where|that)\s/iu,
+};
+/** Two lines beside a photo on a phone. */
+const ROW_LINE_CHARS = 60;
+/** A cut never leaves one of these hanging before the ellipsis. */
+const LOOSE_END = /[\s,;:–-]+(?:av|i|på|och|för|med|till|från|en|ett|den|det|de|som|vid|ur|of|in|on|and|for|with|to|from|a|an|the|at|by|as)?$/iu;
+
+/** Cut between words, never inside one. */
+function rowLength(text) {
+  if (text.length <= ROW_LINE_CHARS) return text;
+  let cut = text.slice(0, text.lastIndexOf(' ', ROW_LINE_CHARS));
+  for (let next = cut.replace(LOOSE_END, ''); next !== cut; next = cut.replace(LOOSE_END, '')) cut = next;
+  return cut ? `${cut}…` : text;
+}
+
 /** "…, which is a part of …" describes something on the way, not the place itself. */
 const RELATIVE = new Set(['som', 'which', 'that', 'who']);
 /** Longer than this before the verb, and the sentence is about something else first. */
@@ -255,7 +275,10 @@ function whatItIs(text, lang) {
   const first = cut >= 30 ? text.slice(0, cut) : text.replace(/[.]\s*$/u, '');
   for (const verb of plain.slice(0, first.length).matchAll(SAYS_WHAT[lang] ?? /$^/gu)) {
     if (verb.index > MAX_NAMING_CHARS) break;
-    if (!RELATIVE.has(verb[1].toLowerCase())) return first.slice(verb.index + verb[0].length);
+    if (RELATIVE.has(verb[1].toLowerCase())) continue;
+    const from = verb.index + verb[0].length - (PAST.has(verb[2].toLowerCase()) ? verb[2].length + 1 : 0);
+    const side = plain.slice(from, first.length).search(SIDE_CLAUSE[lang]);
+    return first.slice(from, side > 0 ? from + side : first.length);
   }
   return first;
 }
@@ -267,8 +290,10 @@ function whatItIs(text, lang) {
  * inside the open stop), and null when it only repeats the kind beside it.
  */
 export function rowTeaser(about, subtitle, lang, kind = '') {
-  const own = about?.lang === lang ? { text: whatItIs(about.text, lang), lang }
-    : subtitle?.lang === lang ? { text: subtitle.text, lang } : null;
-  if (!own?.text) return null;
-  return own.text.trim().toLowerCase() === String(kind).trim().toLowerCase() ? null : own;
+  const excerpt = about?.lang === lang ? whatItIs(about.text, lang).trim() : '';
+  const short = subtitle?.lang === lang ? subtitle.text.trim() : '';
+  // A long sentence gives way to the short description, which is whole.
+  const said = !excerpt || (short && excerpt.length > ROW_LINE_CHARS && short.length <= ROW_LINE_CHARS) ? short : excerpt;
+  if (!said || said.toLowerCase() === String(kind).trim().toLowerCase()) return null;
+  return { text: rowLength(said), lang };
 }

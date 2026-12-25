@@ -684,7 +684,7 @@ export function DayActions({
             {!routeOrigin && !routeDestination && (
               <span className="text-13 font-medium leading-snug">
                 {routeEndLabel(routeParts[0].from)} → {routeEndLabel(routeParts[0].to)}
-                {`, ${routeParts[0].stopIndexes.length} ${t("stopp", routeParts[0].stopIndexes.length === 1 ? "stop" : "stops")}`}
+                {`, ${routeParts[0].stopIndexes.length}\u00a0${t("stopp", routeParts[0].stopIndexes.length === 1 ? "stop" : "stops")}`}
               </span>
             )}
             {Boolean(routeOrigin || routeDestination) && (
