@@ -84,7 +84,7 @@ export default function DayPlaceholder({ status, note, inlineMap = true, part = 
                     />
                   </div>
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-2 pl-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <div className={`${bar} h-4`} style={{ width }} />
                   <div className={`${bar} h-3 w-24`} />
                 </div>
