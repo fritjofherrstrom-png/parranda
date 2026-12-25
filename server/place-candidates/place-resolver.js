@@ -65,6 +65,9 @@ const DEFAULT_MAX_PENDING_REQUESTS = 8;
 const MAX_PENDING_REQUESTS = 100;
 const DEFAULT_PROVIDER_COOLDOWN_MS = 5000;
 const MAX_PROVIDER_COOLDOWN_MS = 60 * 1000;
+// A service that turns this address away is left alone, longer for each time.
+const REFUSAL_PAUSE_MS = 60 * 1000;
+const MAX_REFUSAL_PAUSE_MS = 30 * 60 * 1000;
 const MAX_QUERY_LEN = 200;
 const REVERSE_ZOOM = 10;
 
@@ -106,6 +109,26 @@ function providerCooldownMs(response, nowMs, fallbackMs, maxMs) {
   }
   const selected = Number.isFinite(requestedMs) && requestedMs > 0 ? requestedMs : fallbackMs;
   return Math.min(maxMs, Math.max(0, selected));
+}
+
+/**
+ * A refusal is not a busy moment: neither the question (400, 404) nor the
+ * server (5xx) is at fault, and asking again only prolongs it. Nothing is sent
+ * while the pause lasts, and nobody waits it out.
+ */
+function createRefusalPause(now) {
+  let until = 0;
+  let pause = REFUSAL_PAUSE_MS;
+  return {
+    active: () => now() < until,
+    note(response) {
+      const status = Number(response?.status);
+      if (response?.ok) { pause = REFUSAL_PAUSE_MS; return; }
+      if (![401, 403, 406, 418].includes(status) && !(status >= 600)) return;
+      until = now() + pause;
+      pause = Math.min(MAX_REFUSAL_PAUSE_MS, pause * 2);
+    },
+  };
 }
 
 function normalizeNameForMatch(raw) {
@@ -560,6 +583,7 @@ function createNominatimPlaceResolver({
   // The cache coalesces identical misses before they reach this queue.
   let nextSlot = 0;
   let cooldownUntil = 0;
+  const refusal = createRefusalPause(now);
   let queueActive = false;
   const requestQueue = [];
 
@@ -569,7 +593,7 @@ function createNominatimPlaceResolver({
   // NOT cacheable (so a transient blip never poison-caches `[]` for the TTL).
   // The public contract still returns `candidates[]` and fails closed.
   async function fetchJsonQueued(buildUrl, requestTimeoutMs = timeoutMs) {
-    if (typeof fetcher !== "function") return { ok: false, data: null };
+    if (typeof fetcher !== "function" || refusal.active()) return { ok: false, data: null };
 
     // Global rate gate: distinct queries are serialized so a provider cooldown
     // learned from one response also protects queries that were already queued.
@@ -595,6 +619,7 @@ function createNominatimPlaceResolver({
           if (sharedTurn) sharedTurn.noteStarted(dispatchedAt);
         }
         const response = await pendingResponse;
+        refusal.note(response);
         if (!response || !response.ok) {
           const cooldownMs = providerCooldownMs(
             response,
@@ -999,6 +1024,12 @@ function composePlaceResolvers(primaryResolver, fallbackResolver) {
   for (const method of ["lookupRef", "lookupObjects", "searchObjects"]) {
     if (typeof primaryResolver[method] === "function") resolveAcrossSources[method] = (...args) => primaryResolver[method](...args);
   }
+  if (typeof primaryResolver.lookupRef === "function" && typeof fallbackResolver.lookupRef === "function") {
+    resolveAcrossSources.lookupRef = async (...args) => {
+      const primary = await primaryResolver.lookupRef(...args);
+      return primary?.status === "unavailable" ? fallbackResolver.lookupRef(...args) : primary;
+    };
+  }
   return resolveAcrossSources;
 }
 
@@ -1013,7 +1044,8 @@ function createSharedMapLookup({ env = {}, fetcher = typeof globalThis.fetch ===
   const userAgent = String(env.PARRANDA_PLACE_RESOLVER_USER_AGENT || "").trim() || DEFAULT_USER_AGENT;
   const gate = createSharedRateGate({ dir, name: "nominatim", intervalMs: DEFAULT_MIN_INTERVAL_MS, maxLockWaitMs: maxWaitMs,
     sleep: ms => ms > maxWaitMs ? Promise.reject(new Error("shared_rate_gate_busy")) : new Promise(resolve => setTimeout(resolve, ms)) });
-  return async (ids, { signal } = {}) => gate.run(async turn => {
+  const refusal = createRefusalPause(() => Date.now());
+  return async (ids, { signal } = {}) => refusal.active() ? null : gate.run(async turn => {
     if (signal?.aborted) return null;
     const url = `${endpoint}?${new URLSearchParams({ format: "jsonv2", extratags: "1", namedetails: "1", osm_ids: ids.join(",") })}`;
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -1021,6 +1053,7 @@ function createSharedMapLookup({ env = {}, fetcher = typeof globalThis.fetch ===
       turn.noteStarted(Date.now());
       const response = await fetcher(url, { headers: { "User-Agent": userAgent, Accept: "application/json" },
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      refusal.note(response);
       if (response?.ok === true) return await response.json();
       const cooldown = providerCooldownMs(response, Date.now(), DEFAULT_PROVIDER_COOLDOWN_MS, MAX_PROVIDER_COOLDOWN_MS);
       if (cooldown > 0) turn.noteCooldown(Date.now() + cooldown);
