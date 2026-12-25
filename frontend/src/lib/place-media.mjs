@@ -15,7 +15,7 @@ import { isCreditName, isHatnoteText, hasMaintenanceMarker } from '../../../shar
 
 /** The widths `/media/c/:media_id/:w` serves. */
 export const MEDIA_WIDTHS = Object.freeze([250, 500, 960]);
-/** Row tile: 56 px drawn, 250 px requested (sharp up to ~4x). */
+/** Row tile: 72 px drawn, 250 px requested (sharp up to ~3.5x). */
 export const TILE_WIDTH = 250;
 /** Panel figure: 500 px on phones, 960 px from the srcset on wide or dense screens. */
 export const PANEL_WIDTH = 500;

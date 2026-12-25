@@ -70,7 +70,7 @@ import StopCategory, { stopCategoryLabel } from "./StopCategory";
 import type { PositionSession } from "./useFollowPosition";
 import WalkingContinuation from "./WalkingContinuation";
 import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, rowTeaser } from "../../lib/place-media.mjs";
-import { StopPhotoBand, StopPhotoFigure } from "./StopPhoto";
+import { StopPhotoFigure, StopPhotoTile } from "./StopPhoto";
 import { dayClockNote, lunchGap, stopDayparts } from "../../lib/day-clock.mjs";
 import { stopId, streetLine, type TimesFrom } from "../../lib/street-day.mjs";
 import SkippedStop from "./SkippedStop";
@@ -950,10 +950,14 @@ export default function StopLine({
                       line of what it is. Opening the stop hands both over to
                       the panel, where they stand in full with their credits;
                       read aloud there, not as part of this button's name. */}
-                  {media && !expanded && <StopPhotoBand key={media.media_id} media={media} type={stop?.type} muted={behind || skipped} />}
-                  {!expanded && (teaser
-                    ? <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className="mt-1 line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
-                    : significanceLabel && <span data-stop-teaser="known" className="mt-1 text-15 leading-snug text-parranda-ink-soft">{significanceLabel}</span>)}
+                  {!expanded && (media || teaser || significanceLabel) && (
+                    <span className="mt-1 flex max-w-lg items-start gap-3">
+                      {media && <StopPhotoTile key={media.media_id} media={media} type={stop?.type} muted={behind || skipped} />}
+                      {teaser
+                        ? <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className={`min-w-0 flex-1 text-15 leading-snug text-parranda-ink-soft first-letter:uppercase ${media ? "line-clamp-3" : "line-clamp-2"}`}>{teaser.text}</span>
+                        : significanceLabel && <span data-stop-teaser="known" className="min-w-0 flex-1 text-15 leading-snug text-parranda-ink-soft">{significanceLabel}</span>}
+                    </span>
+                  )}
                 </span>
                 <ChevronRightIcon
                   className={"absolute right-1 top-3 h-3.5 w-3.5 transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}

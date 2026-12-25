@@ -168,15 +168,15 @@ Upstream down and not cached → fast 503. `public-access-guard.js`: prefix rule
 
 - `frontend/src/lib/place-media.mjs` (+ `.d.mts`, generics `T extends object`): normalizers mirroring the schema,
   `mediaSrc(media, w)`, `dayHasPhotos(stops)`, credit strings.
-- `StopPhoto.tsx`: the closed row's band, as wide as the names' column (16:9; an upright photo 3:2, kept to its upper
-  part), `alt=""`, 500/960 px srcset, `onError` → the same box with a quiet glyph; panel figure 3:2 full width (`onError` → the same 3:2 box with a quiet glyph, no credit;
+- `StopPhoto.tsx`: the closed row's tile, a 72 px square beside the line of text (an upright photo kept to its upper
+  part), `alt=""`, 250 px file; the photo is large only in the open stop, so the day stays a list. `onError` → the same box with a quiet glyph; panel figure 3:2 full width (`onError` → the same 3:2 box with a quiet glyph, no credit;
   either image is tried once more after 12 s), `alt="Bild av {name}"`/"Image of {name}", credit line 11 px:
   `Bild: {author} · {licence} · Wikimedia Commons` (each part a link, `rel="noopener noreferrer"`, ellipsis, tap expands
   with "beskuren"/"cropped").
   Wording is neutral because accepted place depictions can also be historical illustrations. The existing
   `kind: 'photo'` wire schema, source gates, exact credits and licence links are unchanged.
-- A stop without a photo has no band and no empty slot: its row is shorter. Under the band stands one line of the
-  excerpt (or the short description) in the reader's own language, clamped to two lines; another language is never shown
+- A stop without a photo has no tile and no empty slot: its row is shorter. Beside the tile stands the start of the
+  excerpt (or the short description) in the reader's own language, clamped to three lines (two without a photo); another language is never shown
   in the row. Opening the stop moves both into the panel, where the photo and the text stand with their credits.
 - `StopAbout.tsx`: kicker (subtitle) + excerpt as a quote (2 px ember rule, `lang` attribute, 4-line clamp + "Mer"),
   credit `Utdrag ur Wikipedia ({språk}) · CC BY-SA 4.0` linked to the permalink and licence. Other-language excerpt

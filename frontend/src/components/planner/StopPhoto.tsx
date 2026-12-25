@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 /**
  * A stop's photo, in the two places Linje shows it (docs/PLACE_MEDIA.md):
- *   - the ROW BAND under the closed stop's name, as wide as its column. A stop
- *     without a photo has no band and no empty slot: its row is just shorter;
+ *   - the ROW TILE, a small square beside the closed stop's line of text: enough
+ *     to know the place by, while the day stays a list that can be read at once.
+ *     A stop without a photo has no tile and no empty slot;
  *   - the PANEL FIGURE, 3:2 at the top of the open stop, with its credit. An
  *     image that fails keeps its 3:2 box with a quiet glyph and no credit, so
  *     the text under it never jumps.
@@ -15,7 +16,7 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
  * fades in over 180 ms, not at all under reduced motion. Images only come from
  * our own origin, `/media/c/{media_id}/{w}`.
  */
-import { mediaSrc, mediaSrcSet, photoAlt, photoCredit, PANEL_WIDTH, type StopMedia } from "../../lib/place-media.mjs";
+import { mediaSrc, mediaSrcSet, photoAlt, photoCredit, PANEL_WIDTH, TILE_WIDTH, type StopMedia } from "../../lib/place-media.mjs";
 import { ChevronDownIcon } from "../shared/icons";
 import type { Lang, Translate } from "./copy";
 import { CategoryGlyph } from "./StopCategory";
@@ -70,35 +71,32 @@ function useImageState() {
 }
 
 /**
- * The closed row's photo: as wide as the names' column, so the day is seen
- * before it is read. Decorative (`alt=""`): the row's name already says what it
- * is, and the open stop repeats the photo with its credit. An upright photo gets
- * a taller box and keeps its upper part, where a tower or a gable is.
+ * The closed row's photo, small: the day is a list first, and the photo grows
+ * when its stop is opened. Decorative (`alt=""`): the row's name already says
+ * what it is, and the open stop repeats the photo with its credit. An upright
+ * photo keeps its upper part, where a tower or a gable is.
  */
-export function StopPhotoBand({ media, type, muted = false }: { media: StopMedia; type: unknown; muted?: boolean }) {
+export function StopPhotoTile({ media, type, muted = false }: { media: StopMedia; type: unknown; muted?: boolean }) {
   const { failed, attempt, imgProps } = useImageState();
-  const src = mediaSrc(media, PANEL_WIDTH);
+  const src = mediaSrc(media, TILE_WIDTH);
   if (!src) return null;
-  const upright = media.height > media.width;
   return (
     <span
-      data-stop-photo={failed ? "band-fallback" : "band"}
-      className={`relative mt-1.5 flex w-full max-w-lg items-center justify-center overflow-hidden rounded-parranda-btn bg-parranda-fill text-parranda-ink-meta ${upright ? "aspect-[3/2]" : "aspect-[16/9]"} ${innerEdge}` + (muted ? " opacity-70" : "")}
+      data-stop-photo={failed ? "tile-fallback" : "tile"}
+      className={`relative flex h-18 w-18 shrink-0 items-center justify-center overflow-hidden rounded-parranda-btn bg-parranda-fill text-parranda-ink-meta ${innerEdge}` + (muted ? " opacity-70" : "")}
     >
-      {failed ? <CategoryGlyph type={type} className="h-6 w-6" /> : (
+      {failed ? <CategoryGlyph type={type} className="h-5 w-5" /> : (
         <img
           key={attempt}
           {...imgProps}
           src={src}
-          srcSet={mediaSrcSet(media) ?? undefined}
-          sizes="(min-width: 640px) 512px, calc(100vw - 104px)"
           alt=""
           width={media.width}
           height={media.height}
           loading="lazy"
           decoding="async"
           draggable={false}
-          className={`absolute inset-0 h-full w-full object-cover ${upright ? "object-[50%_30%]" : ""} ${figureFade}`}
+          className={`absolute inset-0 h-full w-full object-cover ${media.height > media.width ? "object-[50%_30%]" : ""} ${figureFade}`}
         />
       )}
     </span>

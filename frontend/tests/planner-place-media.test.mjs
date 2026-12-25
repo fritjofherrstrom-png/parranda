@@ -65,18 +65,17 @@ for (const lang of ['sv', 'en']) {
     // Rows: the photo stands under its stop's name; a stop without one has no slot.
     const museumRow = row(h, 'Medelhavsmuseet');
     const gardenRow = row(h, 'Fixture Garden');
-    const band = museumRow.querySelector('[data-stop-photo="band"] img');
-    assert.ok(band, 'the photo stop shows its photo');
-    assert.equal(band.getAttribute('src'), `/media/c/${ID}/500`);
-    assert.equal(band.getAttribute('srcset'), `/media/c/${ID}/500 500w, /media/c/${ID}/960 960w`);
-    assert.equal(band.getAttribute('alt'), '', 'the row photo is decorative');
-    assert.match(band.parentElement.className, /aspect-\[(?:16\/9|3\/2)\]/, 'a fixed box: no layout shift');
-    assert.match(band.parentElement.className, /bg-parranda-fill/, 'placeholder until the image arrives');
-    assert.match(band.className, /motion-safe:transition/, 'the fade is off under reduced motion');
+    const tile = museumRow.querySelector('[data-stop-photo="tile"] img');
+    assert.ok(tile, 'the photo stop shows its photo');
+    assert.equal(tile.getAttribute('src'), `/media/c/${ID}/250`, 'a small photo asks for a small file');
+    assert.equal(tile.getAttribute('alt'), '', 'the row photo is decorative');
+    assert.match(tile.parentElement.className, /(?:^| )h-18 w-18 /, 'a small fixed square in the list: no layout shift, and the day stays a list');
+    assert.match(tile.parentElement.className, /bg-parranda-fill/, 'placeholder until the image arrives');
+    assert.match(tile.className, /motion-safe:transition/, 'the fade is off under reduced motion');
     const teaser = museumRow.querySelector('[data-stop-teaser]');
     assert.equal(teaser.textContent, museum(lang).about.text, 'one verbatim line, clamped, in the reader\'s language');
     assert.equal(teaser.getAttribute('lang'), lang);
-    assert.match(teaser.className, /line-clamp-2/);
+    assert.match(teaser.className, /line-clamp-3/, 'as tall as the photo beside it');
     assert.equal(gardenRow.querySelector('[data-stop-photo], [data-stop-teaser], img'), null, 'nothing stands in for a missing photo');
     for (const r of [museumRow, gardenRow]) {
       const children = [...r.children];
@@ -238,7 +237,7 @@ test('a shared day shows the same photos and credits', async t => {
       selected: ['culture', 'green'], walkKey: 'balanced', excludedCandidateIds: [], pinnedCandidateIds: [], liveEventChoices: [] },
     result,
   });
-  assert.equal(row(h, 'Medelhavsmuseet').querySelector('[data-stop-photo="band"] img')?.getAttribute('src'), `/media/c/${ID}/500`);
+  assert.equal(row(h, 'Medelhavsmuseet').querySelector('[data-stop-photo="tile"] img')?.getAttribute('src'), `/media/c/${ID}/250`);
   assert.equal(row(h, 'Fixture Garden').querySelector('[data-stop-photo]'), null);
   assert.match(h.container.querySelector('[data-day-credits]')?.textContent || '', /Image: Holger Ellgaard · CC BY-SA 3\.0 · Wikimedia Commons/);
   for (const url of imageRequests(h.container)) assert.match(url, /^\/media\/c\//);
@@ -395,10 +394,10 @@ test('credit strings: public domain needs no author and has no licence link; por
 test('an image that fails keeps its box: the row photo turns to the glyph, the open stop keeps a 3:2 frame without a credit, and both retry once', async t => {
   const h = await mounted(t, 'en', [museum('en'), GARDEN]);
   const museumRow = row(h, 'Medelhavsmuseet');
-  const tileImg = museumRow.querySelector('[data-stop-photo="band"] img');
+  const tileImg = museumRow.querySelector('[data-stop-photo="tile"] img');
   assert.ok(tileImg);
   await h.act(() => tileImg.dispatchEvent(new h.window.Event('error')));
-  assert.ok(museumRow.querySelector('[data-stop-photo="band-fallback"]'), 'a failed photo is a quiet glyph in the same box');
+  assert.ok(museumRow.querySelector('[data-stop-photo="tile-fallback"]'), 'a failed photo is a quiet glyph in the same box');
   assert.equal(museumRow.querySelector('img'), null);
 
   const panel = await open(h, 'Medelhavsmuseet');
@@ -421,18 +420,18 @@ test('an image that fails keeps its box: the row photo turns to the glyph, the o
 test('a failed row photo is asked for once more after the upstream throttle window, then stays a glyph', async t => {
   const h = await mounted(t, 'en', [museum('en'), GARDEN]);
   const museumRow = () => row(h, 'Medelhavsmuseet');
-  const fail = () => h.act(() => museumRow().querySelector('[data-stop-photo="band"] img').dispatchEvent(new h.window.Event('error')));
+  const fail = () => h.act(() => museumRow().querySelector('[data-stop-photo="tile"] img').dispatchEvent(new h.window.Event('error')));
   await fail();
-  assert.ok(museumRow().querySelector('[data-stop-photo="band-fallback"]'));
+  assert.ok(museumRow().querySelector('[data-stop-photo="tile-fallback"]'));
   await h.clock.advance(11_000);
-  assert.ok(museumRow().querySelector('[data-stop-photo="band-fallback"]'), 'not before the window has passed');
+  assert.ok(museumRow().querySelector('[data-stop-photo="tile-fallback"]'), 'not before the window has passed');
   await h.clock.advance(1_000);
-  const retried = museumRow().querySelector('[data-stop-photo="band"] img');
+  const retried = museumRow().querySelector('[data-stop-photo="tile"] img');
   assert.ok(retried, 'one more try');
-  assert.equal(retried.getAttribute("src"), `/media/c/${ID}/500`, 'the same same-origin URL');
+  assert.equal(retried.getAttribute("src"), `/media/c/${ID}/250`, 'the same same-origin URL');
   await fail();
   await h.clock.advance(60_000);
-  assert.ok(museumRow().querySelector('[data-stop-photo="band-fallback"]'), 'only once: then the glyph stays');
+  assert.ok(museumRow().querySelector('[data-stop-photo="tile-fallback"]'), 'only once: then the glyph stays');
 });
 
 test('another language is never shown in the row; a widely known sight says how widely', async t => {
