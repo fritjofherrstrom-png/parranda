@@ -40,7 +40,7 @@ const {
   parseExcludedCandidateIds,
   withoutExcludedCandidates,
 } = require("./planner/excluded-candidates");
-const { createOwnerCorrectionStore, withOwnerCorrections } = require("./planner/owner-corrections");
+const { correctRecords, createOwnerCorrectionStore, withOwnerCorrections } = require("./planner/owner-corrections");
 const { createOwnerAuth } = require("./owner/owner-auth");
 const { createPlaceReportStore } = require("./owner/place-reports");
 const { createOwnerRoutes } = require("./owner/owner-routes");
@@ -48,8 +48,12 @@ const {
   parsePinnedCandidateIds,
   summarizePinnedOutcome,
 } = require("./planner/pinned-candidates");
+const { holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
+const withoutVisited = (records, ids, heldIds) => { const out = visitedToLeaveOut(records, ids, heldIds); return records.filter(record => !out.has(String(record.id))); };
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
+const { normalizeDayWindow } = require('../shared/day-window.mjs');
+const { parseFoodNeeds } = require('../shared/food-needs.mjs');
 const { dayEditOutcome } = require('./planner/day-composition-policy');
 const { createPlannerLifecycle, lifecycleLoader } = require('./planner/cold-lifecycle');
 const { createPlannerSnapshotAssessor, memoizePlannerWeather } = require('./planner/source-snapshot-readiness');
@@ -66,6 +70,11 @@ const { createPlaceSelectionStore, placeResolutionInputs } = require('./place-ca
 const { toPlaceRef } = require('./place-candidates/place-ref');
 const { resolveDefaultPlaceSuggestions } = require('./place-candidates/place-suggestions');
 const { isPlaceSearchQueryEligible } = require('../shared/place-search-query.mjs');
+const { candidateIdForPlaceRef, normalizePlaceQuery, normalizeRequestedPlaceRefs } = require('../shared/requested-places.mjs');
+const { createRequestedPlaces } = require('./place-candidates/requested-places');
+const { resolveAgnosticCandidateReachPolicy } = require('./planner/candidate-reach-policy');
+// A municipality or region has no fixed reach: its day may sit anywhere in it.
+const REGIONAL_PLACE_SEARCH_KM = 15;
 const { attributeToWithheldDay } = require("./planner/pin-refusal-reasons");
 const { reconcilePublishedRouteContext } = require("./planner/published-route-context-identity");
 const {
@@ -1555,6 +1564,8 @@ function buildApp({
   walkingRouter,
   walkingConfig,
   weatherProvider = null,
+  // The zone around a coordinate, for a day whose place and weather state none.
+  timezoneOfCoordinates = null,
   clock = null,
   // NEW-frontend /anywhere takeover (contract-gated): the flag decides serving,
   // the dir is injectable for deterministic tests. Both default to production
@@ -1582,6 +1593,7 @@ function buildApp({
       marketLoader: openDataLoader?.loadOsmPlaces || null,
     });
   }
+  const localPlaces = openDataLoader?.localPlaces || null;
   if (reviewedPlaceSource === undefined) {
     reviewedPlaceSource = resolveDefaultReviewedPlaceSource(process.env, { sourceCatalog });
   }
@@ -1592,6 +1604,10 @@ function buildApp({
   // One wrap, after every source is composed: the day, the candidate panel,
   // inspect sidecars and Blitz all read this loader, so none can bypass it.
   openDataLoader = withOwnerCorrections(openDataLoader, ownerCorrections);
+  // Places the reader asks for by name: searched, and read again for the day.
+  const requestedPlaces = createRequestedPlaces({ localPlaces, placeResolver,
+    correct: rows => ownerCorrections ? correctRecords(rows, ownerCorrections.current) : rows });
+  openDataLoader = requestedPlaces.observe(openDataLoader);
   const app = express();
   const liveCompletion = createLiveCompletionStore();
 
@@ -1645,6 +1661,29 @@ function buildApp({
     } finally {
       request.removeListener('aborted', cancel);
       response.removeListener('close', cancel);
+    }
+  });
+  // "Add a place you want to see": places by name in the area the day covers.
+  // The answer names map references; the day's own request reads them again.
+  app.post('/api/day-place-search', async (request, response) => {
+    const query = normalizePlaceQuery(request.body?.query);
+    if (!query) return response.status(400).json({ error: 'invalid_query' });
+    try {
+      const language = normalizeLanguage(request.query?.lang);
+      const { anchor, intake, spatialScope } = await resolveAgnosticIntake({
+        coords: parseBlitzCoordinates(request),
+        placeQuery: parsePlaceQuery(request),
+        placeResolver, placeLanguage: language, placeSelectionStore,
+        ...placeResolutionInputs(request.body),
+        explicitCoordinatesPresent: hasExplicitCoordinateFields(request),
+      });
+      if (!anchor) return response.json({ status: 'unavailable', places: [] });
+      const reach = resolveAgnosticCandidateReachPolicy({ anchorMode: intake.mode, spatialScope,
+        dayRhythm: request.body?.day_rhythm, preferences: Array.isArray(request.body?.preferences) ? request.body.preferences : [] });
+      response.json(await requestedPlaces.search({ query, near: anchor, placeNames: [parsePlaceQuery(request), intake.resolved?.label],
+        radiusKm: reach?.max_origin_distance_km ?? REGIONAL_PLACE_SEARCH_KM }));
+    } catch (_) {
+      if (!response.headersSent) response.json({ status: 'unavailable', places: [] });
     }
   });
   // GET / — the new frontend IS the landing (sole owner since the old shell was
@@ -2077,6 +2116,18 @@ function buildApp({
         response.status(400).json({ error: 'invalid_day_edit' });
         return;
       }
+      // The same for a stated start or end: never a full day by silence.
+      const dayWindow = request.body?.day_window == null ? null : normalizeDayWindow(request.body.day_window);
+      if (request.body?.day_window != null && !dayWindow) {
+        response.status(400).json({ error: 'invalid_day_window' });
+        return;
+      }
+      // A need the day cannot consider is refused, never quietly dropped.
+      const foodNeeds = parseFoodNeeds(request.body?.food_needs);
+      if (!foodNeeds) {
+        response.status(400).json({ error: 'invalid_food_needs' });
+        return;
+      }
       const { cityConfig, requestedCity, cityFallbackUsed } = resolveRequestCity(request.body?.city);
       const city = cityConfig.key;
       const lang = normalizeLanguage(request.query?.lang);
@@ -2113,6 +2164,20 @@ function buildApp({
       const excludedCandidateIds = [...new Set([...parseExcludedCandidateIds(
         request.body?.excluded_candidate_ids ?? request.body?.excludedCandidateIds,
       ), ...(dayEdit ? [dayEdit.candidate_id, ...dayEdit.removed_candidate_ids] : [])])];
+      // Places the reader asked for by name. Only references are accepted; what
+      // each one is, is read here, and the place then stands with the kept ones.
+      const requestedRefs = request.body?.requested_place_refs === undefined ? []
+        : normalizeRequestedPlaceRefs(request.body.requested_place_refs);
+      if (!requestedRefs) { response.status(400).json({ error: "invalid_requested_place_refs" }); return; }
+      const requestedForDay = requestedPlaces.forRequest(requestedRefs
+        .filter(ref => !excludedCandidateIds.includes(candidateIdForPlaceRef(ref))));
+      const dayLoader = requestedForDay.wrap(openDataLoader);
+      // Places on the traveller's other saved days here, but never one they kept or are editing.
+      const heldIds = new Set([...parsePinnedCandidateIds(request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds),
+        ...requestedRefs.map(candidateIdForPlaceRef), ...(dayEdit ? dayEdit.retained_candidate_ids : [])]);
+      const visitedCandidateIds = parseVisitedCandidateIds(request.body?.visited_candidate_ids)
+        .filter(id => !heldIds.has(id) && !excludedCandidateIds.includes(id));
+      const visitedInCatalog = [];
       let snapshotTimezone = null;
       const scopedWeatherProvider = lifecycle && requestedRhythm
         ? memoizePlannerWeather(weatherProvider || defaultWeatherProvider) : weatherProvider;
@@ -2120,18 +2185,19 @@ function buildApp({
         ? { assessSnapshot: createPlannerSnapshotAssessor({
           selectedDate: payload.dates[0], excludedIds: excludedCandidateIds,
           resolveContext: ({coords,date}) => resolveAgnosticContext({coords,date,
-            trustedTimezone:snapshotTimezone,weatherProvider:scopedWeatherProvider,clock,lang}),
+            trustedTimezone:snapshotTimezone,weatherProvider:scopedWeatherProvider,clock,lang,dayWindow,timezoneOfCoordinates}),
         }) } : {};
       const publicationLoader = loader => dayPublication ? dayPublication.observeLoader(loader) : loader;
-      let scopedOpenDataLoader = withoutExcludedCandidates(
-        publicationLoader(lifecycle ? lifecycleLoader(openDataLoader, lifecycle, snapshotOptions) : openDataLoader),
+      let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
+        holding(publicationLoader(lifecycle ? lifecycleLoader(dayLoader, lifecycle, snapshotOptions) : dayLoader), heldIds),
         excludedCandidateIds,
-      );
+      ), visitedCandidateIds, heldIds, visitedInCatalog);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
       // the server already loaded and gated, never introduce one.
-      const pinnedCandidateIds = parsePinnedCandidateIds(
-        request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds,
-      );
+      const pinnedCandidateIds = parsePinnedCandidateIds([
+        ...[request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds].flat(),
+        ...requestedRefs.map(candidateIdForPlaceRef),
+      ]);
 
       // #259 — the explicit experiment flag is the ONLY thing that may mutate or
       // synthesize route output. It is parsed independently of `inspect`. The
@@ -2467,14 +2533,17 @@ function buildApp({
       // mutates the route or the experiment verdict, and the promotion gate is
       // untouched (structure surfaces even while the synthesized route stays in the
       // diagnostic block, so the intelligence is visible before any deploy flip).
-      const curatedCandidates = requestedRhythm && isAgnosticEngineComposeRequested(request)
+      const nearbyCurated = requestedRhythm && isAgnosticEngineComposeRequested(request)
         ? nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds })
         : [];
+      // The same place in the map's records goes with the catalog's own.
+      visitedInCatalog.push(...nearbyCurated.filter(record => visitedCandidateIds.includes(String(record.id))));
+      const curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
       if (lifecycle && curatedCandidates.length) {
-        scopedOpenDataLoader = withoutExcludedCandidates(
-          publicationLoader(lifecycleLoader(openDataLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })),
+        scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
+          holding(publicationLoader(lifecycleLoader(dayLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
           excludedCandidateIds,
-        );
+        ), visitedCandidateIds, heldIds, visitedInCatalog);
       }
       let agnosticPlaceStructure = null;
       if (isExternalCandidatesRequested(request) && typeof scopedOpenDataLoader === "function") {
@@ -2602,6 +2671,7 @@ function buildApp({
         curatedCandidates,
         preferences,
         preferencePriority,
+        foodNeeds,
         dayEdit,
         pinnedStopIds: pinnedCandidateIds,
         liveEventChoices,
@@ -2637,6 +2707,9 @@ function buildApp({
         // unresolved place (or explicit coords with no trusted label) falls back
         // to neutral "this place"/"platsen" inside the prose builder.
         placeLabel: intake.resolved?.label || null,
+        countryCode: placeContext?.country_code || null,
+        dayWindow,
+        timezoneOfCoordinates,
         anchorMode: intake.mode,
         spatialScope,
         synthesizeVia: useEngineCompose ? "engine" : "legacy",
@@ -2645,7 +2718,7 @@ function buildApp({
         ...compositionArgs,
         onRetainComposition: upgradeRequested || dayPublication ? snapshot => {
           dayPublication?.retain(snapshot, { preferences, preferencePriority, dayRhythm: requestedRhythm,
-            excludedCandidateIds, pinnedCandidateIds, liveEventChoices, dayEdit });
+            excludedCandidateIds, pinnedCandidateIds, liveEventChoices, dayEdit, dayWindow });
           if (upgradeRequested) {
             try { retainedComposition = retainComposition(snapshot); } catch (_) { retainedComposition = null; }
           }
@@ -2722,11 +2795,11 @@ function buildApp({
           experiment.pinned_candidates = summarizePinnedOutcome(
             pinnedCandidateIds,
             publishedStops,
-            promotion.promote
+            requestedForDay.explain(promotion.promote
               ? pinnedRefusals
               : Array.isArray(precompositionPinnedRefusals)
                 ? precompositionPinnedRefusals
-                : attributeToWithheldDay(pinnedCandidateIds, publishedStops),
+                : attributeToWithheldDay(pinnedCandidateIds, publishedStops)),
           );
           // Retirement-readiness observability: a consolidated, honest verdict on
           // whether the engine path is ready to become the default synthesizer,

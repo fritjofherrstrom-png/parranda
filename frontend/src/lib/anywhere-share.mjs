@@ -8,6 +8,8 @@
  */
 
 import { MAX_PLANNER_PREFERENCES, normalizePreferencePriority, normalizeDayEdit } from "../../../shared/planner-intent.mjs";
+import { normalizeDayWindow } from "../../../shared/day-window.mjs";
+import { MAX_DAYS_AHEAD, isoDateFromOffset, offsetOfDate } from "./anywhere-payload.mjs";
 
 // The full bounded schema fits even when every ID needs JSON escaping. Refuse
 // oversized raw URL input before parsing; never truncate an edit into another.
@@ -20,7 +22,7 @@ export function validPlaceRef(value) {
   return typeof value === "string" && PLACE_REF.test(value) && !/[\r\n]/.test(value) ? value : null;
 }
 
-export function encodeShareParams({ city, place, placeRef, preferences, preferencePriority, dayEdit, invalidDayEdit = false, dayOffset = 0, walkKey = "balanced", lang = "en" } = {}) {
+export function encodeShareParams({ city, place, placeRef, preferences, preferencePriority, dayEdit, invalidDayEdit = false, dayOffset = 0, dateIso = null, dayWindow = null, walkKey = "balanced", lang = "en" } = {}) {
   const params = new URLSearchParams();
   const cityKey = String(city || "").trim().toLowerCase();
   if (/^[a-z0-9-]{1,64}$/.test(cityKey)) params.set("city", cityKey);
@@ -36,7 +38,12 @@ export function encodeShareParams({ city, place, placeRef, preferences, preferen
     // Invalid explicit intent stays explicit, without sharing its raw contents.
     params.set("edit", JSON.stringify(invalidDayEdit === true ? null : normalizeDayEdit(dayEdit)));
   }
+  // Tomorrow stays tomorrow for whoever opens the link; a day further ahead is that date.
   if (dayOffset === 1) params.set("day", "1");
+  else if (dayOffset > 1) params.set("day", offsetOfDate(dateIso) === null ? isoDateFromOffset(dayOffset) : dateIso);
+  const window = normalizeDayWindow(dayWindow);
+  if (window?.start) params.set("from", window.start);
+  if (window?.end) params.set("until", window.end);
   if (walkKey && walkKey !== "balanced") params.set("rhythm", walkKey);
   params.set("lang", lang === "sv" ? "sv" : "en");
   return params.toString();
@@ -74,7 +81,10 @@ export function decodeShareParams(search, allowedPrefKeys = null) {
   if (editParams.length === 1 && editParams[0].length <= MAX_EDIT_PARAM_LENGTH) {
     try { dayEdit = normalizeDayEdit(JSON.parse(editParams[0])); } catch { /* explicit invalid intent */ }
   }
-  const dayOffset = params.get("day") === "1" ? 1 : 0;
+  // A date that has passed, or is too far to plan, is today.
+  const dated = params.get("day") === "1" ? 1 : offsetOfDate(params.get("day"));
+  const dayOffset = dated > 0 && dated <= MAX_DAYS_AHEAD ? dated : 0;
+  const dayWindow = normalizeDayWindow({ start: params.get("from"), end: params.get("until") });
   const rhythmRaw = params.get("rhythm");
   // Old kilometer links remain readable as intent, but never restore a km target.
   const legacy = params.get("km");
@@ -87,5 +97,6 @@ export function decodeShareParams(search, allowedPrefKeys = null) {
   return { city, place, placeRef, invalidPlaceRef, preferences, dayOffset, walkKey, lang,
     ...(explicitEmptyPreferences ? { explicitEmptyPreferences } : {}),
     ...(priority.length ? { preferencePriority: priority } : {}),
+    ...(dayWindow ? { dayWindow } : {}),
     ...(editParams.length ? { dayEdit, invalidDayEdit: !dayEdit } : {}) };
 }

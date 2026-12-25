@@ -22,7 +22,8 @@ test("a stated opening hour moves the start, and one that cannot be kept leaves 
 });
 
 test("two meals never share one mealtime", () => {
-  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant")], walks: [0, 5] }), null);
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant")], walks: [0, 5] }).times.join(), "11:30,18:00", "lunch and dinner");
+  assert.equal(dayClock({ ...tomorrow, stops: [stop("restaurant"), stop("restaurant"), stop("restaurant")], walks: [0, 5, 5] }), null, "no third mealtime");
 });
 
 test("today starts now, in the place's own time", () => {
@@ -42,6 +43,31 @@ test("nothing is guessed from a missing walk, clock, date or a past day", () => 
 test("an evening day stays in the evening", () => {
   const stops = [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })];
   assert.equal(dayClock({ ...tomorrow, stops, walks: [0, 6] }).start, "17:30");
+});
+
+test("a start the reader gave stands, and a door about to open is waited for", () => {
+  const opens = (time) => ({ status: "known", all_day: false, windows: [{ opens: time, closes: "18:00" }] });
+  const day = (time) => dayClock({ ...tomorrow, planStart: "09:00", walks: [0, 5, 5],
+    stops: [stop("viewpoint"), stop("museum", { selected_day_hours: opens(time) }), stop("park")] });
+  assert.deepEqual(day("10:00").times, ["09:00", "10:00", "11:20"]);
+  assert.equal(day("13:00"), null, "half a day before a closed door is no plan");
+});
+
+test("a bar that comes first is not reached at ten in the morning", () => {
+  const day = (bar) => dayClock({ ...tomorrow, planStart: "10:00", walks: [0, 5], stops: [stop("bar", bar), stop("bar")] });
+  assert.deepEqual(day({}).times, ["17:00", "18:05"]);
+  const open = { selected_day_hours: { status: "known", all_day: false, windows: [{ opens: "09:00", closes: "23:00" }] } };
+  assert.equal(day(open).times[0], "10:00", "its own hours say that it is open");
+});
+
+test("two museums before lunch get a morning start, whatever the day calls its hours", () => {
+  const hours = (opens, closes) => ({ status: "known", all_day: false, windows: [{ opens, closes }] });
+  const stops = [stop("viewpoint", { daypart: "midday" }), stop("monument", { daypart: "midday" }),
+    stop("museum", { daypart: "midday", selected_day_hours: hours("10:00", "20:00") }), stop("museum", { daypart: "midday", selected_day_hours: hours("10:00", "21:00") }),
+    stop("restaurant", { daypart: "afternoon", selected_day_hours: hours("09:00", "24:00") })];
+  const clock = dayClock({ ...tomorrow, stops, walks: [0, 10, 7, 8, 16] });
+  assert.deepEqual([clock.start, clock.times.at(-1)], ["09:30", "13:10"]);
+  assert.deepEqual(stopDayparts(stops, clock), ["morning", "morning", "morning", "midday", "midday"]);
 });
 
 test("the note says what the times assume", () => {
@@ -81,7 +107,18 @@ test("regular hours beside an unconfirmed holiday count as stated hours", () => 
 test("a dinner kept for the evening is never timed in the afternoon, and the small hours have no clock", () => {
   const today = (time, stops) => dayClock({ date: "2027-01-09", now: `2027-01-09T${time}:00`, stops, walks: stops.map(() => 5) });
   const day = [stop("restaurant", { daypart: "midday" }), stop("museum", { daypart: "midday" }), stop("restaurant", { daypart: "evening" })];
-  assert.equal(today("12:00", day), null);
-  assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "17:25");
+  assert.deepEqual(today("12:00", day).times, ["12:05", "13:10", "18:00"]);
+  assert.equal(today("16:00", [stop("museum"), stop("restaurant", { daypart: "evening" })]).times[1], "18:00");
   assert.equal(today("01:00", [stop("restaurant", { daypart: "evening" }), stop("bar", { daypart: "evening" })]), null);
+});
+
+test("a day without a table says when lunchtime comes, and only then", async () => {
+  const { lunchGap } = await import("../src/lib/day-clock.mjs");
+  const day = [stop("museum"), stop("church"), stop("park"), stop("gallery")];
+  const clock = dayClock({ ...tomorrow, stops: day, walks: [0, 10, 10, 10] });
+  const gap = lunchGap(day, clock);
+  assert.ok(gap.before > 0 && gap.at >= "11:30" && gap.at <= "13:45", JSON.stringify([clock.times, gap]));
+  assert.equal(lunchGap(day.with(gap.before, stop("cafe")), clock), null, "a café at noon feeds you");
+  assert.equal(lunchGap(day, { ...clock, times: ["15:00", "16:00", "17:00", "18:00"] }), null);
+  assert.equal(lunchGap(day, null), null);
 });

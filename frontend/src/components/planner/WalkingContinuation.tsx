@@ -1,3 +1,4 @@
+import { stopTitleText } from '../../../../shared/readable-name.mjs';
 import { buildWalkingContinuation } from '../../lib/walking-continuation.mjs';
 import type { RouteEnd, RoutePoint } from '../../lib/maps-links.mjs';
 import { buttonClass } from '../shared/ui';
@@ -19,10 +20,10 @@ export default function WalkingContinuation({ t, stops, follow, enabled, destina
     destination,
   });
   if (!plan) return null;
-  const stopName = String(plan.fromStop.label || plan.fromStop.name || '').trim();
+  const stopName = stopTitleText(plan.fromStop, t('sv', 'en'));
   const endName = (end: RouteEnd) => end.kind === 'origin'
     ? t('Din position', 'Your position')
-    : String(end.point.label || end.point.name || '').trim()
+    : stopTitleText(end.point, t('sv', 'en'))
       || (end.kind === 'destination' ? t('Dagens slut', "The day's finish") : t('Stopp', 'Stop'));
   const linkClass = buttonClass('secondary', 'min-h-11 px-3 text-13');
   // In the stops' own column, beside the line it continues.

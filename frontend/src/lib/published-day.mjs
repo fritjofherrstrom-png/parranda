@@ -2,6 +2,7 @@ import { buildSavedEntry } from './anywhere-storage.mjs';
 import { anchorKey } from './recompose-retention.mjs';
 import { buildCommitmentSnapshot, readCommitmentSnapshot } from './commitment-snapshot.mjs';
 import { MAX_PLANNER_PREFERENCES, PLANNER_PREFERENCE_KEYS, normalizeDayEdit, normalizePreferencePriority } from '../../../shared/planner-intent.mjs';
+import { normalizeDayWindow } from '../../../shared/day-window.mjs';
 import { isLiveOccurrenceId } from './live-stop-choice.mjs';
 import { validPlaceRef } from './anywhere-share.mjs';
 import { readVenueMentions } from '../../../shared/venue-mentions.mjs';
@@ -62,9 +63,10 @@ export function parsePublishedDay(value, { ref, decision, now = Date.now() } = {
     requireValue(keys(value,['version','ref','created_at','expires_at','language','intent','result']) && value.version === 1 && REF.test(ref) && value.ref === ref && lifetime(value,now) && ['en','sv'].includes(value.language));
     const i = value.intent, r = value.result;
     const required = ['dateIso','place','placeLabel','placeRef','mode','selected','walkKey','excludedCandidateIds','pinnedCandidateIds','liveEventChoices'];
-    requireValue(keys(i,[...required,'preferencePriority','dayEdit'],required) && i.mode === 'typed' && realDate(i.dateIso) && string(i.place,500) && i.place === i.placeLabel && typeof i.placeRef === 'string' && validPlaceRef(i.placeRef) === i.placeRef);
+    requireValue(keys(i,[...required,'preferencePriority','dayEdit','dayWindow'],required) && i.mode === 'typed' && realDate(i.dateIso) && string(i.place,500) && i.place === i.placeLabel && typeof i.placeRef === 'string' && validPlaceRef(i.placeRef) === i.placeRef);
     requireValue(list(i.selected,MAX_PLANNER_PREFERENCES,p => PLANNER_PREFERENCE_KEYS.includes(p)) && ['calm','balanced','full','free'].includes(i.walkKey));
     requireValue(i.preferencePriority === undefined || (Array.isArray(i.preferencePriority) && i.preferencePriority.length > 0 && same(normalizePreferencePriority(i.preferencePriority,i.selected),i.preferencePriority)));
+    requireValue(i.dayWindow === undefined || same(normalizeDayWindow(i.dayWindow),i.dayWindow));
     requireValue(i.dayEdit === undefined || (i.dayEdit?.action === 'remove' && same(normalizeDayEdit(i.dayEdit),i.dayEdit)));
     requireValue(list(i.pinnedCandidateIds,12,id => string(id,64) && /^[a-z0-9][a-z0-9_:.-]*$/i.test(id) && !id.startsWith('live:')) && list(i.excludedCandidateIds,53,id => string(id) && !id.startsWith('live:')));
     requireValue(Array.isArray(i.liveEventChoices) && i.liveEventChoices.length <= 52 && new Set(i.liveEventChoices.map(c => c?.occurrence_id)).size === i.liveEventChoices.length && i.liveEventChoices.every(c => keys(c,['occurrence_id','action']) && isLiveOccurrenceId(c.occurrence_id) && ['keep','remove','replace'].includes(c.action)));
@@ -127,7 +129,7 @@ export function parsePublishedDay(value, { ref, decision, now = Date.now() } = {
     } else requireValue(!e.live_event_choices);
     const refusals = [...pins.unhonored,...(e.live_event_choices?.unhonored||[])];
     requireValue(refusals.every(v => appliedPins.some(p => p.id === v.id) && (v.reason === null || (typeof v.reason === 'string' && /^[a-z][a-z_]{0,63}$/.test(v.reason)))));
-    const inputs = { city:null, place:i.place, placeLabel:i.placeLabel, placeRef:i.placeRef, mode:'typed', selected:i.selected, walkKey:i.walkKey, dayOffset:0, ...(i.preferencePriority ? {preferencePriority:i.preferencePriority} : {}), ...(i.dayEdit ? {dayEdit:i.dayEdit} : {}) };
+    const inputs = { city:null, place:i.place, placeLabel:i.placeLabel, placeRef:i.placeRef, mode:'typed', selected:i.selected, walkKey:i.walkKey, dayOffset:0, ...(i.preferencePriority ? {preferencePriority:i.preferencePriority} : {}), ...(i.dayEdit ? {dayEdit:i.dayEdit} : {}), ...(i.dayWindow ? {dayWindow:i.dayWindow} : {}) };
     const entry = buildSavedEntry({ place:i.place, placeLabel:i.placeLabel, label:i.placeLabel, dateIso:i.dateIso, savedAt:value.created_at, safeResponse:decision.safeResponseFor(r,cls), classification:cls, inputs });
     entry.commitments = buildCommitmentSnapshot({anchorKey:anchorKey(inputs), dayKey:entry.id, entries, appliedPins, refusals});
     if (Object.keys(entries).length) {

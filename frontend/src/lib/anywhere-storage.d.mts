@@ -5,6 +5,7 @@ export declare const DEFAULT_SAVED_WALK_KEY: "balanced";
 export declare function normalizeSavedWalkKey(value?: unknown): "calm" | "balanced" | "full" | "free";
 
 import type { CommitmentSnapshot } from "./commitment-snapshot.mjs";
+import type { DayWindow } from "../../../shared/day-window.mjs";
 import type { DayEdit } from "../../../shared/planner-intent.mjs";
 
 export interface SavedInputs {
@@ -23,6 +24,12 @@ export interface SavedInputs {
   invalidDayEdit?: boolean;
   /** Set when the reader asked Parranda to choose the day's interests. */
   intentMode?: "parranda_chooses" | null;
+  /** The hours the traveller gave the day; absent when open. */
+  dayWindow?: DayWindow | null;
+  /** The dates of the other saved days here whose places this day steered clear of. */
+  avoidedDates?: string[];
+  /** The anchor where the reader lets a day repeat them. */
+  reusePlannedAt?: string | null;
 }
 
 export interface SavedEntry {
@@ -54,6 +61,7 @@ export declare function savedEntryId(options?: {
   dayEdit?: DayEdit | null;
   invalidDayEdit?: boolean;
   intentMode?: string | null;
+  dayWindow?: DayWindow | null;
 }): string;
 
 export declare function savedIntentMode(intentMode: unknown, selected: unknown): "parranda_chooses" | null;

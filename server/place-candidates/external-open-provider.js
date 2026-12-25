@@ -27,6 +27,7 @@
 
 const { normalizeSignificance } = require("./place-significance");
 const { normalizeTable } = require("./table-character");
+const { withSourcePrice } = require("./visit-facts");
 const { normalizePlaceCandidate, validatePlaceCandidate } = require("./contract");
 const { normalizeOpeningHours, normalizeOpeningHoursSource } = require("./opening-hours");
 const { normalizeSelectedHoursCalendar } = require('./opening-hours-calendar');
@@ -155,6 +156,10 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
   if (details) base.place_details = details;
   const priceLevel = normalizeSourcePriceLevel(record.source_price_level);
   if (priceLevel) base.source_price_level = priceLevel;
+  const readableName = require("../../shared/readable-name.mjs").normalizeReadableNames(record.readable_name, name);
+  if (readableName) base.readable_name = readableName;
+  const visitFacts = withSourcePrice(record.visit_facts, { type, priceLevel, source: base.source.label });
+  if (visitFacts) base.visit_facts = visitFacts;
   base.candidate_origin = CANDIDATE_ORIGIN;
   base.provider_id = EXTERNAL_OPEN_PROVIDER_META.provider_id;
   base.source_family = primaryFamily;
@@ -173,6 +178,7 @@ function mapRecordToCandidate(cityConfig, record, observedAt, index) {
   // never name matching). Composition may prefer non-chain options; chains stay
   // valid sparse fallbacks.
   base.chain = record.chain === true;
+  if (record.requested_identity === true) base.requested_identity = true;
   base.brand = typeof record.brand === "string" && record.brand.trim() ? record.brand.trim() : null;
   const website = safeHttpUrl(record.website);
   if (website) base.website = website;

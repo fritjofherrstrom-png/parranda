@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { isoDateFromOffset } from '../src/lib/anywhere-payload.mjs';
 import { once } from 'node:events';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -302,9 +303,10 @@ test('actual applied-shorter and intentional-empty publications restore their ac
       Object.defineProperty(h.window.navigator,'clipboard',{value:{writeText:async value=>copied.push(value)}});
       await click(h,button(h,/^Share/));
       assert.deepEqual(copied,[`http://localhost/anywhere?snapshot=${envelope.ref}&lang=en`]);
-      await click(h,button(h,/rebuild for fresh events/i));
+      await click(h,button(h,/rebuild for (fresh events|today)/i));
       const rebuild=h.fetchMock.calls.find(c=>c.url.startsWith('/api/route-recommendations'));
-      assert.ok(rebuild);assert.deepEqual(rebuild.body.dates,[envelope.intent.dateIso]);
+      assert.ok(rebuild);const today=isoDateFromOffset(0);
+      assert.deepEqual(rebuild.body.dates,[envelope.intent.dateIso>today?envelope.intent.dateIso:today],'a day whose date has passed is rebuilt for today');
       assert.equal(rebuild.body.place_ref,envelope.intent.placeRef);
       assert.deepEqual(rebuild.body.day_edit,envelope.intent.dayEdit,'explicit rebuild preserves applied extent, not a replacement command');
     }finally{await h.unmount();}

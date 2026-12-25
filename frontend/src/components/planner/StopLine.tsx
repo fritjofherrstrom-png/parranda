@@ -1,5 +1,6 @@
+import { stopTitle, stopTitleText } from "../../../../shared/readable-name.mjs";
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { liveStopChoiceId } from "../../lib/live-stop-choice.mjs";
 import { stopIdentity as changeStopIdentity } from "../../lib/day-change.mjs";
 /**
@@ -24,12 +25,14 @@ import { eventSourceLink } from "../../lib/pulse-view.mjs";
 import LiveEventTiming from "./LiveEventTiming";
 import VenueMentions from "./VenueMentions";
 import { normalizeVisitContent } from "../../../../shared/visit-content.mjs";
-import { mapsPlaceUrl } from "../../lib/maps-links.mjs";
+import { mapsPlaceUrl, mapsSearchNearStopUrl, mapsWalkToUrl } from "../../lib/maps-links.mjs";
 import { selectedDayHoursLabel } from "../../lib/selected-day-hours.mjs";
-import { stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
+import { hoursWorthChecking, stopArrivalNote, stopHoursUnknown, stopWebsiteUrl, stopMatchedPreferences, stopPlaceDetails, stopSignificanceLabel,
   stopRowKindLabel, stopSourceLabel } from "../../lib/stop-card-facts.mjs";
+import { stopReservationLabel, stopVisitFactLines } from "../../lib/visit-facts.mjs";
 import { walkingDistanceLabel, walkingLegDistanceLabel, type RouteContextSuggestion } from "../../lib/route-context-view.mjs";
 import {
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -43,8 +46,11 @@ import {
   RouteIcon,
   ShuffleIcon,
   TrashIcon,
+  UndoIcon,
   SightIcon,
+  TicketIcon,
   WalkIcon,
+  WheelchairIcon,
 } from "../shared/icons";
 import {
   busyButton,
@@ -65,13 +71,19 @@ import type { PositionSession } from "./useFollowPosition";
 import WalkingContinuation from "./WalkingContinuation";
 import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, rowTeaser } from "../../lib/place-media.mjs";
 import { StopPhotoBand, StopPhotoFigure } from "./StopPhoto";
-import { dayClock, dayClockNote, stopDayparts } from "../../lib/day-clock.mjs";
+import { dayClockNote, lunchGap, stopDayparts } from "../../lib/day-clock.mjs";
+import { stopId, streetLine, type TimesFrom } from "../../lib/street-day.mjs";
+import SkippedStop from "./SkippedStop";
+import TimesFromNow from "./TimesFromNow";
+import type { StreetDay } from "./useStreetDay";
 import StopAbout from "./StopAbout";
 import DayCredits from "./DayCredits";
 
 type Leg = { km: number | null; minutes: number | null };
 
 const NO_NEW_STOPS: ReadonlySet<string> = new Set();
+/** A day that is not today's: nothing is skipped and its times are the plan's. */
+const NOT_TODAY: StreetDay = { today: false, skipped: new Set(), timesFrom: null, placeNow: () => null, setSkipped: () => {}, setTimesFrom: () => {} };
 
 /**
  * A status beside a stop's name or kind (Kept, Closed today, New, You're
@@ -192,6 +204,8 @@ export default function StopLine({
   dayContextNote,
   dayDate = null,
   placeNow = null,
+  planHours = null,
+  street = NOT_TODAY,
   assemblyNotes = [],
   split,
   routeStops,
@@ -225,6 +239,7 @@ export default function StopLine({
   routeContextSuggestions,
   detoursOpen,
   actions = null,
+  addPlace = null,
   continuesFromMap = false,
   notes = null,
   detoursHost = null,
@@ -241,6 +256,10 @@ export default function StopLine({
   /** The day's date and the place's local time when it was built: what the times start from. */
   dayDate?: string | null;
   placeNow?: string | null;
+  /** The hours the traveller gave the day, as the server planned with them. */
+  planHours?: { plan_start?: string; plan_end?: string } | null;
+  /** What the reader does with today's line, on this device only (useStreetDay). */
+  street?: StreetDay;
   /** Where the places came from and how the day sits on the clock. */
   assemblyNotes?: string[];
   split: { core: any[]; woven: any[] };
@@ -267,7 +286,7 @@ export default function StopLine({
   commit: (identity: string, kind: "exclude" | "pin", commitLabel: string, liveAction?: "remove" | "replace") => void;
   eveningEvent: any;
   selectedDate: string | null | undefined;
-  dayOffset: 0 | 1;
+  dayOffset: number;
   follow: PositionSession;
   following: boolean;
   canFollowToday: boolean;
@@ -276,6 +295,8 @@ export default function StopLine({
   detoursOpen: boolean;
   /** The walk's Maps card, Save and Share: where the line ends. */
   actions?: ReactNode;
+  /** "Add a place you want to see": the line's own last row. */
+  addPlace?: ReactNode;
   /** A phone: the map stands right above, so the line starts at its edge. */
   continuesFromMap?: boolean;
   /** What the reader changed (the last edit and its Undo, the standing choices): rows beside the line, above the first station. */
@@ -290,14 +311,23 @@ export default function StopLine({
   // About when the day reaches each stop, or null (lib/day-clock.mjs). The
   // stops and the legs are the published day's own; nothing is asked of a source.
   // A Live stop has its own hour, so no others are estimated around it.
-  const clock = split.woven.length ? null : dayClock({
-    stops: split.core,
-    walks: split.core.map((stop: any, i: number) => (i === 0 ? startLeg?.minutes ?? 0 : legForStop(stop)?.minutes ?? null)),
-    date: dayDate,
-    now: placeNow,
+  // A stop skipped today, or times counted from now, changes the line's walks
+  // and times on this device and nothing else (lib/street-day.mjs).
+  const publishedLegs = split.core.map((stop: any) => (routeStops.indexOf(stop) === 0 ? null : legForStop(stop)));
+  const lineFrom = (timesFrom: TimesFrom | null) => streetLine({
+    core: split.core, live: split.woven.length > 0, legs: publishedLegs, startLeg,
+    date: dayDate, now: placeNow, planHours, skipped: street.skipped, timesFrom,
   });
+  const line = lineFrom(street.timesFrom);
+  const { plan, clock, lead: leadLeg } = line;
+  const retimed = clock !== null && "hours" in clock ? clock : null;
+  // A day without a table still meets lunchtime. Said where it happens; Maps knows what is there.
+  const lunch = lunchGap(split.core, clock);
+  const lunchUrl = lunch && mapsSearchNearStopUrl("lunch", split.core[lunch.before - 1]);
+  const isSkipped = (stop: any) => street.skipped.has(stopId(stop));
   // Read as each station reads its heading below: the first one always opens its daypart.
-  const dayparts = stopDayparts(split.core, clock);
+  // Times counted anew start from the headings the plan had.
+  const dayparts = stopDayparts(stopDayparts(split.core, plan).map((daypart) => ({ daypart })), clock);
   const opensWithDaypart = Boolean(dayparts[0] && label(DAYPART_LABELS, dayparts[0], lang));
 
   // SCROLL STABILITY. Opening a stop closes the one that was open; when that
@@ -371,10 +401,10 @@ export default function StopLine({
   // it for today's stations; the map can also orient a future-day reader.
   const canFollow = follow.supported && canFollowToday;
   const progress = following && follow.state.status === "tracking" && follow.state.position.accuracy <= 120
-    ? lineProgress(split.core, follow.state.position)
+    ? lineProgress(split.core.map((stop: any) => (isSkipped(stop) ? null : stop)), follow.state.position)
     : null;
   const currentIndex = progress?.state === "at" ? progress.index : progress?.state === "toward" ? progress.next : null;
-  const coreName = (index: number) => String(split.core[index]?.label || split.core[index]?.name || "").trim();
+  const coreName = (index: number) => stopTitleText(split.core[index], lang);
   const newRingDelays = newStationRingDelays(split.core, newStopIdentities, stale, currentIndex);
   // RANG ONCE. The ink ring and the ember "you are here" ring are the same
   // animation in two colours, so a disc that keeps the ink ring's class when
@@ -423,8 +453,12 @@ export default function StopLine({
                 ? t("Du är inte nära rutten just nu.", "You're not near the route right now.")
                 : null;
 
+  // On the way: the sentence itself is the walk there, from where the phone is.
+  const nextWalk = progress?.state === "toward" ? mapsWalkToUrl(split.core[progress.next]) : null;
+  const timesFromNow = street.today && !stale && split.woven.length === 0 && street.placeNow() !== null;
+
   const headingRow = opensWithDaypart || canFollow;
-  const leadIn = Boolean(headingRow || followStatus || notes || startLeg || clock || (continuationAllowed && canFollowToday && following && !stale));
+  const leadIn = Boolean(headingRow || followStatus || notes || startLeg || clock || timesFromNow || (continuationAllowed && canFollowToday && following && !stale));
 
   // HOW THE DAY WAS ASSEMBLED — one line, opened on request, said once where
   // the line ends: it qualifies the stops, their walks and the map above
@@ -465,7 +499,7 @@ export default function StopLine({
         {detoursOpen && (
           <ul className="grid gap-2 motion-safe:animate-panel-in sm:grid-cols-2">
             {routeContextSuggestions.map((stop, index) => {
-              const name = String(stop.name || stop.label || "").trim();
+              const name = stopTitleText(stop, lang);
               if (!name) return null;
               const url = mapsPlaceUrl(
                 { ...stop, lat: stop.lat ?? undefined, lng: stop.lng ?? undefined },
@@ -604,20 +638,33 @@ export default function StopLine({
             </div>
           )}
           {followStatus && (
-            <p className="mb-1 pl-14 text-13 font-semibold text-parranda-ink" aria-live="polite">{followStatus}</p>
+            <p className="mb-1 pl-14 text-13 font-semibold text-parranda-ink" aria-live="polite">
+              {nextWalk ? (
+                <a href={nextWalk} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-1.5 underline decoration-parranda-line-strong underline-offset-4 transition-colors hover:text-parranda-ink-soft">
+                  <WalkIcon className="h-4 w-4 shrink-0" />
+                  <span>{followStatus}<span className="sr-only">. {t("Gå dit i Google Maps", "Walk there in Google Maps")}</span></span>
+                  <ExternalIcon className="h-3.5 w-3.5 shrink-0" />
+                </a>
+              ) : followStatus}
+            </p>
           )}
-          <WalkingContinuation t={t} stops={routeStops} follow={follow}
+          <WalkingContinuation t={t} stops={routeStops.filter((stop: any) => !isSkipped(stop))} follow={follow}
             enabled={continuationAllowed && canFollowToday && following && !stale} destination={walkingDestination} />
           {notes && <div data-day-notes="" className="flex flex-col pb-1 pl-14">{notes}</div>}
           {clock && (
-            <p data-day-clock="" className={`${dataLine} mb-1 pl-14 text-pretty${stale ? " opacity-45" : ""}`}>{dayClockNote(clock, lang)}</p>
+            <p data-day-clock="" aria-live="polite" className={`${dataLine} mb-1 pl-14 text-pretty${stale ? " opacity-45" : ""}`}>{dayClockNote(clock, lang)}</p>
           )}
-          {startLeg && (
+          {timesFromNow && (
+            <TimesFromNow t={t} street={street} line={line} stops={split.core} dayDate={dayDate} retimed={lineFrom}
+              at={currentIndex === null ? null : { index: currentIndex, there: progress?.state === "at" }} />
+          )}
+          {leadLeg && (
             <p className={`${dataLine} flex min-h-8 flex-wrap items-center gap-x-1.5 pl-14`}>
               <WalkIcon className="h-3.5 w-3.5" />
-              <span>{t(`Från ${startLeg.label}`, `From ${startLeg.label}`)}</span>
+              <span>{t(`Från ${leadLeg.label}`, `From ${leadLeg.label}`)}</span>
               <span aria-hidden="true">·</span>
-              <span>{legLabel(startLeg)}</span>
+              <span>{legLabel(leadLeg)}</span>
             </p>
           )}
         </div>
@@ -644,12 +691,15 @@ export default function StopLine({
         aria-label={t("Stoppen i ordning", "The stops, in order")}
       >
         {split.core.map((stop: any, i: number) => {
-          const name = String(stop?.label || stop?.name || "").trim();
+          // The readable name leads; the one on the sign stands beneath it.
+          const { title: name, local: localName } = stopTitle(stop, lang);
           if (!name) return null;
           const routeNumber = routeStops.indexOf(stop) + 1;
-          const leg = routeNumber === 1 ? null : legForStop(stop);
-          const prevName = routeNumber > 1 ? String((split.core[i - 1] as any)?.label || (split.core[i - 1] as any)?.name || "").trim() : "";
+          const skipped = isSkipped(stop);
+          const leg = line.legs[i];
+          const prevName = coreName(line.active.filter((index) => index < i).at(-1) ?? -1);
           const pin = mapsPlaceUrl(stop, mapsPlaceContext);
+          const walkTo = mapsWalkToUrl(stop);
           const daypart = dayparts[i];
           const previousDaypart = i > 0 ? dayparts[i - 1] : "";
           const daypartHeading = daypart && daypart !== previousDaypart ? label(DAYPART_LABELS, daypart, lang) : null;
@@ -671,6 +721,8 @@ export default function StopLine({
           const about = visitContent ? null : normalizeStopAbout(stop);
           const teaser = rowTeaser(about, subtitle, lang);
           const significanceLabel = stopSignificanceLabel(stop, lang);
+          const visitFacts = stopVisitFactLines(stop, lang);
+          const reservationLabel = stopReservationLabel(stop, lang);
           const at = clock?.times[i] ?? null;
           const partialLabels = partialPreferenceLabels(stop, selected, lang);
           const matchedLabels = stopMatchedPreferences(stop, selected).map((key) => pickLabel(key, lang));
@@ -678,12 +730,16 @@ export default function StopLine({
           const hoursUnknown = stopHoursUnknown(stop);
           // The source's "closed that day" already says more than any arrival.
           // Beside a time that keeps the opening hour, "opens later" would contradict it.
-          const arrivalNote = (hoursClosed && hoursLabel) || (at && ["wait", "opens_later"].includes(stop?.arrival_hours?.status)) ? null : stopArrivalNote(stop, lang);
+          // Times counted anew are read against the hours anew, in the same words.
+          const arrivalNote = skipped ? null
+            : retimed ? (!at || hoursClosed || (currentIndex != null && i < currentIndex) ? null : stopArrivalNote({ ...stop, arrival_hours: retimed.hours[i] }, lang))
+            : (hoursClosed && hoursLabel) || (at && ["wait", "opens_later"].includes(stop?.arrival_hours?.status)) ? null : stopArrivalNote(stop, lang);
           const sourceLabel = stopSourceLabel(stop, lang);
           // The row badge already names the kind; the open stop repeats it only
           // when the row kept something else (a specific second-hand category).
           const panelKindLabel = placeDetails.kindLabel && placeDetails.kindLabel !== stopKindLabel ? placeDetails.kindLabel : null;
-          const behind = currentIndex != null && i < currentIndex;
+          const behind = currentIndex != null && i < currentIndex && !skipped;
+          const canSkip = street.today && !behind && i >= line.from && line.active.length > 1 && stopId(stop) !== "";
           const isCurrent = currentIndex === i;
           // The station: a 32px disc with a 3px edge inside a 44px target, as
           // the map draws its markers, so list and map read as one line. Ink
@@ -697,7 +753,7 @@ export default function StopLine({
             ? "border-parranda-ink bg-parranda-terracotta text-parranda-on-terracotta"
             : isCurrent
               ? "border-parranda-ember bg-parranda-paper text-parranda-ink shadow-[0_0_0_4px_rgb(var(--p-color-paper)),0_0_0_6px_rgb(var(--p-color-ember))]"
-              : behind
+              : behind || skipped
                 ? "border-parranda-line-firm bg-parranda-paper text-parranda-ink-meta"
                 : "border-parranda-ink bg-parranda-paper text-parranda-ink";
           // The ring plays once when progress reaches this station. It stays
@@ -733,6 +789,14 @@ export default function StopLine({
                 ? ` before:pointer-events-none before:absolute before:-right-2 before:bottom-0 before:left-12 before:rounded-parranda before:bg-parranda-fill-faint before:content-[''] ${backdropTop(legShown, laterDaypart)}`
                 : "")}
             >
+              {lunch?.before === i && lunchUrl && (
+                <p data-lunch="" className={`${dataLine} flex min-h-11 flex-wrap items-center gap-x-1.5 pl-14 pr-1${stale ? " opacity-45" : ""}`}>
+                  {t(`Lunchdags runt ${lunch.at}.`, `Lunchtime around ${lunch.at}.`)}
+                  <a href={lunchUrl} target="_blank" rel="noopener noreferrer" className={`${inlineLinkTarget} font-semibold underline underline-offset-2 hover:text-parranda-clay`}>
+                    {t("Sök lunch i närheten", "Find lunch nearby")}<span className="sr-only"> {t("i Google Maps", "in Google Maps")}</span>
+                  </a>
+                </p>
+              )}
               {legShown && leg && (
                 // Linje 2 board: the walk between stations as one quiet fact,
                 // "9 min · 700 m". Under a kilometre in metres, to the nearest
@@ -805,19 +869,21 @@ export default function StopLine({
                   </span>
                 </span>
                 <span className={"relative flex min-w-0 flex-1 flex-col gap-1 transition-opacity" + (stale ? " opacity-45" : "")}>
-                  <span className={"flex flex-wrap items-center gap-x-2 gap-y-1 pr-7 wrap-anywhere text-17 font-bold leading-tight " + (behind ? "text-parranda-ink-meta" : "text-parranda-ink")}>
+                  <span className={"flex flex-wrap items-center gap-x-2 gap-y-1 pr-7 wrap-anywhere text-17 font-bold leading-tight " + (behind || skipped ? "text-parranda-ink-meta" : "text-parranda-ink")}>
                     {name}
                     {/* Named by the change line above ("4 stops swapped"):
                         which ones are new, for as long as that line stands. */}
                     {isNewStation && (
                       <span className={statusChip("text-parranda-ink-soft")}>{t("Ny", "New")}</span>
                     )}
+                    {skipped && <span className={statusChip("text-parranda-ink-soft")}>{t("Hoppas över i dag", "Skipped today")}</span>}
                     {isCurrent && (
                       <span className={statusChip("text-parranda-ink")}>
                         {progress?.state === "at" ? t("Du är här", "You're here") : t("Nästa", "Next")}
                       </span>
                     )}
                   </span>
+                  {localName && <span data-local-name="" className="text-15 leading-snug text-parranda-ink-muted wrap-anywhere">{localName}</span>}
                   {/* What kind of place, at a glance: one meta line under the
                       name (sign + the stop's own kind). It is information, not
                       a control; the whole row stays the one disclosure. Kept
@@ -849,6 +915,14 @@ export default function StopLine({
                       {hoursLabel}
                     </span>
                   )}
+                  {!hoursClosed && !arrivalNote && !skipped && hoursWorthChecking(stop, dayDate) && (
+                    <span data-check-hours="" className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink-soft">
+                      <ClockIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+                      {new Date(`${dayDate}T00:00:00Z`).getUTCDay() === 0
+                        ? t("Söndag, och öppettiderna är okända. Kolla innan du går.", "A Sunday, and its hours are unknown. Check before you go.")
+                        : t("Måndag, och öppettiderna är okända. Kolla innan du går.", "A Monday, and its hours are unknown. Check before you go.")}
+                    </span>
+                  )}
                   {/* The day's arrival against the place's own hours, from the
                       planning estimate. A conflict the day could not resolve
                       stands in ink beside a clay clock, where it is seen
@@ -864,11 +938,19 @@ export default function StopLine({
                       {arrivalNote.text}
                     </span>
                   )}
+                  {/* A table that must be booked is lost unless it is read before
+                      setting out; the open stop names who says so. */}
+                  {reservationLabel && (
+                    <span data-stop-reservation="" className="type-data flex items-start gap-1.5 text-13 leading-snug text-parranda-ink">
+                      <CalendarIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+                      {reservationLabel}
+                    </span>
+                  )}
                   {/* The place before its facts: what it looks like and one
                       line of what it is. Opening the stop hands both over to
                       the panel, where they stand in full with their credits;
                       read aloud there, not as part of this button's name. */}
-                  {media && !expanded && <StopPhotoBand key={media.media_id} media={media} type={stop?.type} muted={behind} />}
+                  {media && !expanded && <StopPhotoBand key={media.media_id} media={media} type={stop?.type} muted={behind || skipped} />}
                   {!expanded && (teaser
                     ? <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className="mt-1 line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
                     : significanceLabel && <span data-stop-teaser="known" className="mt-1 text-15 leading-snug text-parranda-ink-soft">{significanceLabel}</span>)}
@@ -877,6 +959,9 @@ export default function StopLine({
                   className={"absolute right-1 top-3 h-3.5 w-3.5 transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
                 />
               </button>
+              {skipped && !expanded && (
+                <SkippedStop t={t} name={name} onUndo={() => { street.setSkipped(stopId(stop), false); rowRefs.current.get(stopKey)?.focus(); }} />
+              )}
               {expanded && (
                 // The open stop continues the stop's own column, like its
                 // name: the photo, what it is, what it does for the picks, its
@@ -895,7 +980,7 @@ export default function StopLine({
                       local day, never an "open now" claim. The walk into the
                       stop is already on the line above the row, read out with
                       where it starts. */}
-                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || significanceLabel || placeDetails.address || hoursLabel || hoursUnknown) && (
+                  {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0 || significanceLabel || placeDetails.address || hoursLabel || hoursUnknown || visitFacts.length > 0) && (
                     <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-13 leading-snug text-parranda-ink-soft">
                       {(panelKindLabel || matchedLabels.length > 0 || partialLabels.length > 0) && (
                         <>
@@ -922,10 +1007,22 @@ export default function StopLine({
                       {hoursUnknown && !hoursLabel && (
                         <span>{t("Öppettider saknas för den valda dagen", "Opening hours unavailable for the selected day")}</span>
                       )}
+                      {visitFacts.map(({ kind, text }) => (
+                        <Fragment key={text}>
+                          {kind === "access" ? <WheelchairIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />
+                            : <TicketIcon className="mt-px h-4 w-4 text-parranda-ink-meta" />}
+                          <span data-visit-fact={kind}>{text}</span>
+                        </Fragment>
+                      ))}
                     </div>
                   )}
-                  {(pin || website) && (
+                  {(walkTo || pin || website) && (
                     <div role="group" aria-label={t("Gå dit", "Go there")} className="flex flex-wrap gap-2">
+                      {walkTo && (
+                        <a href={walkTo} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "min-h-11 gap-1.5 px-3 text-13")}>
+                          <WalkIcon className="h-4 w-4" />{t("Gå hit", "Walk here")}<ExternalIcon className="h-3.5 w-3.5" />
+                        </a>
+                      )}
                       {pin && (
                         <a href={pin} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "min-h-11 px-4 text-13")}>
                           {t("Öppna i Maps", "Open in Maps")}<ExternalIcon className="h-3.5 w-3.5" />
@@ -989,6 +1086,13 @@ export default function StopLine({
                           {t("Ta bort", "Remove")}
                         </button>
                       </>
+                    )}
+                    {/* Not an edit of the day: a mark for today on this device. */}
+                    {(canSkip || skipped) && (
+                      <button type="button" onClick={() => street.setSkipped(stopId(stop), !skipped)} className={editQuiet}>
+                        {skipped ? <UndoIcon className="h-4 w-4" /> : <MinusIcon className="h-4 w-4" />}
+                        {skipped ? t("Ta med igen", "Put it back") : t("Hoppa över i dag", "Skip today")}
+                      </button>
                     )}
                     </div>
                   </div>
@@ -1151,7 +1255,14 @@ export default function StopLine({
         );
       })}
 
-      {finishLeg && (
+      {addPlace && (
+        // The line passes the row on its way on; a woven Live stop ends it.
+        <div className={"relative " + (split.woven.length === 0
+          ? "before:pointer-events-none before:absolute before:-top-7 before:bottom-0 before:left-[19px] before:w-1.5 before:bg-parranda-ember before:content-['']" : "mt-3")}>
+          {addPlace}
+        </div>
+      )}
+      {finishLeg && !isSkipped(routeStops.at(-1)) && (
         <p className={`${dataLine} flex min-h-8 flex-wrap items-center gap-x-1.5 pl-14`}>
           <WalkIcon className="h-3.5 w-3.5" />
           <span>{anchorIsPosition ? t(`Tillbaka till ${finishLeg.label}`, `Return to ${finishLeg.label}`) : t(`Till ${finishLeg.label}`, `To ${finishLeg.label}`)}</span>

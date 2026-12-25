@@ -42,7 +42,10 @@ test('recorded London supply reaches the engine and walking validation instead o
   }
   const route = result.days?.[0]?.primary_route;
   assert.ok(route,'the same 35 records / 21 admitted / twelve reservoir places support an actual walk');
-  assert.equal(route.main_stops.length,5,'Balanced uses the richer reservoir, without changing the recorded source facts');
+  // The recording starts at 16:17: two galleries, dinner and a view. A third
+  // gallery with no known hours would come after dinner, so the day ends there.
+  assert.equal(route.main_stops.length,4,'Balanced uses the richer reservoir, without changing the recorded source facts');
+  assert.ok(!['museum','gallery'].includes(route.main_stops.at(-1).type));
   assert.equal(experiment.eligibility.checks.geometry_coherence,'weak','do not relabel the 3.037 km diagnostic');
   assert.equal(experiment.walking_validation.valid,true);
   assert.ok(experiment.walking_validation.checks.total_walk_km > 0);

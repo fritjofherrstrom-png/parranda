@@ -7,10 +7,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MAX_PLANNER_PREFERENCES, normalizePreferencePriority } from "../../../../shared/planner-intent.mjs";
 import { CheckIcon, ChevronDownIcon, LocationIcon, UndoIcon } from "../shared/icons";
-import { buttonClass, choiceOff, choiceOn, compactPillTarget, controlTone, Eyebrow, inlineLinkTarget, noticeCard, panelCard, pressable, segmentClass, segmentGroup } from "../shared/ui";
+import { buttonClass, choiceOff, choiceOn, compactPillTarget, controlTone, Eyebrow, inlineLinkTarget, noticeCard, panelCard, pressable } from "../shared/ui";
+import { DayPicker, HoursPicker } from "../shared/WhenPicker";
+import { freezeComposeDateIso } from "../../lib/anywhere-payload.mjs";
+import type { DayWindow } from "../../../../shared/day-window.mjs";
 import type { Lang, Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
 import InterestChooser, { type InterestSelection } from "./InterestChooser";
+import { FOOD_NEEDS } from "../../../../shared/food-needs.mjs";
+import { readFoodNeeds } from "../../lib/food-needs.mjs";
+import { placeClock } from "../../lib/street-day.mjs";
+
+const FOOD_INTERESTS = ["food", "restaurants", "brunch", "cheap_eats", "coffee", "cafes", "bakeries"];
 
 type Option = { key: string; sv: string; en: string };
 type RhythmOption = Option & { noteSv: string; noteEn: string };
@@ -29,6 +37,10 @@ export default function AnchorCard({
   dayOffset,
   publishedDateLabel,
   activeDayOffset,
+  chosenDate,
+  dayWindow = null,
+  onSetHours,
+  placeTime = null,
   moodLabel,
   walkLabel,
   adjustOpen,
@@ -58,10 +70,17 @@ export default function AnchorCard({
   t: Translate;
   lang: Lang;
   anchorLabel: string;
-  dayOffset: 0 | 1;
+  dayOffset: number;
   /** H1 projection: a restored absolute day is not necessarily today/tomorrow. */
   publishedDateLabel?: string;
   activeDayOffset?: 0 | 1 | null;
+  /** The absolute date the controls stand on. */
+  chosenDate?: string;
+  /** The hours the traveller has; null when open. */
+  dayWindow?: DayWindow | null;
+  onSetHours?: (next: DayWindow | null) => boolean | void;
+  /** The place's own time context, for which hours of today are left. */
+  placeTime?: any;
   moodLabel: string;
   walkLabel: string;
   adjustOpen: boolean;
@@ -94,7 +113,7 @@ export default function AnchorCard({
     announce?: boolean;
   };
   /** Returns false when the tap changed nothing (that day is already the one asked for). */
-  onSetDay: (offset: 0 | 1) => boolean | void;
+  onSetDay: (offset: number) => boolean | void;
   rhythms: RhythmOption[];
   walkKey: string;
   /** Returns false when the tap changed nothing (that rhythm is already set). */
@@ -127,6 +146,8 @@ export default function AnchorCard({
     if (hasInterestSuggestion && document.activeElement === allInterestsButton.current) interestNotice.current?.focus();
   }, [hasInterestSuggestion]);
   const interestTrigger = useRef<HTMLButtonElement | null>(null);
+  const foodNeedsButton = useRef<HTMLButtonElement>(null);
+  const foodNeeds = readFoodNeeds();
   const returnInterestFocus = useRef(false);
   useEffect(() => {
     if (!interestChooserOpen && returnInterestFocus.current) {
@@ -153,6 +174,10 @@ export default function AnchorCard({
     if (!open) setInterestChooserOpen?.(false);
     setAdjustOpen(open);
   };
+  // Today at the place, once its clock is known: it may still be yesterday there.
+  const pickedDate = chosenDate ?? freezeComposeDateIso({ dayOffset });
+  const clockThere = placeClock(placeTime);
+  const pickedIsToday = pickedDate === (clockThere?.date ?? freezeComposeDateIso());
   // The control the reader just tapped carries the ring from the tap itself —
   // while its compose is still queued behind the debounce — until the new day
   // is on screen, so the wait is tied to the choice that caused it. The ring
@@ -225,7 +250,7 @@ export default function AnchorCard({
             {anchorLabel}
             <span className="font-medium text-parranda-ink-meta">
               {" · "}
-              {publishedDateLabel ?? (dayOffset === 0 ? t("idag", "today") : t("imorgon", "tomorrow"))}
+              {(activeDayOffset == null || dayOffset > 1 ? publishedDateLabel : null) ?? (dayOffset === 0 ? t("idag", "today") : t("imorgon", "tomorrow"))}
             </span>
           </span>
           <ChangePlaceLink t={t} lang={lang} onChangePlace={onChangePlace} />
@@ -363,7 +388,7 @@ export default function AnchorCard({
           </div>
 
           {interestChooserOpen && onApplyInterests ? (
-            <InterestChooser t={t} lang={lang} selected={selected} preferencePriority={preferencePriority}
+            <InterestChooser t={t} lang={lang} atFoodNeeds={interestTrigger.current === foodNeedsButton.current && interestTrigger.current !== null} selected={selected} preferencePriority={preferencePriority}
               handsBackChoice={parrandaChoosing}
               onCancel={closeInterestChooser}
               onApply={draft => {
@@ -420,6 +445,19 @@ export default function AnchorCard({
                 );
               })}
             </div>
+            {/* What the reader must be able to eat matters most when food is in the day. */}
+            {onApplyInterests && (foodNeeds.length > 0 || FOOD_INTERESTS.some(key => selected.includes(key))) && (
+              <button type="button" ref={foodNeedsButton} data-food-needs-entry=""
+                onClick={() => {
+                  interestTrigger.current = foodNeedsButton.current;
+                  setInterestChooserOpen?.(true);
+                }}
+                className="inline-flex min-h-11 self-start items-center gap-1 text-left text-13 font-semibold text-parranda-ink-muted underline underline-offset-2 transition-[color] duration-150 ease-out hover:text-parranda-ink">
+                {foodNeeds.length > 0
+                  ? t("Matbehov: ", "Food needs: ") + FOOD_NEEDS.filter(({ key }) => foodNeeds.includes(key)).map(need => need[lang].toLowerCase()).join(", ")
+                  : t("Lägg till matbehov, som vegetariskt", "Add food needs, such as vegetarian")}
+              </button>
+            )}
             {priority.length > 0 && onClearPriority && (
               <button
                 type="button"
@@ -436,13 +474,13 @@ export default function AnchorCard({
           <div className="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-8">
           <div className="flex flex-col gap-2">
             <Eyebrow tone="glow">{t("När", "When")}</Eyebrow>
-            <div className={segmentGroup} role="group" aria-label={t("Vilken dag", "Which day")}>
-              {([0, 1] as const).map((offset) => (
-                <button type="button" key={offset} aria-pressed={(activeDayOffset === undefined ? dayOffset : activeDayOffset) === offset} onClick={() => { if (onSetDay(offset) !== false) touch(`day:${offset}`); }} className={segmentClass((activeDayOffset === undefined ? dayOffset : activeDayOffset) === offset) + ring(`day:${offset}`)}>
-                  {offset === 0 ? t("Idag", "Today") : t("Imorgon", "Tomorrow")}
-                </button>
-              ))}
-            </div>
+            <DayPicker lang={lang} dateIso={chosenDate ?? freezeComposeDateIso({ dayOffset })}
+              onPick={(offset) => { if (onSetDay(offset) !== false) touch(`day:${offset}`); }}
+              ring={(offset) => ring(`day:${offset}`)} />
+            {onSetHours && (
+              <HoursPicker lang={lang} value={dayWindow} isToday={pickedIsToday} now={pickedIsToday ? clockThere?.clock ?? null : null}
+                onChange={(next) => { if (onSetHours(next) !== false) touch("hours"); }} ring={ring("hours")} />
+            )}
           </div>
 
           {/* Rhythm is day DENSITY on one three-step scale — Easy, Balanced,

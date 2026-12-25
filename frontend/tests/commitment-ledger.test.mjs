@@ -90,7 +90,7 @@ test("the way back is visible without opening anything", () => {
   assert.ok(ledgerBlock.includes("Start over without my choices"), "the ledger renders above the day, not inside Adjust");
   assert.ok(ledgerBlock.includes('role="status"'));
   assert.match(component, /\{!dayWithRoute && dayNotes\}/, "with no day on screen the notes stand in the page");
-  assert.match(component, /notes=\{dayNotes\}/, "with a day they stand beside its line");
+  assert.match(component, /notes=\{\(dayNotes \|\| tripNote\) && <>\{dayNotes\}/, "with a day they stand beside its line");
   // It must not sit inside the day block either: dismissing everything removes
   // the day, and that is exactly when the user needs the way back.
   assert.ok(!/showDay[\s\S]{0,200}excludedCount > 0/.test(component));

@@ -38,7 +38,9 @@ const { normalizeUserIntents, matchCandidateToIntent, STABLE_PLACE_INTEREST_ROLE
   exactInterestRepresentatives } = require("../candidates/intent-vocabulary");
 const { mapRecordToCandidate } = require('./external-open-provider');
 const { overtureTable } = require("./table-character");
+const { overtureVisitFacts } = require("./visit-facts");
 const { normalizePlaceDetails, OVERTURE_KINDS } = require('./place-details');
+const { evaluateOperationalViability } = require('./operational-viability');
 const { hasGreenspaceCareFacilityConflict } = require('./overture-greenspace-consistency');
 const { resolveCandidateIdentity, matchIdentity, mayMatch, createWikidataCache } = require('../candidates/entity-resolution');
 const {
@@ -334,6 +336,7 @@ function mapOvertureRow(row, { minConfidence = DEFAULT_MIN_CONFIDENCE } = {}) {
     operational_reasons: operational.reasons,
     ...(website ? { website } : {}),
     ...(details ? { place_details: details } : {}),
+    ...(overtureVisitFacts(row.category) ? { visit_facts: overtureVisitFacts(row.category) } : {}),
     ...(["restaurant", "street-food"].includes(mapping.type) && overtureTable(row.category) ? { table: overtureTable(row.category) } : {}),
   };
   return hasGreenspaceCareFacilityConflict(record) ? null : record;
@@ -508,13 +511,39 @@ function spreadAcrossWalkingReach(entries, { band }) {
   });
 }
 
-function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], limit = DEFAULT_LIMIT } = {}) {
+// Places a map draws and a directory only lists. One live day had a hotel named
+// after a park as its park, another a distillery's office as its wine bar. Where
+// the map has places of the kind close by, a directory row nobody else confirms
+// is not needed; where it has none, the row is still the best there is.
+const MAPPED_NEARBY_KM = 1.2;
+const GREEN = { types: ['park', 'garden'], mapped: 1 };
+const BAR = { types: ['bar', 'wine-bar', 'cocktail-bar'], mapped: 4 };
+const MAPPED_KINDS = [GREEN, BAR];
+
+function coveredByTheMap(record, primaryRecords) {
+  const kind = MAPPED_KINDS.find(({ types }) => types.includes(record.type));
+  if (!kind) return false;
+  let near = 0;
+  for (const primary of primaryRecords) {
+    if (kind.types.includes(primary?.type) && Number.isFinite(primary.lat) && Number.isFinite(primary.lng) &&
+        distanceKm(record, primary) <= MAPPED_NEARBY_KM &&
+        // A park that is gone or shut says nothing about the one that is not.
+        evaluateOperationalViability({ candidate: primary }).route_eligible !== false && ++near >= kind.mapped) return true;
+  }
+  return false;
+}
+
+function selectRecords(records, { anchor, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [], heldIds = [], limit = DEFAULT_LIMIT } = {}) {
   // Apply the same negative consistency checks to retained samples before they
   // can rank or lend corroboration. Keep stored facts and receipts unchanged.
   records = records.filter(record => !hasGreenspaceCareFacilityConflict(record) && !hasContradictoryFoodListing(record));
   const { retained, ambiguous } = corroborationSelection(records, corroborationRecords);
   const intents = normalizeUserIntents(requestedIntents).intents;
-  const entries = records.filter(record => !ambiguous.has(record.id)).map((record) => ({
+  // What the reader kept, or has in the day they are editing, stays theirs.
+  const held = new Set(heldIds);
+  const known = [...(corroborationRecords || []), ...(knownRecords || [])];
+  const entries = records.filter(record => !ambiguous.has(record.id) &&
+    (retained.has(record.id) || held.has(record.id) || !coveredByTheMap(record, known))).map((record) => ({
     record,
     ...intentMatch(record, intents),
     distance: distanceKm(anchor, record),
@@ -691,14 +720,14 @@ function createOvertureSource({
   }
 
   // The bounded output for one request. A failed acquisition stays failed.
-  function select(records, { lat, lng, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [] } = {}) {
+  function select(records, { lat, lng, requestedIntents = [], walkingTargetBand = null, corroborationRecords = [], knownRecords = [], heldIds = [] } = {}) {
     if (!Array.isArray(records) || records.source_error) return records;
     if (!validCoordinate(lat, lng)) return [];
     return attestPublicPlaceRecords(selectRecords(records, {
       anchor: { lat, lng },
       requestedIntents,
       walkingTargetBand,
-      corroborationRecords,
+      corroborationRecords, knownRecords, heldIds,
       limit: boundedLimit,
     }), 'overture');
   }

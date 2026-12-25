@@ -1,10 +1,11 @@
 const os = require("node:os");
 
 const { buildApp } = require("./server/app");
+const { coordinateTimezone } = require("./server/pulse-sources/coordinate-timezone");
 
 const port = Number(process.env.PORT || 8000);
 const host = process.env.HOST || "0.0.0.0";
-const app = buildApp();
+const app = buildApp({ timezoneOfCoordinates: coordinateTimezone });
 
 function getLocalNetworkUrls(portNumber) {
   return Object.values(os.networkInterfaces())

@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mountPlanner } from "./helpers/planner-harness.mjs";
 import { LAST_KEY, buildSavedEntry } from "../src/lib/anywhere-storage.mjs";
-import { buildAnywherePayload } from "../src/lib/anywhere-payload.mjs";
+import { buildAnywherePayload, isoDateFromOffset } from "../src/lib/anywhere-payload.mjs";
 import { buildCommitmentSnapshot } from "../src/lib/commitment-snapshot.mjs";
 import { anchorKey } from "../src/lib/recompose-retention.mjs";
 
+// Ahead of whoever runs this: a saved day whose date has passed is another case.
+const DATE = isoDateFromOffset(5);
 const pending = { status: "partial", reason: "bounded_lifecycle_snapshot", pending: 1, completed: 0, failed: 1 };
 const snapshot = {
-  days: [{ date: "2026-08-23", experimental_agnostic_route_applied: true,
+  days: [{ date: DATE, experimental_agnostic_route_applied: true,
     primary_route: { id: "__agnostic_compose__", main_stops: [
       { id: "a", label: "Museum", lat: 55.6, lng: 13, type: "museum", tags: [] },
       { id: "b", label: "Square", lat: 55.601, lng: 13, type: "museum", tags: [] },
@@ -20,7 +22,7 @@ const snapshot = {
   },
 };
 function saved(inputs = {}) {
-  const entry = buildSavedEntry({ place: "Testville", dateIso: "2026-08-23", savedAt: "2026-08-23T12:00:00Z",
+  const entry = buildSavedEntry({ place: "Testville", dateIso: DATE, savedAt: `${DATE}T12:00:00Z`,
     safeResponse: snapshot, classification: { status: "composed_limited", placeLabel: "Testville", limitations: [] },
     inputs: { place: "Testville", mode: "typed", selected: ["culture", "green"], walkKey: "full", dayOffset: 1, ...inputs } });
   entry.commitments = buildCommitmentSnapshot({ anchorKey: anchorKey({ place: "Testville" }), dayKey: entry.id,
@@ -72,7 +74,7 @@ test("restored typed snapshot updates its saved date, preferences, rhythm and sc
     await h.clock.advance(500);
     assert.equal(calls(h).length, 1, "the restored update must send a compose, not silently return");
     assert.deepEqual(calls(h)[0].body, buildAnywherePayload({ place: "Testville", placeSelection: "selected-testville",
-      dates: ["2026-08-23"], preferences: ["culture", "green"], dayRhythm: "full",
+      dates: [DATE], preferences: ["culture", "green"], dayRhythm: "full",
       pinnedCandidateIds: ["a"], excludedCandidateIds: ["excluded"] }));
   } finally { await h.unmount(); }
 });

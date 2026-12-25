@@ -145,7 +145,7 @@ function createAttestingCache(cache, expectedNamespace, attest) {
 }
 
 function createWikidataAttestingCache(cache, namespace) {
-  return namespace === 'wikidata-v2-lifecycle' ? createAttestingCache(cache, namespace, attestWikidataRecords) : cache;
+  return namespace === 'wikidata-v3-names' ? createAttestingCache(cache, namespace, attestWikidataRecords) : cache;
 }
 function createOsmAttestingCache(cache) {
   return createAttestingCache(cache, 'overpass', entry => {

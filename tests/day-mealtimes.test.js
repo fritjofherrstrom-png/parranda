@@ -43,10 +43,10 @@ test('mealtime never buys a longer walk than the order guard allows', () => {
 
 test('two tables in one mealtime count as one, and a stated hour is not second-guessed', () => {
   const two = [stop('a', 'restaurant', 12.57, ['food']), stop('b', 'restaurant', 12.571, ['food'])];
-  assert.deepEqual(createMealtimePolicy(two, { mealContext: at('18:00') }).score(two), [-1, 0]);
+  assert.deepEqual(createMealtimePolicy(two, { mealContext: at('18:00') }).score(two), [-1, 0, 0]);
   const late = [stop('a', 'restaurant', 12.57, ['food']), { ...stop('m', 'museum', 12.571, ['museums']),
     selected_day_hours: { status: 'known', windows: [{ opens: '10:00', closes: '21:00' }] } }];
-  assert.deepEqual(createMealtimePolicy(late, { mealContext: at('18:00') }).score(late), [0, 0]);
+  assert.deepEqual(createMealtimePolicy(late, { mealContext: at('18:00') }).score(late), [0, 0, 0]);
 });
 
 test('through the engine: a day built in the afternoon ends at the table, one built at noon has it at lunch', async () => {
@@ -152,4 +152,20 @@ test('an order that reaches every museum in time is chosen before one that leave
     { ...stop('c', 'museum', 12.572, ['museums']), ...hours('10:00', '16:00') }, { ...stop('table', 'restaurant', 12.576, ['food']), ...hours('11:00', '17:00') }];
   const result = order('13:00', day);
   assert.equal(result.stops.length, 4, result.stops.map(s => s.id).join());
+});
+
+test('a museum that publishes no hours is not left for after seven in the evening', () => {
+  const stops = [stop('table', 'restaurant', 12.570, ['food']), stop('m1', 'museum', 12.571, ['museums']), stop('m2', 'museum', 12.572, ['museums']),
+    stop('m3', 'museum', 12.573, ['museums']), stop('m4', 'museum', 12.574, ['museums'])];
+  const policy = createMealtimePolicy(stops, { mealContext: at('15:10') });
+  assert.ok(policy.atNight(stops).length > 0);
+  const result = order('15:10', stops);
+  assert.deepEqual(policy.atNight(result.stops), []);
+  assert.ok(result.stops.length >= 3 && result.stops.some(s => s.id === 'table'));
+  assert.equal(order('10:00', stops).stops.length, 5, 'a morning has room for all of them');
+});
+
+test('the reader\'s own late museum stays, and so does the only one', () => {
+  const evening = [stop('table', 'restaurant', 12.570, ['food']), stop('view', 'viewpoint', 12.571, ['scenic']), stop('bridge', 'bridge', 12.572, ['scenic']), stop('museum', 'museum', 12.573, ['museums'])];
+  assert.ok(order('19:30', evening).stops.some(s => s.id === 'museum'), 'nothing else covers culture');
 });

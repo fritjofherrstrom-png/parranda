@@ -34,11 +34,13 @@ const UPSTREAM_COST_PATHS = new Set([
   "/api/route-recommendations",
   "/api/geocode",
   "/api/place-suggestions",
+  "/api/day-place-search",
   "/api/city-pulse",
   "/api/live-events",
   "/api/place-details",
   "/api/blitz",
 ]);
+const PLACE_LOOKUP_PATHS = new Set(["/api/place-suggestions", "/api/day-place-search"]);
 
 // Prefix rules, each weighed on its own. `/media/` serves place photos from our
 // own origin (server/place-media/media-bytes.js): a cache hit costs nothing
@@ -236,7 +238,7 @@ function guardSettings(env = {}) {
 function createPublicAccessGuard({ env = process.env, now = () => Date.now() } = {}) {
   const settings = guardSettings(env);
   const limiter = createFixedWindowLimiter({ windowMs: settings.windowMs, max: settings.max, now });
-  // Prefix lookups have their own budget; typing must not spend day-composition allowances.
+  // Place lookups have their own budget; looking must not spend day-composition allowances.
   const suggestionLimiter = createFixedWindowLimiter({ windowMs: settings.windowMs, max: 60, now });
   const gate = createConcurrencyGate({ max: settings.maxConcurrent });
   const mediaLimiter = createFixedWindowLimiter({ windowMs: settings.windowMs, max: settings.mediaMax, now });
@@ -271,7 +273,7 @@ function createPublicAccessGuard({ env = process.env, now = () => Date.now() } =
       return;
     }
 
-    const verdict = (routed === '/api/place-suggestions' ? suggestionLimiter : limiter).check(clientKey(request, {
+    const verdict = (PLACE_LOOKUP_PATHS.has(routed) ? suggestionLimiter : limiter).check(clientKey(request, {
       mode: settings.identityMode,
       trustedHops: settings.trustedHops,
     }));

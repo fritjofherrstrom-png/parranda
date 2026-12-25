@@ -19,3 +19,11 @@ test("a regional holiday, a concert and a missing date say nothing", () => {
   assert.equal(holidayName("2027-05-03", { tonight: [holiday("Lokal", "2027-05-03", "regional"), { title: "Konsert", starts_on: "2027-05-03" }] }, "sv"), null);
   assert.equal(holidayName(undefined, {}, "sv"), null);
 });
+
+test("the planned country's own holiday is named in the reader's language before the source's", () => {
+  const live = { this_week: [holiday("Fête nationale", "2027-07-14")] };
+  assert.equal(holidayName("2027-07-14", live, "sv", "fr"), "Nationaldagen");
+  assert.equal(holidayName("2027-07-14", null, "en", "fr"), "National Day");
+  assert.equal(holidayName("2027-07-14", null, "sv", "se"), null);
+  assert.equal(holidayName("2027-07-14", live, "sv"), "Fête nationale");
+});

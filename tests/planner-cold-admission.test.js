@@ -37,7 +37,8 @@ for (const boundary of ['knowledge_only', 'closed_remaining_day', 'operator_clos
       return new Response(`<script type="application/ld+json">{"@type":"WebSite","name":"${row.name}"}</script><main><section><p>Monday, 10:00-18:00 Tuesday, 10:00-18:00 Wednesday, 10:00-18:00 Thursday, 10:00-18:00 Friday, 10:00-18:00 Saturday, Closed Sunday, Closed</p><a href="https://maps.google.com?daddr=Oak%20Street%2014">Directions</a></section></main>`,{headers:{'Content-Type':'text/html'}});
     }});
   const server=buildApp({openDataLoader:loader,eventSupply:null,reviewedPlaceSource:null,
-    clock:()=>new Date('2026-10-16T14:00:00Z'),
+    // Past the 10:00 closing, with the daytime left that museums without known hours need.
+    clock:()=>new Date('2026-10-16T09:30:00Z'),
     weatherProvider:async()=>({timezone_resolution:{timezone:'Europe/Berlin',timezone_source:'weather_provider_auto'}}),
     placeResolver:async()=>[{...anchor,label:'Controlled place',confidence:'high',provenance:'controlled_resolver'}],
   }).listen(0,'127.0.0.1');

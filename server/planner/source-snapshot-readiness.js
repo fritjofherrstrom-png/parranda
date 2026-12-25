@@ -26,7 +26,7 @@ function assessPlannerSourceSnapshot({ records, request, independentSupply = [],
   // local-day window as composition; without it only full-day closures apply.
   const day = new Date(`${selectedDate}T00:00:00Z`);
   const availabilityWindow = context?.timezoneKnown
-    ? buildLocalDayAvailabilityWindow({ requestedDate: selectedDate, nowLocalIso: context.now }) : null;
+    ? buildLocalDayAvailabilityWindow({ requestedDate: selectedDate, nowLocalIso: context.now, endMinute: context.endMinute }) : null;
   const window = availabilityWindow || { weekday: day.getUTCDay(), startMinute: 0, endMinute: 1440 };
   const result = buildEligibleCandidatePool(city, {
     date: selectedDate, preferences, origin, include_external_candidates: 1,

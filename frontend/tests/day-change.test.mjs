@@ -26,6 +26,13 @@ const labels = (lang) => ({
   dayLabel: (offset) => (offset === 0 ? (lang === "sv" ? "Idag" : "Today") : lang === "sv" ? "Imorgon" : "Tomorrow"),
 });
 
+test("a saved day opened a day later has not changed date", () => {
+  const stops = [stop("a", "A")];
+  const on = (dayOffset, dateIso, extra = {}) => ({ ...entry({ stops, km: 1, dayOffset, ...extra }), dateIso });
+  assert.equal(describeDayChange(on(1, "2026-12-26"), on(0, "2026-12-26", { walkKey: "calm" })).inputs.day, null);
+  assert.ok(describeDayChange(on(1, "2026-12-26"), on(2, "2026-12-28")).inputs.day);
+});
+
 test("a fuller day that changes the route names the inputs and counts the stops and distance", () => {
   const change = describeDayChange(
     entry({ stops: [stop("a", "Place a"), stop("b", "Place b")], km: 1.2 }),

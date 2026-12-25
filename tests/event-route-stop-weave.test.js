@@ -382,3 +382,18 @@ test("an event kept through a manual edit stays and says that the visit does not
   assert.equal(woven.applied, true, `blockers: ${woven.blockers}`);
   assert.equal(woven.result.days[0].primary_route.main_stops.at(-1).arrival_hours.status, "ended");
 });
+
+test("a concert after the hour the reader must be done never joins the day by itself", async () => {
+  // The event starts at 20:00 or later; the train leaves at 18:00.
+  const time = clockAt("12:00", { plan_end: "18:00" });
+  const refused = await weaveAt(NEAR_EVENT, time);
+  assert.deepEqual([refused.applied, refused.blockers], [false, ["event_after_day_end"]]);
+  assert.equal(refused.placeStructure.district_day.evening_event, NEAR_EVENT, "it stays a Live suggestion");
+  assert.equal((await weaveAt({ ...NEAR_EVENT, explicit_live_choice: true }, time)).applied, true, "one the reader chose stays");
+  assert.equal((await weaveAt(NEAR_EVENT, clockAt("12:00", { plan_end: "23:30" }))).applied, true);
+  const earlier = { ...NEAR_EVENT, id: "ev-early", starts_at: "2026-07-12T14:00:00Z", ends_at: "2026-07-12T16:00:00Z" };
+  const placeStructure = structureWith(NEAR_EVENT);
+  Object.defineProperty(placeStructure, MUSIC_ROUTE_ALTERNATIVES, { value: [earlier] });
+  const woven = await weaveEveningEventRouteStop({ result: agnosticResult(), placeStructure, time, start: START });
+  assert.equal(woven.result.days[0].primary_route.main_stops.at(-1).event_id, "ev-early", `blockers: ${woven.blockers}`);
+});

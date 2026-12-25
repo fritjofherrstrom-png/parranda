@@ -20,6 +20,10 @@ export declare function mapsPlaceUrl(
   placeContext?: string | null,
 ): string | null;
 
+export declare function mapsWalkToUrl(stop: { lat?: number; lng?: number } | null | undefined): string | null;
+export declare function mapsDirectionsToUrl(destination: { lat?: number; lng?: number } | string | null | undefined): string | null;
+export declare function mapsNearbyUrl(query: string): string;
+
 export declare function mapsWalkingRouteUrl(
   stops: Array<{ lat?: number; lng?: number }> | null | undefined,
   options?: {
@@ -79,3 +83,4 @@ export declare function primaryRouteStops(
     | null
     | undefined,
 ): MapStop[];
+export function mapsSearchNearStopUrl(query: string, stop: any): string | null;

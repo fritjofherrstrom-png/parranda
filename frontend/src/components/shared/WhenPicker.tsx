@@ -1,0 +1,97 @@
+/**
+ * Which day, and the hours the traveller has: today, tomorrow or any date up to
+ * a year ahead. The date is the device's own picker, laid over a segment that
+ * reads the chosen date back.
+ */
+import { useEffect, useState } from "react";
+import { MAX_DAYS_AHEAD, freezeComposeDateIso, isoDateFromOffset, offsetOfDate } from "../../lib/anywhere-payload.mjs";
+import { clockMinutes, normalizeDayWindow, type DayWindow } from "../../../../shared/day-window.mjs";
+import { segmentClass, segmentGroup } from "./ui";
+
+type Lang = "sv" | "en";
+
+const shortDate = (iso: string, lang: Lang) => new Intl.DateTimeFormat(lang === "sv" ? "sv-SE" : "en-GB", {
+  weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
+}).format(new Date(`${iso}T00:00:00Z`));
+
+export function DayPicker({ lang, dateIso, onPick, ring = () => "" }: {
+  lang: Lang;
+  /** The date chosen now. */
+  dateIso: string;
+  /** Days from today. */
+  onPick: (offset: number) => void;
+  ring?: (offset: number) => string;
+}) {
+  const t = (sv: string, en: string) => (lang === "sv" ? sv : en);
+  const offset = offsetOfDate(dateIso) ?? 0;
+  const other = offset < 0 || offset > 1;
+  // The landing is built once and read on any day: today's bounds are the reader's.
+  const [bounds, setBounds] = useState<{ min?: string; max?: string }>({});
+  useEffect(() => setBounds({ min: freezeComposeDateIso(), max: isoDateFromOffset(MAX_DAYS_AHEAD) }), []);
+  return (
+    <div className={segmentGroup} role="group" aria-label={t("Vilken dag", "Which day")}>
+      {[0, 1].map((value) => (
+        <button type="button" key={value} aria-pressed={offset === value} onClick={() => onPick(value)}
+          className={segmentClass(offset === value, "max-[359px]:px-3") + ring(value)}>
+          {value === 0 ? t("Idag", "Today") : t("Imorgon", "Tomorrow")}
+        </button>
+      ))}
+      <label className={`relative cursor-pointer whitespace-nowrap has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-parranda-ink ${segmentClass(other, "max-[359px]:px-3")}${other ? ring(offset) : ""}`}>
+        <span aria-hidden="true">{other ? shortDate(dateIso, lang) : t("Annan dag", "Another day")}</span>
+        <input
+          type="date"
+          aria-label={t("Välj datum", "Choose a date")}
+          {...bounds}
+          value={other ? dateIso : ""}
+          onClick={(event) => { try { event.currentTarget.showPicker?.(); } catch { /* the field itself still takes a typed date */ } }}
+          onChange={(event) => {
+            // A year half typed is a real date to the field, and no day to plan.
+            const picked = offsetOfDate(event.currentTarget.value);
+            if (picked !== null && picked >= 0 && picked <= MAX_DAYS_AHEAD) onPick(picked);
+          }}
+          className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-17 opacity-0"
+        />
+      </label>
+    </div>
+  );
+}
+
+const halfHours = (from: number, to: number) => Array.from({ length: Math.floor((to - from) / 30) + 1 }, (_, index) => {
+  const minute = from + index * 30;
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+});
+
+/** When the day may start and when the traveller must be done. Either may stay open. */
+export function HoursPicker({ lang, value, isToday, now = null, onChange, ring = "" }: {
+  lang: Lang;
+  value: DayWindow | null;
+  isToday: boolean;
+  /** The place's own clock when the day is today: hours already gone are no choice. */
+  now?: string | null;
+  onChange: (next: DayWindow | null) => void;
+  ring?: string;
+}) {
+  const t = (sv: string, en: string) => (lang === "sv" ? sv : en);
+  const gone = isToday ? clockMinutes(now) : null;
+  const start = value?.start ?? null, end = value?.end ?? null;
+  const set = (next: DayWindow) => onChange(normalizeDayWindow(next)
+    // A start moved past the end leaves the end open rather than an impossible day.
+    ?? normalizeDayWindow({ start: next.start === start ? null : next.start, end: next.end === end ? null : next.end }));
+  const field = (label: string, chosen: string | null, open: string, options: string[], pick: (value: string | null) => void) => (
+    <label className="flex min-w-0 flex-1 flex-col gap-1 text-13 font-semibold text-parranda-ink-muted">
+      {label}
+      <select value={chosen ?? ""} onChange={(event) => pick(event.currentTarget.value || null)}
+        className={`min-h-11 w-full rounded-parranda-btn bg-parranda-fill px-3 text-base text-parranda-ink ${chosen ? "font-bold" : ""}${ring}`}>
+        <option value="">{open}</option>
+        {(chosen && !options.includes(chosen) ? [chosen, ...options] : options).map((time) => <option key={time} value={time}>{time}</option>)}
+      </select>
+    </label>
+  );
+  return (
+    <div className="flex gap-2 sm:max-w-xs">
+      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(6 * 60, 21 * 60).filter((time) => gone === null || (clockMinutes(time) ?? 0) > gone), (next) => set({ start: next, end }))}
+      {field(t("Klar senast", "Done by"), end, t("Öppet slut", "Open"), halfHours(Math.max(8 * 60, (clockMinutes(start) ?? 0) + 60), 23 * 60 + 30)
+        .filter((time) => gone === null || (clockMinutes(time) ?? 0) >= gone + 60), (next) => set({ start, end: next }))}
+    </div>
+  );
+}

@@ -28,6 +28,7 @@
  */
 
 const { buildEngineContext } = require("../pulse-engine/context");
+const { SHORTEST_WINDOW, clockMinutes, normalizeDayWindow } = require("../../shared/day-window.mjs");
 const goldenHourGenerator = require("../pulse-engine/generators/golden-hour");
 const cityRhythmGenerator = require("../pulse-engine/generators/city-rhythm");
 const { interpretWeatherForDayflow } = require("../pulse-sources/weather-context-provider");
@@ -126,7 +127,7 @@ function resolveWeatherTimezone(weather) {
   };
 }
 
-function resolveTrustedTimezone({ trustedTimezone, weather }) {
+function resolveTrustedTimezone({ trustedTimezone, weather, coordinateTimezone = () => null }) {
   if (isValidIanaTimezone(trustedTimezone)) {
     return {
       timezone: trustedTimezone.trim(),
@@ -142,6 +143,14 @@ function resolveTrustedTimezone({ trustedTimezone, weather }) {
       ...weatherTimezone,
       timezoneKnown: true,
     };
+  }
+
+  // A date beyond the forecast has no weather answer to read a zone from. The
+  // zone's own published boundary around the coordinates still says which it is.
+  const zone = coordinateTimezone();
+  if (isValidIanaTimezone(zone)) {
+    return { timezone: zone.trim(), timezoneKnown: true,
+      timezoneSource: "coordinate_boundary", timezoneTrust: "coordinate_boundary" };
   }
 
   return {
@@ -164,6 +173,8 @@ async function resolveAgnosticContext({
   clock = null,
   lang = "en",
   cityLabel = "Nearby",
+  dayWindow = null,
+  timezoneOfCoordinates = null,
 } = {}) {
   const lat = coords ? Number(coords.lat) : NaN;
   const lng = coords ? Number(coords.lng) : NaN;
@@ -206,6 +217,8 @@ async function resolveAgnosticContext({
   const { timezone, timezoneKnown, timezoneSource, timezoneTrust } = resolveTrustedTimezone({
     trustedTimezone,
     weather,
+    coordinateTimezone: () => typeof timezoneOfCoordinates === "function" && Number.isFinite(lat) && Number.isFinite(lng)
+      ? timezoneOfCoordinates(lat, lng) : null,
   });
 
   // --- Time (tz-gated) ---
@@ -213,6 +226,7 @@ async function resolveAgnosticContext({
   let timeBand = null;
   let nowIso = null;
   let requestedDateIsToday = null;
+  let plan = { start: null, end: null };
   let computedSignals = [];
   // An injected clock that cannot be read leaves the local time unknown; it
   // never falls back to the wall clock.
@@ -231,6 +245,7 @@ async function resolveAgnosticContext({
       cityNow = engineContext.cityNow;
       nowIso = `${cityNow.isoDate}T${pad2(cityNow.hour)}:${pad2(cityNow.minute)}:00`;
       requestedDateIsToday = cityNow.isoDate === date;
+      plan = planningWindow(dayWindow, date, nowIso);
       if (requestedDateIsToday) {
         timeBand = resolveTimeBandFromHour(cityNow.hour);
         // These signals describe the current local moment. A future/past
@@ -246,6 +261,7 @@ async function resolveAgnosticContext({
       timeBand = null;
       nowIso = null;
       requestedDateIsToday = null;
+      plan = { start: null, end: null };
       computedSignals = [];
     }
   }
@@ -276,6 +292,10 @@ async function resolveAgnosticContext({
       now: nowIso,
       time_band: timeBand,
       requested_date_is_today: timezoneKnown ? requestedDateIsToday : null,
+      // The traveller's own hours, when they still apply. `now` stays the clock's.
+      ...(plan.start ? { plan_date: date, plan_start: plan.start } : {}),
+      ...(plan.end ? { plan_end: plan.end } : {}),
+      ...(plan.endPassed ? { plan_end_passed: plan.endPassed } : {}),
     },
     weather: { status: weatherStatus, read: weatherRead },
     computed_signals: computedSignals,
@@ -290,15 +310,51 @@ async function resolveAgnosticContext({
     },
   };
 
+  // The plan's own clock: the traveller's start when they chose one, else now.
+  const planned = plan.start ? Number(plan.start.slice(0, 2)) : null;
   return {
     weather,
-    hour: requestedDateIsToday && cityNow ? cityNow.hour : null,
-    now: nowIso,
-    timeBand,
+    hour: planned ?? (requestedDateIsToday && cityNow ? cityNow.hour : null),
+    now: plan.start ? `${date}T${plan.start}:00` : nowIso,
+    endMinute: clockMinutes(plan.end),
+    timeBand: planned === null ? timeBand : resolveTimeBandFromHour(planned),
     timezoneKnown,
-    timeAppliesToRequestedDate: requestedDateIsToday === true,
+    timeAppliesToRequestedDate: requestedDateIsToday === true || plan.start !== null,
     contextBlock,
   };
+}
+
+const clockLabel = minute => `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}`;
+
+/**
+ * The traveller's window as it applies to this date. A start that has passed
+ * today gives way to now; an end that has passed is no end. An end alone says
+ * nothing about the start: the day is planned from the usual one
+ * (mealtimes.js), and nobody is told they said it.
+ */
+function planningWindow(value, date, nowIso) {
+  const window = normalizeDayWindow(value);
+  const open = { start: null, end: null };
+  if (!window || typeof nowIso !== "string" || date < nowIso.slice(0, 10)) {
+    // The reader's today may be the place's yesterday.
+    return window?.end && typeof nowIso === "string" ? { ...open, endPassed: window.end } : open;
+  }
+  const today = nowIso.slice(0, 10) === date;
+  const now = Number(nowIso.slice(11, 13)) * 60 + Number(nowIso.slice(14, 16));
+  const end = clockMinutes(window.end);
+  const asked = clockMinutes(window.start);
+  const start = asked !== null && !(today && asked <= now) ? asked : null;
+  const fits = end !== null && (start === null && !today || end - (start ?? now) >= SHORTEST_WINDOW / 2);
+  return { start: start === null ? null : clockLabel(start), end: fits ? window.end : null,
+    // Said, never dropped in silence: the reader still sees the hour they chose.
+    ...(end !== null && !fits ? { endPassed: window.end } : {}) };
+}
+
+/** `{ date, nowLocalIso, endMinute }` for the planned day, from the context's time block; null when it has no start. */
+function planningClock(time) {
+  if (time?.timezone_known !== true || (time.requested_date_is_today !== true && !time.plan_start)) return null;
+  const nowLocalIso = time.plan_start ? `${time.plan_date}T${time.plan_start}:00` : String(time.now || "");
+  return { date: nowLocalIso.slice(0, 10), nowLocalIso, endMinute: clockMinutes(time.plan_end) };
 }
 
 /**
@@ -330,6 +386,7 @@ function collectInfluenceReasons(plannerRoles, candidateCombination) {
 
 module.exports = {
   resolveAgnosticContext,
+  planningClock,
   collectInfluenceReasons,
   defaultWeatherProvider,
   isValidIanaTimezone,

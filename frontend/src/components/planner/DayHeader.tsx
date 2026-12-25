@@ -14,6 +14,7 @@ import { busyButton, buttonClass, Eyebrow, inlineLinkTarget, labelChip } from ".
 import { pickLabel, type Lang, type Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
 import { dayIdea } from "../../lib/day-idea.mjs";
+import { offsetOfDate } from "../../lib/anywhere-payload.mjs";
 import { daySummary } from "../../lib/day-summary.mjs";
 
 type RoutePart = WalkingRoutePart;
@@ -39,6 +40,8 @@ const WEATHER_ICONS: Record<string, typeof SunIcon> = {
 };
 // Match the provider's fresh-cache window (server/weather.js). Saved answers
 // keep their original observation time; restoring one cannot renew its weather.
+// Beyond this no forecast is worth planning by.
+const FORECAST_DAYS = 15;
 const FORECAST_FRESH_MS = 30 * 60 * 1000;
 
 function selectedDate(value: string | null | undefined): Date | null {
@@ -200,6 +203,7 @@ export default function DayHeader({
   rechecking = false,
   restoredAt,
   canUpdateSaved = true,
+  rebuildSavedLabel,
   resolveAndRun,
 }: {
   t: Translate;
@@ -246,6 +250,8 @@ export default function DayHeader({
   rechecking?: boolean;
   restoredAt: string | null;
   canUpdateSaved?: boolean;
+  /** A saved day whose date has passed is rebuilt for today, and says so. */
+  rebuildSavedLabel?: string;
   resolveAndRun: () => void;
 }) {
   // The day's facts as quiet chips: how far, how many stops and the selected
@@ -288,6 +294,7 @@ export default function DayHeader({
   const weatherChip = forecastFresh && displayedDate && weatherSummary?.date === date && weatherSummary?.stale === false && Number.isFinite(weatherSummary?.max_temp)
     ? `${Math.round(weatherSummary.max_temp)}°`
     : null;
+  const farAhead = !weatherChip && displayedDate !== null && (offsetOfDate(date) ?? 0) > FORECAST_DAYS;
   // The parent temporarily omits source notes while updating. They still
   // describe the held day, and its focused update action must stay mounted.
   const previousShortfall = useRef(sourceShortfall);
@@ -386,7 +393,7 @@ export default function DayHeader({
             {t("Sparad dag", "Saved day")} · {new Date(restoredAt).toLocaleDateString(lang === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", year: "numeric" })} —{" "}
             {canUpdateSaved ? (
               <button type="button" onClick={() => resolveAndRun()} className={`${inlineLinkTarget} font-semibold underline underline-offset-2 hover:text-parranda-clay`}>
-                {t("bygg om för färska events", "rebuild for fresh events")}
+                {rebuildSavedLabel ?? t("bygg om för färska events", "rebuild for fresh events")}
               </button>
             ) : (
               <span>{t("Den sparade dagen kan inte uppdateras säkert. ", "We cannot safely update this saved day. ")}
@@ -472,6 +479,12 @@ export default function DayHeader({
             {/* Said to assistive tech with the picks (PickSummary). */}
             {pace && <span aria-hidden="true">{weatherChip ? ` ${pace}.` : displayedDate ? ` · ${pace}` : pace}</span>}
           </p>
+          {farAhead && (
+            <p data-far-ahead="" className="text-13 leading-snug text-parranda-ink-muted">
+              {t("Så långt fram finns ingen väderprognos, och få evenemang är publicerade. Titta igen när dagen närmar sig.",
+                "This far ahead there is no weather forecast, and few events are listed yet. Look again closer to the day.")}
+            </p>
+          )}
         </div>
         {/* The day's character from its published places, said once and
             quietly under the facts: "Culture, food and history. From
@@ -533,6 +546,7 @@ export function DayActions({
   routeEndLabel,
   saveDay,
   isSaved,
+  nextDayHref = null,
   canShare,
   shareDay,
   shareCopied,
@@ -545,6 +559,7 @@ export function DayActions({
   sharingNote = null,
   sharePendingNote = null,
   saveError = null,
+  copyText = null,
 }: {
   t: Translate;
   routeParts: RoutePart[];
@@ -552,6 +567,8 @@ export function DayActions({
   routeEndLabel: (end: RouteEnd) => string;
   saveDay: () => void;
   isSaved: boolean;
+  /** Plans the next free date around the same place, once this day is saved. */
+  nextDayHref?: string | null;
   canShare: boolean;
   shareDay: () => void;
   shareCopied: boolean;
@@ -567,6 +584,8 @@ export function DayActions({
   sharePendingNote?: ReactNode;
   /** The day could not be saved on this device; shown under Save. */
   saveError?: ReactNode;
+  /** The day as plain text: beside Share, or in its place when there is no link. */
+  copyText?: ReactNode;
 }) {
   // Share leaves the row when the day stops being shareable (a published
   // link can lapse while the day is open). If it held focus then, focus
@@ -735,7 +754,13 @@ export function DayActions({
             {sharePendingNote}
           </p>
         )}
+        {copyText}
       </div>
+      {nextDayHref && (
+        <a href={nextDayHref} data-next-day="" className={buttonClass("quiet", "min-h-11 self-start px-0 text-15 underline underline-offset-2")}>
+          {t("Planera en dag till här", "Plan another day here")}
+        </a>
+      )}
       {/* One live region, always mounted, so the note is announced when
           Share answers or becomes unavailable while the day is open (a status
           region, as before this layout). Empty, it takes no room. */}

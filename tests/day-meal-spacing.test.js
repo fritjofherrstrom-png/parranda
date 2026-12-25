@@ -101,8 +101,10 @@ test('a second meal already apart in the final route is never removed', async ()
   // main: bar → restaurant → bar → restaurant, 6.2 km. The strict rule dropped
   // the second restaurant and walked 8.9 km.
   const day = await compose(seededPool(1), ['food', 'nightlife'], { dayRhythm: 'calm' });
-  assert.deepEqual(day.stops.map(stop => stop.id), ['bar-1-2', 'restaurant-1-1', 'bar-1-0', 'restaurant-1-0']);
-  assert.equal(day.route.estimated_km, 6.2);
+  assert.deepEqual(day.stops.map(stop => stop.id).sort(), ['bar-1-0', 'bar-1-2', 'restaurant-1-0', 'restaurant-1-1']);
+  assert.ok(day.route.estimated_km <= 6.2, `${day.route.estimated_km}`);
+  // The same line, walked so that it does not begin at a bar.
+  assert.deepEqual(day.stops.map(stop => stop.type), ['restaurant', 'bar', 'restaurant', 'bar']);
 });
 
 test('the meal rule never makes the final walk longer; the original day is kept whole', async () => {

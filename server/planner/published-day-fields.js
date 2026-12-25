@@ -12,6 +12,7 @@ const { parsePlaceRef } = require('../place-candidates/place-ref');
 const { venueMentionsMatchPlace } = require('../place-candidates/venue-mentions');
 const { isApprovedVenueArticleUrl } = require('../place-candidates/venue-mention-policy');
 const { CANONICAL_INTENTS } = require('../candidates/intent-vocabulary');
+const { VISIT_FACT_VALUES } = require('../place-candidates/visit-facts');
 const MAX_BYTES = 1048576;
 // Additional projector policy, NOT source cardinality caps. Refuse, never cut.
 const MAX_NODES = 100000;
@@ -47,12 +48,13 @@ const fields = {
     retained_candidate_ids: r(array('editId',0,6)), target_stop_count: r('count'), slot_index: r('count'),
     replacement_preference: rule(preference,true,true),
     removed_candidate_ids: r(array('editId',0,12)), preserve_retained: o('bool'), release_extent: o('bool') },
-  AcknowledgedIntent: { dateIso: r('date'), place: r('label500'), placeLabel: r('label500'), placeRef: r('placeRef'), mode: r(enumeration('typed')),
+  DayWindow: { start: rule('clock',true,true), end: rule('clock',true,true) },
+  AcknowledgedIntent: { dayWindow: o('DayWindow'), dateIso: r('date'), place: r('label500'), placeLabel: r('label500'), placeRef: r('placeRef'), mode: r(enumeration('typed')),
     selected: r(preferences),
     preferencePriority: o(preferences),
     walkKey: r(enumeration('calm','balanced','full','free')), dayEdit: o('RequestEdit'), excludedCandidateIds: r(array('editId',0,53)),
     pinnedCandidateIds: r(array('candidateInputId',0,12)), liveEventChoices: r(array('LiveChoice',0,52)) },
-  InputIntent: { dateIso: r('date'), preferences: r(preferences),
+  InputIntent: { dayWindow: rule('DayWindow',false,true), dateIso: r('date'), preferences: r(preferences),
     preferencePriority: r(preferences),
     dayRhythm: r(enumeration('calm','balanced','full','free')), excludedCandidateIds: r(array('editId',0,53)),
     pinnedCandidateIds: r(array('candidateInputId',0,12)), liveEventChoices: r(array('LiveChoice',0,52)), dayEdit: rule('RequestEdit',true,true) },
@@ -97,15 +99,21 @@ const fields = {
     display_group_kind: n(enumeration('source_program')), occurrences: o(array('Event')), preference_match: n(enumeration('strong','partial','none','unrequested')),
     requested_preferences: n(array('string')), matched_preferences: n(array('string')), partial_preferences: n(array('string')),
     missing_preferences: o(array('string')), highlight_reason: n('string'), license: n('string'), trust_level: n('string'), timing_relevance: n('string') },
-  Stop: { id: r('editId'), place_id: n('string'), candidate_id: n('string'), label: r('label500'), name: n('string'),
+  ReadableName: { sv: o('label500'), en: o('label500') },
+  Stop: { id: r('editId'), place_id: n('string'), candidate_id: n('string'), label: r('label500'), name: n('string'), readable_name: o('ReadableName'),
     is_live_event: o('bool'), event_id: n('string'), live_occurrence_id: n('liveId'), live_choice_eligible: o('bool'),
     starts_at: n('instant'), ends_at: n('instant'), starts_on: n('date'), ends_on: n('date'), occurrence_date: n('date'), time_window: n('TimeWindow'), timezone: n('string'),
     lat: r('lat'), lng: r('lng'), type: n('string'), area: n('string'), address: n('string'), daypart: n('string'),
     covered_preferences: n(array('string')), partial_preferences: n(array('string')), missing_preferences: n(array('string')),
     candidate_status: n(CANDIDATE_STATUS), weather_reasons: o(array(WEATHER_REASON,0,6)),
     source: n('StopSource'), trust: n('Trust'), provisional: o('bool'), origin: n('string'), website: n('shortUrl'),
-    place_details: n('PlaceDetails'), significance: o('Significance'), local_kitchen: o('bool'), visit_content: o('VisitContent'), selected_day_hours: n('SelectedHours'), provenance: n('Provenance'),
+    place_details: n('PlaceDetails'), significance: o('Significance'), local_kitchen: o('bool'), visit_facts: o('VisitFacts'), visit_content: o('VisitContent'), selected_day_hours: n('SelectedHours'), provenance: n('Provenance'),
     wikidata_id: n('qid'), media: o('StopMedia'), subtitle: o('StopSubtitle'), about: o('StopAbout') },
+  // Practical facts of a place with the source that stated each one. The
+  // reader's own food needs are not among them and never leave their device.
+  VisitFacts: Object.fromEntries(Object.keys(VISIT_FACT_VALUES).map(key => [key, o('VisitFact:'+key)])),
+  ...Object.fromEntries(Object.entries(VISIT_FACT_VALUES).map(([key, values]) =>
+    ['VisitFact:'+key, { value: r(enumeration(...values)), source: r('label500') }])),
   // Same key order as server/place-media/hydrate.js builds them, so a shared
   // day serialises exactly like the live one.
   StopMedia: { version: r(enumeration(1)), kind: r(enumeration('photo')), media_id: r('mediaId'), width: r('count'), height: r('count'),
@@ -140,7 +148,7 @@ const fields = {
   Day: { date: r('date'), primary_route: rule('PrimaryRoute',true,true), experimental_agnostic_route_applied: o('bool'),
     experimental_agnostic_day: o('bool'), source: o('string'), manual_empty_day: o('bool'), dayflow_context: n('Dayflow'), weather_summary: n('DayWeatherSummary') },
   IntakeResolved: { label: r('label500'), place_ref: r('placeRef'), confidence: r('string'), provenance: n('string'), attribution: n('string'),
-    license: n('string'), timezone: n('string') },
+    license: n('string'), timezone: n('string'), country_code: o('string') },
   Intake: { mode: r(enumeration('place')), status: r(enumeration('resolved')), resolved: r('IntakeResolved') },
   Promotion: { readiness: r('string'), promote: r('bool'), qualifying_caps: r(array('string')), disqualifying_caps: r(array('string')),
     unmet_requested_intents: r(array('string')), reasons: r(array('string')), blocked_caps: r(array('string')) },
@@ -153,7 +161,7 @@ const fields = {
     primary_collection: n('loaderToken'), primary_collection_reason: n('loaderToken') },
   SourceStatus: { status: r('string'), error: n('loaderToken'), collection: n('Collection') },
   ContextTime: { timezone: n('string'), timezone_known: o('bool'), timezone_source: n('string'), timezone_trust: n('string'), status: n('string'),
-    now: n('localDateTime'), time_band: n('string'), requested_date_is_today: n('bool') },
+    now: n('localDateTime'), time_band: n('string'), requested_date_is_today: n('bool'), plan_date: o('date'), plan_start: o('string'), plan_end: o('string'), plan_end_passed: o('string') },
   ContextWeatherProvenance: { signal_type: o('string'), source: o('string'), stale: o('bool') },
   ContextWeatherRead: { provenance: o('ContextWeatherProvenance') },
   ContextWeather: { status: o('string'), read: n('ContextWeatherRead') },

@@ -23,6 +23,8 @@ import { dayStationLine } from "../lib/day-summary.mjs";
 import { landingPageCopy } from "../lib/page-copy.mjs";
 import AppBar from "./shared/AppBar";
 import { ChevronRightIcon, CrosshairIcon } from "./shared/icons";
+import { DayPicker } from "./shared/WhenPicker";
+import { freezeComposeDateIso } from "../lib/anywhere-payload.mjs";
 import { busyButton, buttonClass, dataLine, pressRow } from "./shared/ui";
 
 type Lang = "sv" | "en";
@@ -110,6 +112,9 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, []);
+  // The day the first plan is for: a trip is planned before it starts.
+  const [dayOffset, setDayOffset] = useState(0);
+  const day = () => (dayOffset === 0 ? null : dayOffset === 1 ? "1" : freezeComposeDateIso({ dayOffset }));
   const inputRef = useRef<HTMLInputElement | null>(null);
   // The registry is injected by Express at serve time, so the STATIC BUILD
   // cannot see it: prerendering finds no cities and emits no curated section,
@@ -175,8 +180,8 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     // Every selected suggestion uses the shared any-place intake, including
     // registered cities. Keep its receipt bound to the qualified query.
     const route = selectedPlace
-      ? routeForInput({}, selectedPlace.query, lang, { placeRef: selectedPlace.place_ref ?? null })
-      : routeForInput(registry, value, lang);
+      ? routeForInput({}, selectedPlace.query, lang, { placeRef: selectedPlace.place_ref ?? null, day: day() })
+      : routeForInput(registry, value, lang, { day: day() });
     if (selectedPlace) storePlaceChoice({ place: selectedPlace.query, selection: selectedPlace.selection_id, label: selectedPlace.query });
     // Empty submit isn't a dead end: focus the field so the next keystroke lands
     // where it should (the CTA stays visually live rather than reading as broken).
@@ -197,7 +202,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     try {
       const coords = await requestPosition();
       storeAnchorCoords(coords);
-      window.location.href = `/anywhere?anchor=near&planner=open&lang=${lang}`;
+      window.location.href = `/anywhere?anchor=near&planner=open${dayOffset ? `&day=${day()}` : ""}&lang=${lang}`;
     } catch (reason) {
       setLocating(false);
       setGeoIssue((reason as { code?: string } | null)?.code === "denied" ? "denied" : "unavailable");
@@ -246,6 +251,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
               {t("Bygg min dag", "Build my day")}
             </button>
           </form>
+          <DayPicker lang={lang} dateIso={freezeComposeDateIso({ dayOffset })} onPick={setDayOffset} />
 
           {/* The second way in, in words: a quiet button under the field, its
               mark in ink (ember is the route's). What it does is its

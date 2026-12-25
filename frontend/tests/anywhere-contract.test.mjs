@@ -193,8 +193,10 @@ test("route/Pulse hierarchy: a woven event is a route EXTENSION with exactly one
   assert.match(anywherePlannerSource, /Live in your route/);
   // "Live in your route" says it was added; no second sentence repeats it.
   assert.doesNotMatch(anywherePlannerSource, /Tillagt till dagens rutt|Added to today's route/);
-  // ...stays in the complete Google Maps route (FULL stop order, not the split)...
-  assert.match(anywherePlannerSource, /mapsWalkingRouteParts\([\s\S]{0,80}routeStops,[\s\S]{0,180}origin: routeOrigin/);
+  // ...stays in the complete Google Maps route (FULL stop order, not the split;
+  // only a stop the reader skips today is left out)...
+  assert.match(anywherePlannerSource, /mapsWalkingRouteParts\([\s\S]{0,80}stopsToWalk,[\s\S]{0,180}origin: routeOrigin/);
+  assert.match(anywherePlannerSource, /street\.skipped\.size \? routeStops\.filter\([^\n]*\) : routeStops/);
   // ...and the old duplicated presentations are gone (the "And tonight" card and
   // the woven-claim line no longer exist anywhere).
   assert.doesNotMatch(anywherePlannerSource, /Och ikväll|And tonight/);
@@ -651,7 +653,9 @@ test("adjustments collapse to a summary and re-compose themselves — no submit 
   assert.match(anywherePlannerSource, /\}, 400\);/);
   // The panel says so where it starts: there is nothing to submit.
   assert.match(anywherePlannerSource, /t\("Dagen byggs om direkt när du ändrar\.", "The day rebuilds as you change it\."\)/);
-  assert.equal((anywherePlannerSource.match(/type="submit"/g) || []).length, 0, "no second entry submit, even without an anchor");
+  // The search for a place to add submits a name, never the day.
+  const besideAddPlace = anywherePlannerSource.replace(componentSource("planner/AddPlace.tsx"), "");
+  assert.equal((besideAddPlace.match(/type="submit"/g) || []).length, 0, "no second entry submit, even without an anchor");
 });
 
 test("saving a live day does not freeze its adjustment controls as a restored snapshot", () => {

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fixture = require("./fixtures/overture-category-conflict-20261028.json");
 const { mapOvertureRow, createOvertureSource } = require("../server/place-candidates/overture-source");
+const { hasContradictoryFoodListing } = require("../server/place-candidates/overture-category-consistency");
 const { matchCandidateToIntent } = require("../server/candidates/intent-vocabulary");
 const { mapRecordToCandidate } = require("../server/place-candidates/external-open-provider");
 const { scoreCandidateFit } = require("../server/candidates/fit-scorer");
@@ -69,4 +70,15 @@ test("the consistency check covers eating/drinking types without vetoing a provi
   const monument = mapOvertureRow(raw({ ...fields, category: "monument", category_hierarchy: ["monument"] }));
   assert.equal(monument.type, "monument", "the source category, not a name inference, still owns positive classification");
   assert.equal(matchCandidateToIntent(monument, "food").level, "none");
+});
+
+test('an office by its name and its own address is no table', () => {
+  const listed = (name, website, type = 'restaurant') => hasContradictoryFoodListing({ name, type, website });
+  assert.equal(listed('Cazorla Abogados', 'http://www.cazorlaabogados.com/'), true);
+  assert.equal(listed('Advokatbyrån Norr', 'https://advokatbyran-norr.example/'), true);
+  assert.equal(listed('Tandläkare Holm', 'https://www.tandlakare-holm.example/', 'cafe'), true);
+  assert.equal(listed('Cazorla Abogados', 'https://example.com/cazorla'), false, 'a name alone says too little');
+  assert.equal(listed('Cazorla Abogados', null), false);
+  assert.equal(listed('Taberna Los Abogados', 'https://losabogados.example/'), false, 'a tavern says so itself');
+  assert.equal(listed('Bar Los Abogados', 'https://barlosabogados.example/'), false, 'it says that it is a bar');
 });

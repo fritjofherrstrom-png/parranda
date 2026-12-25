@@ -86,6 +86,7 @@ function projectPublishedDay(input = {}) {
       if (!applied) return null;
       acknowledged.dayEdit = applied;
     } else if (experiment.day_edit) return null;
+    if (intent.dayWindow) acknowledged.dayWindow = { ...intent.dayWindow };
     if (intent.preferencePriority.length) acknowledged.preferencePriority = [...intent.preferencePriority];
     const stops = day.primary_route?.main_stops || [];
     if (!isDeepStrictEqual(experiment.pinned_candidates,

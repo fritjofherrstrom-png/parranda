@@ -85,6 +85,8 @@ export function navigationAddress(entry, { lang = 'en', readOnly = false, pathna
     dayEdit: input.dayEdit,
     invalidDayEdit: input.invalidDayEdit,
     dayOffset: input.dayOffset,
+    dateIso: entry.dateIso,
+    dayWindow: input.dayWindow,
     walkKey: input.walkKey,
     lang,
   }));

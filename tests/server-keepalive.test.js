@@ -41,6 +41,7 @@ function startEntrypoint(t, env = {}) {
           en0: [{ family: "IPv4", internal: false, address: "192.0.2.10" }],
         }),
       };
+      if (id === "./server/pulse-sources/coordinate-timezone") return { timezoneOfCoordinates: () => null };
       assert.equal(id, "./server/app", "no unexpected startup dependency");
       return { buildApp() {
         buildCalls += 1;

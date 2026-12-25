@@ -8,6 +8,9 @@
  */
 
 import { normalizePreferencePriority, normalizeDayEdit } from "../../../shared/planner-intent.mjs";
+import { normalizeDayWindow } from "../../../shared/day-window.mjs";
+import { normalizeFoodNeeds } from "../../../shared/food-needs.mjs";
+import { requestedPlaceRefs } from "../../../shared/requested-places.mjs";
 
 export const ANYWHERE_PREFERENCES = [
   { key: "food", sv: "Mat & dryck", en: "Food & drink" },
@@ -33,6 +36,20 @@ export function isoDateFromOffset(offsetDays = 0, from = new Date()) {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
+const realDate = (iso) => {
+  const time = typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : NaN;
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === iso ? time : null;
+};
+
+/** How many days ahead of the viewer's today a date lies (negative when past), or null for no real date. */
+export function offsetOfDate(iso, now = new Date()) {
+  const date = realDate(iso);
+  return date === null ? null : Math.round((date - realDate(isoDateFromOffset(0, now))) / 86400000);
+}
+
+/** A day can be planned this far ahead: regular hours still mean something, the calendar's do not. */
+export const MAX_DAYS_AHEAD = 365;
+
 /**
  * Freeze the local calendar date for one compose intent.
  *
@@ -57,6 +74,23 @@ export const DAY_RHYTHMS = [
   { key: "free", sv: "Parranda väljer", en: "Parranda chooses", noteSv: "Anpassar rytmen efter möjliga stopp och tiden som finns.", noteEn: "Adapts the rhythm to usable stops and the time available." },
 ];
 
+/**
+ * Where a day starts, as every request about it says it: a position on its
+ * own, or a place with the identity it was chosen by.
+ */
+export function anchorFields({ city, place, coords, placeSelection, placeRef, placeBias, placeContextSelection } = {}) {
+  if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)) return { lat: coords.lat, lng: coords.lng };
+  return {
+    place: place || city, place_query: place || city,
+    ...(!coords ? {
+      ...(placeSelection ? { place_selection: placeSelection } : {}),
+      ...(typeof placeRef === "string" && placeRef ? { place_ref: placeRef } : {}),
+      ...(placeBias ? { place_bias: placeBias } : {}),
+      ...(placeContextSelection ? { place_context_selection: placeContextSelection } : {}),
+    } : {}),
+  };
+}
+
 export function buildAnywherePayload({
   city,
   place,
@@ -72,9 +106,12 @@ export function buildAnywherePayload({
   invalidDayEdit = false,
   dayRhythm = "balanced",
   excludedCandidateIds = [],
+  visitedCandidateIds = [],
   pinnedCandidateIds = [],
   liveEventChoices = [],
   intentMode = null,
+  dayWindow = null,
+  foodNeeds = [],
 } = {}) {
   const autoPoint = { type: "auto", label: "Parranda väljer" };
   // Two exclusive anchor modes, mirroring the engine's intake precedence:
@@ -83,20 +120,14 @@ export function buildAnywherePayload({
   //  - place (typed city): freeform text only, never a recognized city key.
   // A legacy city key is text only at this UI boundary. Public citypack
   // selection no longer bypasses any-place intake, preferences or trust gates.
-  const anchor = coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)
-    ? { lat: coords.lat, lng: coords.lng }
-    : { place: place || city, place_query: place || city };
+  const anchor = anchorFields({ city, place, coords, placeSelection, placeRef, placeBias, placeContextSelection });
   const rhythm = DAY_RHYTHMS.some(({ key }) => key === dayRhythm) ? dayRhythm : "balanced";
   const priority = normalizePreferencePriority(preferencePriority, preferences);
+  const placeRefs = requestedPlaceRefs(pinnedCandidateIds);
   const edit = invalidDayEdit === true ? null : normalizeDayEdit(dayEdit);
+  const needs = normalizeFoodNeeds(foodNeeds);
   return {
     ...anchor,
-    ...(!coords ? {
-      ...(placeSelection ? { place_selection: placeSelection } : {}),
-      ...(typeof placeRef === "string" && placeRef ? { place_ref: placeRef } : {}),
-      ...(placeBias ? { place_bias: placeBias } : {}),
-      ...(placeContextSelection ? { place_context_selection: placeContextSelection } : {}),
-    } : {}),
     dates,
     home_base: autoPoint,
     start: autoPoint,
@@ -106,12 +137,16 @@ export function buildAnywherePayload({
     preferences,
     ...(priority.length ? { preference_priority: priority } : {}),
     ...(dayEdit != null || invalidDayEdit === true ? { day_edit: edit } : {}),
+    // What the reader must be able to eat: ranks tables, never an interest.
+    ...(needs.length ? { food_needs: needs } : {}),
     // "Parranda chooses": sent only when the reader asked for it, and only
     // without picks of their own (explicit preferences always win). Omitted
     // otherwise, so the default request is unchanged.
     ...(intentMode === "parranda_chooses" && !(Array.isArray(preferences) && preferences.length)
       ? { intent_mode: "parranda_chooses" }
       : {}),
+    // The hours the traveller has. Omitted when open, so the default request is unchanged.
+    ...(normalizeDayWindow(dayWindow) ? { day_window: normalizeDayWindow(dayWindow) } : {}),
     distance_mode: "no_limit",
     budget_tier: "standard",
     experimental_agnostic_route_output: 1,
@@ -123,6 +158,10 @@ export function buildAnywherePayload({
     ...(Array.isArray(excludedCandidateIds) && excludedCandidateIds.length
       ? { excluded_candidate_ids: [...excludedCandidateIds] }
       : {}),
+    // The places on the reader's other saved days here: they give way when there are others.
+    ...(Array.isArray(visitedCandidateIds) && visitedCandidateIds.length
+      ? { visited_candidate_ids: [...visitedCandidateIds] }
+      : {}),
     // "Keep this one" — selection-only, and omitted entirely when empty so the
     // default request is unchanged.
     ...(Array.isArray(liveEventChoices) && liveEventChoices.length
@@ -131,5 +170,8 @@ export function buildAnywherePayload({
     ...(Array.isArray(pinnedCandidateIds) && pinnedCandidateIds.length
       ? { pinned_candidate_ids: [...pinnedCandidateIds] }
       : {}),
+    // A kept map place the day's own supply may not hold is read again by its
+    // identity, so it is still there after a reload, a share or a new choice.
+    ...(placeRefs.length ? { requested_place_refs: placeRefs } : {}),
   };
 }

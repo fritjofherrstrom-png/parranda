@@ -72,6 +72,35 @@ function walkingUrl(points) {
   return `${MAPS}/dir/?${params.toString()}`;
 }
 
+/**
+ * Walk to one stop from wherever the phone is: Google Maps starts directions
+ * without an origin at the device's own position, so Parranda never asks for it.
+ */
+export function mapsWalkToUrl(stop) {
+  if (!validCoord(stop)) return null;
+  const params = new URLSearchParams({ api: "1", destination: `${stop.lat},${stop.lng}`, travelmode: "walking" });
+  return `${MAPS}/dir/?${params.toString()}`;
+}
+
+/**
+ * The way to a point or a typed place from wherever the phone is. No travel
+ * mode, so Maps can offer public transport.
+ */
+export function mapsDirectionsToUrl(destination) {
+  const target = validCoord(destination) ? `${destination.lat},${destination.lng}` : typeof destination === "string" ? destination.trim() : "";
+  return target ? `${MAPS}/dir/?${new URLSearchParams({ api: "1", destination: target }).toString()}` : null;
+}
+
+/** A Maps search around a stop, for something the day itself does not have. */
+export function mapsSearchNearStopUrl(query, stop) {
+  return validCoord(stop) ? mapsNearbyUrl(`${query} near ${stop.lat},${stop.lng}`) : null;
+}
+
+/** A plain Maps search. Without a place in it, Maps searches near the phone. */
+export function mapsNearbyUrl(query) {
+  return `${MAPS}/search/?${new URLSearchParams({ api: "1", query }).toString()}`;
+}
+
 // Every published stop must be locatable. Parts share their boundary point and
 // preserve intermediate revisits and woven events. Adjacent identical points
 // need no walking leg. A typed-place discovery anchor is not an implicit start;

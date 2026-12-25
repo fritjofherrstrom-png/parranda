@@ -1,3 +1,5 @@
+import type { DayWindow } from "../../../shared/day-window.mjs";
+import type { FoodNeed } from "../../../shared/food-needs.mjs";
 import type { PlannerPreferenceKey, DayEdit } from "../../../shared/planner-intent.mjs";
 
 export interface AnywherePreference {
@@ -26,6 +28,16 @@ export declare function freezeComposeDateIso(options?: {
   now?: Date;
 }): string;
 
+export declare function anchorFields(anchor?: {
+  city?: string;
+  place?: string;
+  coords?: { lat: number; lng: number } | null;
+  placeSelection?: string | null;
+  placeRef?: string | null;
+  placeBias?: { lat: number; lng: number } | null;
+  placeContextSelection?: string | null;
+}): Record<string, unknown>;
+
 export declare function buildAnywherePayload(options?: {
   city?: string;
   place?: string;
@@ -41,9 +53,12 @@ export declare function buildAnywherePayload(options?: {
   invalidDayEdit?: boolean;
   dayRhythm?: "calm" | "balanced" | "full" | "free";
   excludedCandidateIds?: string[];
+  visitedCandidateIds?: string[];
   pinnedCandidateIds?: string[];
   liveEventChoices?: Array<{occurrence_id:string;action:"keep"|"remove"|"replace"}>;
   intentMode?: "parranda_chooses" | null;
+  dayWindow?: DayWindow | null;
+  foodNeeds?: readonly FoodNeed[];
 }): {
   place?: string;
   place_query?: string;
@@ -53,6 +68,7 @@ export declare function buildAnywherePayload(options?: {
   place_ref?: string;
   excluded_candidate_ids?: string[];
   pinned_candidate_ids?: string[];
+  requested_place_refs?: string[];
   lat?: number;
   lng?: number;
   dates: string[] | undefined;
@@ -64,6 +80,7 @@ export declare function buildAnywherePayload(options?: {
   preferences: string[];
   preference_priority?: PlannerPreferenceKey[];
   day_edit?: DayEdit | null;
+  food_needs?: FoodNeed[];
   intent_mode?: "parranda_chooses";
   distance_mode: string;
   budget_tier: string;
@@ -71,3 +88,5 @@ export declare function buildAnywherePayload(options?: {
   include_external_candidates?: number;
   agnostic_engine_compose?: number;
 };
+export declare function offsetOfDate(iso: unknown, now?: Date): number | null;
+export declare const MAX_DAYS_AHEAD: number;
