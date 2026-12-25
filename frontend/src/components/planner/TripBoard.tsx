@@ -102,7 +102,7 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
             const own = stopsOf(entry);
             const now = building === day.dateIso;
             const current = currentDate === day.dateIso;
-            const names = own.map((stop) => stopTitleText(stop, lang)).filter(Boolean).join(" · ");
+            const names = own.map((stop) => stopTitleText(stop, lang)).filter(Boolean).join("\u00a0· ");
             const state = now ? (entry ? t("Byggs om …", "Rebuilding …") : t("Byggs nu …", "Building now …"))
               : gone[index] || (!entry && day.miss === "removed") ? t("Inte planerad", "Not planned")
               : failed.includes(day) ? (entry ? t("Kunde inte byggas om", "Couldn't be rebuilt") : t("Kunde inte byggas", "Couldn't be built"))

@@ -901,7 +901,7 @@ export default function StopLine({
                 <span className={"relative flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity" + (stale ? " opacity-45" : "")}>
                   <span className={"flex flex-wrap items-baseline gap-x-2 gap-y-1 wrap-anywhere text-17 font-bold leading-tight " + (behind || skipped ? "text-parranda-ink-meta" : "text-parranda-ink")}>
                     <span>
-                      <span className="pr-[18px]">
+                      <span className="pr-4">
                         {name}
                         {/* The sign on the spot is in this script: beside the
                             name, where it is recognised, not on a line of its own. */}
@@ -909,9 +909,11 @@ export default function StopLine({
                       </span>
                       {/* One arrow, in one place, on every row: the end of the
                           name. It stands inside the room the last word keeps
-                          for it, so it never drops to a line of its own. */}
+                          for it, so it never drops to a line of its own. Its
+                          margin is exactly its width: one pixel more, and
+                          every name breaks although there is room. */}
                       <ChevronRightIcon
-                        className={"-ml-[14px] inline-block h-3 w-3 align-[-0.05em] transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
+                        className={"-ml-3 inline-block h-3 w-3 align-[-0.05em] transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
                       />
                     </span>
                     {/* Named by the change line above ("4 stops swapped"):
