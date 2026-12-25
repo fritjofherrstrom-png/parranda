@@ -5,7 +5,7 @@ import { isoDateFromOffset as date, tripDates } from "../src/lib/anywhere-payloa
 import { decodeShareParams } from "../src/lib/anywhere-share.mjs";
 import { routeForInput } from "../src/lib/landing-routing.mjs";
 import { tripDayName, tripTitle } from "../src/lib/trip-names.mjs";
-import { TRIPS_KEY, addTrip, askAgain, daysToBuild, daysToChange, markTripDay, newTrip, putTripDay, putTripPlan, readSavedDays, readTrip, readTrips, removeTrip, tripDaysField } from "../src/lib/trip-store.mjs";
+import { TRIPS_KEY, addTrip, adoptSavedDays, resumedTrip, retryTrip, askAgain, daysToBuild, daysToChange, markTripDay, newTrip, putTripDay, putTripPlan, readSavedDays, readTrip, readTrips, removeTrip, tripDaysField } from "../src/lib/trip-store.mjs";
 
 const memory = (values = {}, fails = () => false) => {
   const map = new Map(Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)]));
@@ -115,4 +115,48 @@ test("days are called by their weekday, and by their date when there are two", (
   assert.equal(tripDayName(dates[0], dates, "sv"), "lördag 16 januari");
   assert.equal(tripDayName(dates[0], dates, "en"), "Saturday 16 January");
   assert.equal(tripTitle({ place: "Lisbon, Portugal", placeLabel: null, days: dates }, "sv"), "Tre dagar i Lisbon");
+});
+
+test("a day the reader had saved before the trip is the trip's day, and is still there without it", () => {
+  const mine = day(4, { ids: ["a", "mine"], commitments: { entries: { mine: { kind: "pin" } } } });
+  const others = [day(5, { inputs: { selected: ["food"] } }), day(6, { place: "Elsewhere", inputs: { place: "Elsewhere" } })];
+  const store = memory({ [SAVED_KEY]: [mine, ...others] });
+  addTrip(store, trip());
+  assert.ok(adoptSavedDays(store, "t1"));
+  assert.deepEqual(readTrip(store, "t1").days.map((slot) => slot.entryId), [null, mine.id, null, null], "only one asked for as the trip is");
+  assert.deepEqual(daysToBuild(readTrip(store, "t1")).map((slot) => slot.dateIso), [date(3), date(5), date(6)]);
+  putTripDay(store, "t1", day(3));
+  removeTrip(store, "t1");
+  assert.deepEqual(readSavedDays(store).map((entry) => entry.id).sort(), [mine, ...others].map((entry) => entry.id).sort());
+  assert.deepEqual(readSavedDays(store).find((entry) => entry.id === mine.id), mine);
+});
+
+test("a Live answer that comes late does not end a day's wait, and trying again keeps it", () => {
+  const store = memory();
+  addTrip(store, trip());
+  for (const offset of [3, 4, 5, 6]) putTripDay(store, "t1", day(offset));
+  askAgain(store, "t1", { selected: ["food"] }, [date(4)]);
+  putTripDay(store, "t1", { ...day(4), safeResponse: { ...day(4).safeResponse, live_events: { items: [] } } });
+  assert.equal(readTrip(store, "t1").days[1].again, true);
+  markTripDay(store, "t1", date(4), { miss: "unreachable" });
+  assert.deepEqual(daysToBuild(readTrip(store, "t1")), []);
+  retryTrip(store, "t1");
+  assert.deepEqual(daysToBuild(readTrip(store, "t1")).map((slot) => slot.dateIso), [date(4)]);
+  putTripDay(store, "t1", { ...day(4), commitments: { entries: { a: { kind: "pin" } } } });
+  assert.deepEqual(daysToBuild(readTrip(store, "t1")), [], "the reader's own change does");
+});
+
+test("the link opened again on a later day finds the trip it began", () => {
+  const key = (dates, start, end, place = "testville") => JSON.stringify([place, null, { selected: ["culture"] }, { dates, start, end }]);
+  const at = (offset) => new Date(`${date(offset)}T12:00:00`);
+  const span = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => date(from + i));
+  const store = memory();
+  const begun = { ...trip(3, 6), id: key(span(3, 6), "15:00", "12:00") };
+  addTrip(store, begun);
+  const asked = (from, to, start, end, place) => ({ ...trip(from, to), id: key(span(from, to), start, end, place) });
+  assert.equal(resumedTrip(store, asked(4, 6, null, "12:00"), at(4))?.id, begun.id);
+  assert.equal(resumedTrip(store, asked(3, 6, "15:00", "12:00"), at(1))?.id, begun.id);
+  assert.equal(resumedTrip(store, asked(4, 6, null, "12:00"), at(1)), null, "another trip, asked for before the first began");
+  assert.equal(resumedTrip(store, asked(4, 6, null, null), at(4)), null);
+  assert.equal(resumedTrip(store, asked(4, 6, null, "12:00", "elsewhere"), at(4)), null);
 });

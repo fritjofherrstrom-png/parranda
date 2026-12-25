@@ -2549,7 +2549,7 @@ function buildApp({
         : [];
       // The same place in the map's records goes with the catalog's own.
       visitedInCatalog.push(...nearbyCurated.filter(record => visitedCandidateIds.includes(String(record.id))));
-      const curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
+      let curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
       if (lifecycle && curatedCandidates.length) {
         wholeSupplyLoader = withoutExcludedCandidates(
           holding(publicationLoader(lifecycleLoader(dayLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
@@ -2573,21 +2573,29 @@ function buildApp({
       let tripSightIds = [];
       if (tripDays && isExternalCandidatesRequested(request) && typeof wholeSupplyLoader === "function") {
         try {
+          // The catalog's names for places, also those it says are closed today.
+          const catalog = nearbyCurated.length ? nearbyCuratedSupply({ configs: cityConfigs, anchor }) : [];
           if (isPlanned(tripDays)) tripPlan = planOf(tripDays);
           else {
             const now = localNow(clock && typeof clock.now === "function" ? clock.now() : new Date().toISOString(),
               snapshotTimezone || (typeof timezoneOfCoordinates === "function" ? timezoneOfCoordinates(anchor.lat, anchor.lng) : null));
+            const openInCatalog = new Map(catalog.length ? tripDays.map(({ date }) => [date, new Set(nearbyCuratedSupply({ configs: cityConfigs, anchor, date }).map(record => String(record.id)))]) : []);
             const reach = resolveAgnosticCandidateReachPolicy({ anchorMode: intake.mode, spatialScope, dayRhythm: requestedRhythm, preferences });
             tripPlan = allocateTripSights({ records: await wholeSupplyLoader(supplyRequest), anchor, days: fromNow(tripDays, now),
               preferences, dayRhythm: requestedRhythm, ...(reach ? { reachKm: reach.max_origin_distance_km } : {}),
-              excludedIds: excludedCandidateIds, heldIds: [...heldIds, ...visitedCandidateIds] });
+              excludedIds: excludedCandidateIds, heldIds: [...heldIds, ...visitedCandidateIds], catalog, catalogClosed: (id, date) => openInCatalog.get(date)?.has(id) === false });
           }
           const free = id => !heldIds.has(id) && !visitedCandidateIds.includes(id) && !excludedCandidateIds.includes(id);
           tripSightIds = tripPlan.find(day => day.date === payload.dates[0]).sight_ids.filter(free);
           const othersSights = tripPlan.filter(day => day.date !== payload.dates[0]).flatMap(day => day.sight_ids)
             .filter(id => free(id) && !tripSightIds.includes(id));
-          if (othersSights.length) scopedOpenDataLoader = preferringUnvisited(wholeSupplyLoader,
-            [...visitedCandidateIds, ...othersSights], [...heldIds, ...tripSightIds], visitedInCatalog);
+          if (othersSights.length) {
+            // After the places really visited, and counted apart from them: those
+            // are left out exactly as on a day without a trip.
+            const kept = [...heldIds, ...tripSightIds];
+            scopedOpenDataLoader = preferringUnvisited(scopedOpenDataLoader, othersSights, kept, catalog.filter(record => othersSights.includes(String(record.id))));
+            curatedCandidates = withoutVisited(curatedCandidates, othersSights, kept);
+          }
         } catch (error) {
           if (lifecycle?.signal.aborted) throw error;
           console.warn(`trip sights not shared out: ${error?.message || error}`);
@@ -2937,7 +2945,8 @@ function buildApp({
         }
         await dayPublication?.publish(published, lang, publishedDayStore);
         // Beside the day, never in it: a shared day says nothing of the others.
-        response.json(tripPlan ? { ...published, trip_plan: { version: 1, days: tripPlan } } : published);
+        // Nothing shared out, perhaps from a supply still on its way: the next day asks afresh.
+        response.json(tripPlan?.some(day => day.sight_ids.length) ? { ...published, trip_plan: { version: 1, days: tripPlan } } : published);
         return;
       }
 

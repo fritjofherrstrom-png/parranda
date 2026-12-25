@@ -8,7 +8,7 @@ import { readFoodNeeds } from "../../lib/food-needs.mjs";
 import type { SavedEntry } from "../../lib/anywhere-storage.mjs";
 import { offsetOfDate } from "../../lib/anywhere-payload.mjs";
 import { buildTrip, composeTripDay, followTripLive, stopsOf, type TripChange } from "../../lib/trip-compose.mjs";
-import { addTrip, askAgain, daysToBuild, daysToChange, markTripDay, putTripDay, putTripPlan, readSavedDays, readTrip, readTrips, removeTrip, retryTrip, sameAsk,
+import { addTrip, adoptSavedDays, askAgain, resumedTrip, daysToBuild, daysToChange, markTripDay, putTripDay, putTripPlan, readSavedDays, readTrip, readTrips, removeTrip, retryTrip, sameAsk,
   tripDaysField, tripEntries, tripOfEntry, type Trip } from "../../lib/trip-store.mjs";
 import type { Lang } from "./copy";
 
@@ -33,6 +33,8 @@ export function useTrip({ lang, busy, onStored, onLive }: {
   const moveRef = useRef<AbortController | null>(null);
   // Refused for lack of room: held in memory until the reader makes some.
   const waitingRef = useRef<Trip | null>(null);
+  // Its place is not found or not chosen yet: a trip once the first day is there.
+  const unplacedRef = useRef<Trip | null>(null);
   // Days built on this page are as fresh as the one on screen; the others are snapshots.
   const freshRef = useRef(new Set<string>());
   const [view, setView] = useState<{ trip: Trip | null; entries: (SavedEntry | null)[]; others: Trip[] }>({ trip: null, entries: [], others: [] });
@@ -49,6 +51,7 @@ export function useTrip({ lang, busy, onStored, onLive }: {
   const fresh = (entry: SavedEntry) => `${entry.id} ${entry.savedAt}`;
   const stop = () => { runRef.current?.abort(); runRef.current = null; setBuilding(null); setRunning(false); };
   const current = () => (idRef.current ? readTrip(store(), idRef.current) : null);
+  const asked = () => current() ?? waitingRef.current ?? unplacedRef.current;
 
   function run() {
     const trip = current();
@@ -79,29 +82,50 @@ export function useTrip({ lang, busy, onStored, onLive }: {
   useEffect(() => {
     const leave = () => { moveRef.current?.abort(); stop(); };
     window.addEventListener("pagehide", leave);
+    refresh();
     return () => { window.removeEventListener("pagehide", leave); leave(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const show = (id: string | null) => {
-    if (idRef.current === id && !waitingRef.current) return;
+    if (idRef.current === id && !waitingRef.current && !unplacedRef.current) return;
     stop();
-    waitingRef.current = null;
+    waitingRef.current = unplacedRef.current = null;
     idRef.current = id;
     setProblem(null);
     refresh();
+  };
+
+  /** Store a trip and what the reader already had of it. */
+  const start = (trip: Trip) => {
+    const outcome = addTrip(store(), trip);
+    if (outcome === "saved") adoptSavedDays(store(), trip.id);
+    idRef.current = outcome === "saved" ? trip.id : null;
+    waitingRef.current = outcome === "saved" ? null : trip;
+    unplacedRef.current = null;
+    setProblem(outcome === "saved" ? null : outcome === "full" ? "full" : "unsaved");
+    return outcome === "saved";
+  };
+
+  /** The first day is here, and says which place the trip is to. */
+  const settle = (entry: SavedEntry) => {
+    const unplaced = unplacedRef.current;
+    if (unplaced?.days.some((day) => day.dateIso === entry.dateIso)) {
+      // Planned around a position, or somewhere without a name, it stays one day.
+      if (!entry.place || entry.inputs?.mode === "near_me") unplacedRef.current = null;
+      else start({ ...unplaced, place: entry.place, placeRef: entry.inputs?.placeRef ?? null, placeLabel: entry.inputs?.placeLabel ?? null });
+      if (waitingRef.current) refresh();
+    }
   };
 
   return {
     ...view, building, running, problem, refresh,
     run, stop,
     /** Start a trip, or take up the same one again. */
-    begin(trip: Trip) {
+    begin(asks: Trip) {
       stop();
-      const outcome = addTrip(store(), trip);
-      idRef.current = outcome === "saved" ? trip.id : null;
-      waitingRef.current = outcome === "saved" ? null : trip;
-      setProblem(outcome === "saved" ? null : outcome === "full" ? "full" : "unsaved");
+      const trip = resumedTrip(store(), asks) ?? asks;
+      start(trip);
       refresh();
       return readTrip(store(), trip.id) ?? trip;
     },
@@ -109,19 +133,20 @@ export function useTrip({ lang, busy, onStored, onLive }: {
     makeRoom(id: string, onScreen: SavedEntry | null) {
       const waiting = waitingRef.current;
       if (!removeTrip(store(), id)) { setProblem("unsaved"); return; }
-      if (waiting && addTrip(store(), waiting) === "saved") {
-        waitingRef.current = null;
-        idRef.current = waiting.id;
-        setProblem(onScreen && waiting.days.some((day) => day.dateIso === onScreen.dateIso) && !putTripDay(store(), waiting.id, onScreen) ? "unsaved" : null);
+      if (waiting && start(waiting)) {
+        setProblem(onScreen && current()?.days.some((day) => day.dateIso === onScreen.dateIso && !day.entryId) && !putTripDay(store(), waiting.id, onScreen) ? "unsaved" : null);
         run();
       }
       refresh();
     },
     /** The trip the day now on screen belongs to, if any. */
-    follow: (entry: SavedEntry | null) => show(tripOfEntry(readTrips(store()), entry?.id)?.id ?? null),
+    follow(entry: SavedEntry | null) {
+      const trips = readTrips(store());
+      show((tripOfEntry(trips.filter((trip) => trip.id === idRef.current), entry?.id) ?? tripOfEntry(trips, entry?.id))?.id ?? null);
+    },
     leave: () => show(null),
     /** Is this date one of the trip's? */
-    has: (dateIso: string | null | undefined) => Boolean((current() ?? waitingRef.current)?.days.some((day) => day.dateIso === dateIso)),
+    has: (dateIso: string | null | undefined) => Boolean(asked()?.days.some((day) => day.dateIso === dateIso)),
     entryOf(dateIso: string) {
       const trip = current();
       return trip ? tripEntries(trip, readSavedDays(store()))[trip.days.findIndex((day) => day.dateIso === dateIso)] ?? null : null;
@@ -129,11 +154,12 @@ export function useTrip({ lang, busy, onStored, onLive }: {
     isFresh: (entry: SavedEntry) => freshRef.current.has(fresh(entry)),
     /** What a request for this day says of the trip; nothing once the reader asks for something else. */
     requestFor(dateIso: string, ask: { selected: string[]; preferencePriority: string[]; walkKey: string }) {
-      const trip = current() ?? waitingRef.current;
+      const trip = asked();
       return trip?.days.some((day) => day.dateIso === dateIso) && sameAsk(trip.ask, ask) ? tripDaysField(trip, dateIso) : null;
     },
     /** The day on screen, whenever it becomes another. */
     put(entry: SavedEntry, plan: any = null) {
+      settle(entry);
       const trip = current();
       if (!trip?.days.some((day) => day.dateIso === entry.dateIso)) return;
       if (plan) putTripPlan(store(), trip.id, plan);
@@ -141,13 +167,25 @@ export function useTrip({ lang, busy, onStored, onLive }: {
       setProblem(putTripDay(store(), trip.id, entry) ? null : "unsaved");
       refresh();
     },
+    /** The reader's own saved day that this new one would replace: theirs is the trip's day. */
+    ownDay(entry: SavedEntry, plan: any = null): SavedEntry | null {
+      settle(entry);
+      const trip = current();
+      const slot = trip?.days.find((day) => day.dateIso === entry.dateIso);
+      if (!trip || !slot || slot.entryId) return null;
+      adoptSavedDays(store(), trip.id, entry);
+      if (plan) putTripPlan(store(), trip.id, plan);
+      const id = current()?.days.find((day) => day.dateIso === entry.dateIso)?.entryId;
+      return readSavedDays(store()).find((stored) => stored?.id === id) ?? null;
+    },
     /** The day on screen could not be built. A trip without a place, or a single day, is no trip. */
     missed(dateIso: string, resolved: boolean) {
       const trip = current();
       const day = trip?.days.find((candidate) => candidate.dateIso === dateIso);
       if (!trip || !day || day.entryId) return;
       if (!resolved) {
-        if (trip.days.every((other) => !other.entryId)) { removeTrip(store(), trip.id); show(null); }
+        // It takes no room among the trips until its place is found.
+        if (trip.days.every((other) => !other.entryId)) { removeTrip(store(), trip.id); show(null); unplacedRef.current = trip; }
         return;
       }
       markTripDay(store(), trip.id, dateIso, { miss: "no_day" });

@@ -189,7 +189,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // hours nobody states most likely is not. After coverage, before the rest.
     const shut = lateSights ? [-lateSights(entries.map(({ item }) => item))] : [];
     const needs = [-missedFoodNeeds(entries, pool)];
-    // On a trip: after what was asked for, and a table where food was, the
+    // On a trip: after what was asked for, food needs and a table where food was, the
     // sights that belong to this day; then the shorter of two like days.
     const trip = tripSights.size ? [-misfed, entries.filter(({ item }) => tripSights.has(item.id)).length] : [];
     if (tripSights.size) tail.unshift(-Math.round(diagnostics.estimated_km * 2));
@@ -214,8 +214,8 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // partial, and avoiding a third meal are still worth them. A chosen walking
   // distance also comes first: there the pair keeps its later place in lead.
   const neutral = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [
-    ...(context.targetKm > 0 ? [lead[0], ...trip, ...needs, ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
-      : [lead[0], ...trip, ...needs, lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
+    ...(context.targetKm > 0 ? [lead[0], ...needs, ...trip, ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
+      : [lead[0], ...needs, ...trip, lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
     utilityOf(entries, () => 1), ...tail];
   if (!priority.length) return pick(neutral)?.entries.map(({ item }) => item) ?? selected;
   // Within this bounded pool, protect the first-ranked interest's exact count
@@ -225,7 +225,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   const unranked = requested.includes('food') ? pick(neutral)?.entries
     : selected.map(item => unique.get(item.id) || { item, score: 0 });
   const floor = unranked && ranked.length ? hitsOf(ranked[0], unranked) : 0;
-  const score = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [lead[0], ...trip, ...needs,
+  const score = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [lead[0], ...needs, ...trip,
     !ranked.length || hitsOf(ranked[0], entries) >= floor ? 1 : 0, lead[1], ...shut, ...lead.slice(2),
     ...(meals ? meals.scoreSet(entries.map(({ item }) => item)) : []),
     utilityOf(entries, intent => weights.get(intent)), diagnostics.spine_role_count, ...tail];

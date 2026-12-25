@@ -16,18 +16,18 @@ import type { Lang, Translate } from "./copy";
 
 const listed = (words: string[], and: string) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}`;
 
-/** Places on more than one day, and whether the reader asked for it. */
+/** Places on more than one day, by name. */
 function repeatedPlaces(entries: (SavedEntry | null)[], lang: Lang) {
-  const seen = new Map<string, { name: string; days: number; kept: boolean }>();
+  const seen = new Map<string, { name: string; days: number }>();
   for (const entry of entries) for (const stop of stopsOf(entry)) {
     if (!stop?.id || stop.is_live_event === true) continue;
-    const row = seen.get(stop.id) ?? { name: stopTitleText(stop, lang), days: 0, kept: false };
-    seen.set(stop.id, { ...row, days: row.days + 1, kept: row.kept || entry?.commitments?.entries?.[stop.id]?.kind === "pin" });
+    const row = seen.get(stop.id) ?? { name: stopTitleText(stop, lang), days: 0 };
+    seen.set(stop.id, { ...row, days: row.days + 1 });
   }
   return [...seen.values()].filter((row) => row.days > 1 && row.name);
 }
 
-export default function TripBoard({ t, lang, trip, entries, others, currentDate, building, running, problem, offer, onOpen, onRetry, onContinue, onRemove, onApply }: {
+export default function TripBoard({ t, lang, trip, entries, others, currentDate, building, running, problem, offer, isPast, onOpen, onRetry, onRemove, onApply }: {
   t: Translate;
   lang: Lang;
   trip: Trip;
@@ -41,9 +41,10 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
   running: boolean;
   problem: "full" | "unsaved" | null;
   offer: { change: string[]; keep: string[] } | null;
+  isPast: (dateIso: string) => boolean;
   onOpen: (dateIso: string) => void;
+  /** Build what is missing: what waits, and what could not be built. */
   onRetry: () => void;
-  onContinue: () => void;
   onRemove: (id: string) => void;
   onApply: (dates: string[]) => void;
 }) {
@@ -53,12 +54,17 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
   const kmOf = (entry: SavedEntry) => entry.safeResponse?.days?.[0]?.primary_route?.estimated_km;
   const stops = built.reduce((sum, entry) => sum + stopsOf(entry).length, 0);
   const km = built.reduce((sum, entry) => sum + (Number.isFinite(kmOf(entry)) ? kmOf(entry) : 0), 0);
-  const failed = trip.days.filter((day) => day.miss);
-  const left = trip.days.filter((day, index) => !day.miss && (!entries[index] || day.again));
+  // A day gone by is not waiting for anything.
+  const gone = trip.days.map((day, index) => !entries[index] && isPast(day.dateIso));
+  const failed = trip.days.filter((day) => day.miss && day.miss !== "removed" && !isPast(day.dateIso));
+  const left = trip.days.filter((day, index) => !failed.includes(day) && !isPast(day.dateIso) && (!entries[index] || day.again));
   const totals = stops > 0 ? `${t(`${stops} stopp`, `${stops} ${stops === 1 ? "stop" : "stops"}`)}, ${walkingDistanceLabel(km, lang)}` : "";
   const status = building
     ? t(`Bygger ${name(building)}, dag ${dates.indexOf(building) + 1} av ${dates.length}.`, `Building ${name(building)}, day ${dates.indexOf(building) + 1} of ${dates.length}.`)
-    : built.length === dates.length && !left.length ? t("Resan är klar.", "Your trip is ready.")
+    : built.length === dates.length && !left.length && !failed.length ? t("Resan är klar.", "Your trip is ready.")
+    : built.length === dates.length ? t(`Alla ${countWord(dates.length, lang)} dagar finns, men inte alla med de nya valen.`, `All ${countWord(dates.length, lang)} days are here, but not all with the new choices.`)
+    : built.length === 0 ? t("Ingen dag är klar än.", "No day is ready yet.")
+    : built.length === 1 ? t(`En av ${countWord(dates.length, lang)} dagar är klar.`, `One of ${countWord(dates.length, lang)} days is ready.`)
     : t(`${capital(countWord(built.length, lang))} av ${countWord(dates.length, lang)} dagar är klara.`, `${capital(countWord(built.length, lang))} of ${countWord(dates.length, lang)} days are ready.`);
   const repeated = repeatedPlaces(entries, lang);
   const repeatedNames = listed(repeated.slice(0, 3).map((row) => row.name), t("och", "and"));
@@ -98,7 +104,9 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
             const current = currentDate === day.dateIso;
             const names = own.map((stop) => stopTitleText(stop, lang)).filter(Boolean).join(" · ");
             const state = now ? (entry ? t("Byggs om …", "Rebuilding …") : t("Byggs nu …", "Building now …"))
-              : !entry && day.miss ? t("Kunde inte byggas", "Couldn't be built") : !entry || day.again ? t("Väntar", "Waiting") : "";
+              : gone[index] || (!entry && day.miss === "removed") ? t("Inte planerad", "Not planned")
+              : failed.includes(day) ? (entry ? t("Kunde inte byggas om", "Couldn't be rebuilt") : t("Kunde inte byggas", "Couldn't be built"))
+              : left.includes(day) ? t("Väntar", "Waiting") : "";
             const content = <>
               <span className="flex w-12 shrink-0 flex-col">
                 <span className="text-15 font-bold leading-tight text-parranda-ink">{capital(format(day.dateIso, lang, { weekday: "short" }))}</span>
@@ -137,7 +145,6 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
             ? t(`${repeatedNames} är med på ${countWord(repeated[0].days, lang)} dagar.`, `${repeatedNames} is on ${countWord(repeated[0].days, lang)} days.`)
             : repeated.length <= 3 ? t(`${repeatedNames} är med på flera dagar.`, `${repeatedNames} are on several days.`)
             : t(`${capital(countWord(repeated.length, lang))} platser är med på flera dagar.`, `${capital(countWord(repeated.length, lang))} places are on several days.`)}
-          {repeated.every((row) => !row.kept) && ` ${t("Här finns få andra av samma slag.", "There are few others of the kind here.")}`}
         </p>
       )}
       {problem !== "full" && !running && !building && (failed.length > 0 || left.length > 0) && (
@@ -145,7 +152,7 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
           {failed.length > 0 && <p className="text-15 text-parranda-ink-soft">
             {t(`${capital(listed(failed.map((day) => name(day.dateIso)), "och"))} kunde inte byggas.`, `${capital(listed(failed.map((day) => name(day.dateIso)), "and"))} couldn't be built.`)}
           </p>}
-          <button type="button" onClick={failed.length > 0 ? onRetry : onContinue} className={buttonClass("secondary", "min-h-11 px-4 text-13")}>
+          <button type="button" onClick={onRetry} className={buttonClass("secondary", "min-h-11 px-4 text-13")}>
             {failed.length > 0 ? t("Försök igen", "Try again") : t("Fortsätt planera", "Continue planning")}
           </button>
         </div>

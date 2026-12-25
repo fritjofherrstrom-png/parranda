@@ -12,6 +12,8 @@ export interface TripDay {
   miss?: string;
   /** Built, and to be built again with the trip's new choices. */
   again?: boolean;
+  /** Saved by the reader before the trip was. */
+  own?: boolean;
 }
 export interface Trip { version: 1; id: string; place: string; placeRef: string | null; placeLabel: string | null; ask: TripAsk; days: TripDay[] }
 export interface TripDaysField { date: string; day_window?: DayWindow; sight_ids?: string[] }
@@ -29,6 +31,8 @@ export declare function tripOfEntry(trips: Trip[], entryId: string | null | unde
 export declare function tripEntries(trip: Trip, savedDays: SavedEntry[]): (SavedEntry | null)[];
 export declare function capSaved(list: SavedEntry[], trips: Trip[]): SavedEntry[];
 export declare function addTrip(storage: Store, trip: Trip): "saved" | "full" | "failed";
+export declare function adoptSavedDays(storage: Store, id: string, made?: SavedEntry | null): boolean;
+export declare function resumedTrip(storage: Store, asked: Trip, now?: Date): Trip | null;
 export declare function updateTrip(storage: Store, id: string, change: (trip: Trip) => Trip): boolean;
 export declare function markTripDay(storage: Store, id: string, dateIso: string, marks: Partial<TripDay>): boolean;
 export declare function putTripDay(storage: Store, id: string, entry: SavedEntry): boolean;

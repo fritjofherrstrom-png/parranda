@@ -196,3 +196,150 @@ test("the same link again takes up the trip where it was, and a fourth trip asks
     assert.deepEqual(h.readStorage(TRIPS_KEY).map((trip) => trip.place), ["Testville", "Elsewhere 1", "Elsewhere 3"]);
   } finally { await h.unmount(); }
 });
+
+const ask = (h, ...offsets) => offsets.map((offset) => calls(h).findLast((c) => c.body.dates[0] === date(offset)));
+const saved = (h, offset) => h.readStorage(SAVED_KEY).find((entry) => entry.dateIso === date(offset));
+const relax = async (h) => { await click(h, button(h, /^Adjust/)); await click(h, button(h, /^Relaxed/)); await h.clock.advance(1000); };
+
+test("a place the reader must choose first is still a trip once it is chosen", async () => {
+  const h = await mountPlanner({ url: LINK });
+  try {
+    await h.clock.advance(500);
+    await h.fetchMock.respond(calls(h)[0], { days: [], agnostic_route_output_experiment: { source_status: { status: "no_anchor" }, intake: { query: "Testville", status: "unresolved", resolved: null,
+      blockers: ["ambiguous_place"], candidates: [{ label: "Testville, A", selection_id: "a", place_ref: "r1" }, { label: "Testville, B", selection_id: "b", place_ref: "r2" }] } } });
+    await h.clock.advance(300);
+    assert.deepEqual(h.readStorage(TRIPS_KEY) ?? [], [], "it takes no room among the trips yet");
+    await click(h, button(h, /Testville, B/));
+    await h.clock.advance(500);
+    assert.equal(calls(h).at(-1).body.trip_days.length, 4);
+    await h.fetchMock.respond(calls(h).at(-1), answer(3, ["a"], plan(3, 4, 5, 6)));
+    await h.clock.advance(300);
+    assert.match(board(h).textContent, /Four days in Testville/);
+    assert.deepEqual(calls(h).at(-1).body.dates, [date(4)]);
+    assert.equal(calls(h).at(-1).body.place_ref, "r2", "the place that was chosen");
+  } finally { await h.unmount(); }
+});
+
+test("what the reader keeps while a day is built again stands", async () => {
+  const h = await mountPlanner({ url: LINK });
+  try {
+    await built(h);
+    await relax(h);
+    await h.fetchMock.respond(calls(h).at(-1), answer(3, ["a2"]));
+    await h.clock.advance(300);
+    await click(h, button(h, /^Use the same choices/));
+    await h.clock.advance(300);
+    const [rebuild] = ask(h, 4);
+    assert.deepEqual(rebuild.body.visited_candidate_ids, ["a2"], "days about to be replaced hold no place back");
+    await click(h, rows(h)[1].querySelector("button"));
+    await click(h, [...h.container.querySelectorAll("button[aria-expanded]")].find((b) => /Place d/.test(b.textContent)));
+    await click(h, button(h, /^Keep this/));
+    await h.clock.advance(300);
+    await h.fetchMock.respond(rebuild, answer(4, ["n1", "n2"]));
+    await h.clock.advance(300);
+    assert.deepEqual(ids(h, 4), ["c", "d"]);
+    assert.equal(saved(h, 4).commitments.entries.d.kind, "pin");
+  } finally { await h.unmount(); }
+});
+
+test("a day that could not be built again says so and is really tried again", async () => {
+  const h = await mountPlanner({ url: LINK });
+  try {
+    await built(h);
+    await relax(h);
+    await h.fetchMock.respond(calls(h).at(-1), answer(3, ["a2"]));
+    await h.clock.advance(300);
+    await click(h, button(h, /^Use the same choices/));
+    await h.clock.advance(300);
+    for (const offset of [4, 5, 6]) { await h.fetchMock.respond(ask(h, offset)[0], {}, 500); await h.clock.advance(300); }
+    assert.doesNotMatch(board(h).textContent, /Your trip is ready/);
+    assert.match(rows(h)[1].textContent, /Couldn't be rebuilt/);
+    const asked = calls(h).length;
+    await click(h, button(h, /^Try again$/, board(h)));
+    await h.clock.advance(300);
+    assert.equal(calls(h).length, asked + 1);
+    assert.equal(calls(h).at(-1).body.day_rhythm, "calm");
+  } finally { await h.unmount(); }
+});
+
+test("Undo after a day outside the trip brings the trip back with its day", async () => {
+  const h = await mountPlanner({ url: LINK });
+  try {
+    await built(h);
+    await click(h, button(h, /^Adjust/));
+    await click(h, button(h, /^Today$/));
+    await h.clock.advance(1000);
+    assert.deepEqual(calls(h).at(-1).body.dates, [date(0)]);
+    await h.fetchMock.respond(calls(h).at(-1), answer(0, ["z"]));
+    await h.clock.advance(300);
+    assert.equal(board(h), null);
+    await click(h, button(h, /^Undo$/));
+    await h.clock.advance(300);
+    assert.match(board(h).textContent, /Four days in Testville/);
+    assert.equal(rows(h)[0].querySelector("button").getAttribute("aria-current"), "date");
+  } finally { await h.unmount(); }
+});
+
+test("a reader's own saved day takes its place in the trip, also as its first", async () => {
+  let h = await mountPlanner({ url: LINK });
+  let mine;
+  try { await built(h); mine = [3, 4].map((offset) => ({ ...saved(h, offset), commitments: { ...saved(h, offset).commitments, entries: { q: { kind: "pin", label: "Q" } } } })); } finally { await h.unmount(); }
+  // The first one was saved under a name only the answer gives away.
+  mine[0] = { ...mine[0], place: "Other", inputs: { ...mine[0].inputs, place: "Other" } };
+  h = await mountPlanner({ url: LINK, storage: { [SAVED_KEY]: mine } });
+  try {
+    await h.clock.advance(500);
+    await h.fetchMock.respond(calls(h)[0], answer(3, ["new"], plan(3, 4, 5, 6)));
+    await h.clock.advance(300);
+    assert.deepEqual([ids(h, 3), ids(h, 4)], [["a", "b", "x"], ["c", "d"]]);
+    assert.ok([3, 4].every((offset) => saved(h, offset).commitments.entries.q));
+    assert.deepEqual(calls(h).at(-1).body.dates, [date(5)], "only what is missing is built");
+    assert.match(h.container.textContent, /Place x/);
+  } finally { await h.unmount(); }
+});
+
+test("elsewhere the trip is one row among the saved days", async () => {
+  let h = await mountPlanner({ url: LINK });
+  let storage;
+  try { await built(h); storage = { [SAVED_KEY]: h.readStorage(SAVED_KEY), [TRIPS_KEY]: h.readStorage(TRIPS_KEY) }; } finally { await h.unmount(); }
+  h = await mountPlanner({ url: "http://localhost/anywhere?place=Other&lang=en", storage });
+  try {
+    await h.clock.advance(500);
+    assert.equal(h.container.querySelectorAll("[data-saved-trip]").length, 1);
+    assert.equal(h.container.querySelectorAll('[aria-label^="Remove:"]').length, 1);
+  } finally { await h.unmount(); }
+});
+
+test("a day of the trip picked in Adjust has its own hours", async () => {
+  const h = await mountPlanner({ url: LINK });
+  try {
+    await h.clock.advance(500);
+    await h.fetchMock.respond(calls(h)[0], answer(3, ["a"], plan(3, 4, 5, 6)));
+    await h.clock.advance(300);
+    for (const offset of [4, 5, 6]) { await h.fetchMock.respond(ask(h, offset)[0], {}, 500); await h.clock.advance(300); }
+    await click(h, button(h, /^Adjust/));
+    const picker = h.container.querySelector('input[type="date"]');
+    await h.act(() => { Object.getOwnPropertyDescriptor(h.window.HTMLInputElement.prototype, "value").set.call(picker, date(6)); picker.dispatchEvent(new h.window.Event("input", { bubbles: true })); picker.dispatchEvent(new h.window.Event("change", { bubbles: true })); });
+    await h.clock.advance(1500);
+    assert.deepEqual([calls(h).at(-1).body.dates, calls(h).at(-1).body.day_window], [[date(6)], { start: null, end: "12:00" }]);
+  } finally { await h.unmount(); }
+});
+
+test("over midnight the first day stays its own date and the next day is left alone", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 9, 25, 23, 50) });
+  const h = await mountPlanner({ url: `http://localhost/anywhere?place=Testville&prefs=culture&to=${date(2)}&lang=en` });
+  try {
+    await h.clock.advance(500);
+    for (const offset of [0, 1, 2]) { await h.fetchMock.respond(ask(h, offset)[0], answer(offset, [`p${offset}`])); await h.clock.advance(300); }
+    const [first, second] = [date(0), date(1)];
+    t.mock.timers.setTime(new Date(2026, 9, 26, 0, 10).getTime());
+    const asked = calls(h).length;
+    await relax(h);
+    if (calls(h).length > asked) {
+      assert.deepEqual(calls(h).at(-1).body.dates, [first]);
+      await h.fetchMock.respond(calls(h).at(-1), answer(-1, ["late"]));
+      await h.clock.advance(300);
+    }
+    assert.deepEqual(h.readStorage(SAVED_KEY).find((entry) => entry.dateIso === second).safeResponse.days[0].primary_route.main_stops.map((s) => s.id), ["p1"]);
+  } finally { await h.unmount(); }
+});

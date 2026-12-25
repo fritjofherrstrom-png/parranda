@@ -75,3 +75,13 @@ test('a day that has begun has only what is left of it, at the place itself', ()
   assert.deepEqual(fromNow(trip, { date: '2027-01-15', minute: 900 }), [{ date: '2027-01-15', startMinute: 900 }, { date: '2027-01-16' }]);
   assert.deepEqual(fromNow(trip, null), trip);
 });
+
+test('an evening is not given a museum that states no hours, and what was dismissed has no other name', () => {
+  const evening = { days: days(3, [{ startMinute: 17 * 60 }]) };
+  assert.deepEqual(share([...west, ...east], evening)[0].sight_ids, []);
+  assert.ok(share(west.map(record => ({ ...record, opening_hours: 'Mo-Su 10:00-22:00' })), evening)[0].sight_ids.length > 0);
+  const catalog = [{ ...west[0], id: 'c1' }];
+  const named = share([...west, ...east], { catalog }).flatMap(day => day.sight_ids);
+  assert.ok(named.includes('c1') && !named.includes('w1'));
+  assert.ok(!share([...west, ...east], { catalog, excludedIds: ['c1'] }).flatMap(day => day.sight_ids).some(id => id === 'c1' || id === 'w1'));
+});

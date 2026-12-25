@@ -115,7 +115,7 @@ import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import TripNote from "./planner/TripNote";
 import TripBoard from "./planner/TripBoard";
-import { tripDayName } from "../lib/trip-names.mjs";
+import { capital, tripDayName } from "../lib/trip-names.mjs";
 import { useTrip, type TripMove } from "./planner/useTrip";
 import { capSaved, forgetTripEntry, newTrip, readTrips } from "../lib/trip-store.mjs";
 import { nextDayHref, otherDaysHere, plannedPlaceIds } from "../lib/trip-days.mjs";
@@ -1177,7 +1177,15 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         // resolved or composed must not take over "Continue" on the landing.
         if (composedNow || acceptedEditedEmpty) {
           if (!silent && !trip.has(effectiveDateIso)) trip.leave();
-          rememberDay(entry, tripDays ? body?.trip_plan ?? null : null);
+          const plan = tripDays ? body?.trip_plan ?? null : null;
+          const own = silent ? null : trip.ownDay(entry, plan);
+          if (own) {
+            restoreEntry(own);
+            writeLS(LAST_KEY, own);
+            trip.run();
+            return;
+          }
+          rememberDay(entry, plan);
           trip.run();
         } else trip.missed(effectiveDateIso, resolvedInterestAttempt);
         if (!silent) {
@@ -1701,7 +1709,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       setRestoredAt(previous.savedAt);
     }
     lastEntryRef.current = previous;
+    // Back from a day outside the trip: the trip comes back with its day.
+    if (!trip.has(previous.dateIso)) trip.follow(previous);
     rememberDay(previous);
+    trip.run();
     setTripMove(null);
     const moved = movedRef.current;
     movedRef.current = null;
@@ -1874,7 +1885,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const urlArrivalInputs = (anchor: Parameters<typeof execute>[0]) => {
       const dateIso = freezeComposeDateIso({ dayOffset: shared.dayOffset });
       // A named date stays that date, also after midnight.
-      if (shared.dayOffset > 1) navigationDateIsoRef.current = dateIso;
+      if (shared.dayOffset > 1 || shared.trip) navigationDateIsoRef.current = dateIso;
       const preferences = hasLinkedPreferences ? shared.preferences : selected;
       const linkedPriority = normalizePreferencePriority(shared.preferencePriority, preferences);
       const linkedEdit = normalizeDayEdit(shared.dayEdit);
@@ -1922,7 +1933,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         // The same trip asked for again is the one already here, not another.
         const planned = trip.begin(newTrip({ key: JSON.stringify([shared.place.toLowerCase(), shared.placeRef, ask, shared.trip]), place: shared.place,
           placeRef: shared.placeRef, ask, ...shared.trip }));
-        const ready = planned.days.map((day) => day.entryId && !trip.isPast(day.dateIso) ? trip.entryOf(day.dateIso) : null).find(Boolean);
+        const first = planned.days.find((day) => !trip.isPast(day.dateIso));
+        const ready = first && trip.entryOf(first.dateIso);
         if (ready) {
           restoreEntry(ready);
           trip.run();
@@ -3408,6 +3420,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       dayEditScopeRef.current = null;
       setDayEdit(null);
       setDayOffset(offset);
+      // A day of the trip has its own hours, not those of the day on screen.
+      const slot = trip.trip?.days.find((day) => day.dateIso === nextDate);
+      if (slot) setDayWindow(normalizeDayWindow(slot.dayWindow));
       setDateChoiceVersion(current => current + 1);
       return true;
     }
@@ -3724,7 +3739,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     : tripMove.state === "building" ? t(`Bygger om ${tripName(tripMove.to)} med ${tripMove.name} …`, `Rebuilding ${tripName(tripMove.to)} with ${tripMove.name} …`)
     : tripMove.state === "moved" ? `${t(`${tripMove.name} är nu ${onDay(tripMove.to)}.`, `${tripMove.name} is now ${onDay(tripMove.to)}.`)}${moveLeft}`
     : tripMove.state === "both" ? `${t(`${tripMove.name} är med på båda dagarna. Den här dagen kunde inte ändras.`, `${tripMove.name} is on both days. This day couldn't be changed.`)}${moveLeft}`
-    : tripMove.state === "refused" ? `${tripMove.reason ? unkeptReasonSentence({ label: tripMove.name, reason: tripMove.reason }, t)
+    : tripMove.state === "refused" ? `${tripMove.reason ? unkeptReasonSentence({ label: tripMove.name, reason: tripMove.reason }, t, onDay(tripMove.to))
         : t(`${tripMove.name} kunde inte flyttas till ${tripName(tripMove.to)}.`, `${tripMove.name} couldn't be moved to ${tripName(tripMove.to)}.`)} ${t("Dagarna är som de var.", "Both days are as they were.")}` : null;
   // What the day's tables leave unsaid about the reader's food needs.
   const foodNote = foodNeedNote(primaryRoute?.main_stops, safeResponse?.agnostic_route_output_experiment?.food_needs, lang);
@@ -3852,7 +3867,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           offer={phase === "done" && !dayIsStale && canUpdateSaved ? trip.offerFor(tripEntry) : null}
           onOpen={openTripDay}
           onRetry={trip.retry}
-          onContinue={trip.run}
+          isPast={trip.isPast}
           onRemove={(id) => trip.makeRoom(id, isUndoableDay(lastEntryRef.current) ? lastEntryRef.current : null)}
           onApply={(dates) => { if (lastEntryRef.current) trip.applyToOthers(lastEntryRef.current, dates); }}
         />
@@ -3928,8 +3943,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       <p ref={resultStatusRef} tabIndex={-1} role="status" className="sr-only">
         {noDay ? noDayText : !interestFailure && (livePlanPending ? t("Planerar dagen med det valda evenemanget.", "Planning the day with the chosen event.") : phase === "done" && dayWithRoute && staleNotice !== "updating"
           ? t(
-              `${routeIsEvening(primaryRoute) ? "En kväll" : "En dag"} ${anchorIsPosition ? "nära dig" : `i ${anchorLabel}`} är klar: ${routeStops.length} stopp.`,
-              `${routeIsEvening(primaryRoute) ? "An evening" : "A day"} ${anchorIsPosition ? "near you" : `in ${anchorLabel}`} is ready: ${routeStops.length} ${routeStops.length === 1 ? "stop" : "stops"}.`,
+              `${inTrip ? capital(tripName(tripEntry?.dateIso ?? shownDate)) : routeIsEvening(primaryRoute) ? "En kväll" : "En dag"} ${anchorIsPosition ? "nära dig" : `i ${anchorLabel}`} är klar: ${routeStops.length} stopp.`,
+              `${inTrip ? capital(tripName(tripEntry?.dateIso ?? shownDate)) : routeIsEvening(primaryRoute) ? "An evening" : "A day"} ${anchorIsPosition ? "near you" : `in ${anchorLabel}`} is ready: ${routeStops.length} ${routeStops.length === 1 ? "stop" : "stops"}.`,
             )
           : unavailableMessage)}
       </p>

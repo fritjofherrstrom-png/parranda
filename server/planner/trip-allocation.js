@@ -15,6 +15,7 @@
 const { distanceKm } = require('./candidate-reach-policy');
 const { matchesPreferenceFocus } = require('./preference-focus');
 const { samePlace } = require('./visited-candidates');
+const { ONLY_INSIDE, SIGHTS_END } = require('./mealtimes');
 const { significanceRank } = require('../place-candidates/place-significance');
 const { evaluateOpeningHoursForWindow } = require('../place-candidates/opening-hours');
 const { evaluateOperationalViability } = require('../place-candidates/operational-viability');
@@ -39,8 +40,10 @@ function roomFor(day, dayRhythm) {
   return minutes < FULL_DAY ? 2 : 3;
 }
 
-// Stated hours only: unknown hours never keep a sight from a day.
+// Stated hours only: unknown hours keep no sight from a day, but a museum that
+// states none is left to a day that is not all evening.
 function closedOn(record, day) {
+  if (day.startMinute >= SIGHTS_END && !record.opening_hours && ONLY_INSIDE.has(record.type)) return true;
   const startMinute = day.startMinute ?? 0;
   const endMinute = day.endMinute ?? 1440;
   if (endMinute <= startMinute) return false;
@@ -71,35 +74,38 @@ function treeKm(places) {
 const languagesOf = record => Number(record.significance?.languages) || 0;
 const byWeight = (a, b) => languagesOf(b) - languagesOf(a) || (String(a.id) < String(b.id) ? -1 : 1);
 
-function knownSights({ records, anchor, days, preferences, reachKm, excludedIds, heldIds }) {
+function knownSights({ records, anchor, days, preferences, reachKm, excludedIds, heldIds, catalog, catalogClosed }) {
   const excluded = new Set(excludedIds.map(String));
   const taken = new Set(heldIds.map(String));
-  // A place already on another day may stand here under another source's id.
-  const elsewhere = records.filter(record => taken.has(String(record?.id)));
+  // A place already on another day, or dismissed, may stand here under another source's id.
+  const elsewhere = [...records, ...catalog].filter(record => taken.has(String(record?.id)) || excluded.has(String(record?.id)));
   const sights = [];
   for (const record of records.filter(record => record && record.id != null && significanceRank(record.significance)).sort(byWeight)) {
     if (excluded.has(String(record.id)) || taken.has(String(record.id)) || !(distanceKm(anchor, record) <= reachKm)) continue;
     if (evaluateOperationalViability({ candidate: record }).route_eligible === false || !matchesPreferenceFocus(record, preferences)) continue;
     if (sights.some(sight => samePlace(sight.record, record)) || elsewhere.some(other => samePlace(other, record))) continue;
-    const closed = days.map(day => closedOn(record, day));
+    // Named as the day will name it: the catalog's record stands for the map's.
+    const own = catalog.find(other => samePlace(other, record));
+    const closed = days.map(day => closedOn(record, day) || Boolean(own && catalogClosed(String(own.id), day.date)));
     if (closed.every(Boolean)) continue;
-    sights.push({ record, id: String(record.id), rank: significanceRank(record.significance), closed, lat: record.lat, lng: record.lng });
+    sights.push({ record, id: String((own || record).id), rank: significanceRank(record.significance), closed, lat: record.lat, lng: record.lng });
   }
   return sights;
 }
 
 /**
  * @param {{ records: object[], anchor: {lat:number,lng:number}, days: {date:string,startMinute?:number,endMinute?:number}[],
- *   preferences?: string[], dayRhythm?: string|null, reachKm?: number, excludedIds?: string[], heldIds?: string[] }} input
- *   `excludedIds` are the reader's dismissals, `heldIds` places that already have a day.
+ *   preferences?: string[], dayRhythm?: string|null, reachKm?: number, excludedIds?: string[], heldIds?: string[], catalog?: object[],
+ *   catalogClosed?: (id: string, date: string) => boolean }} input
+ *   `excludedIds` are the reader's dismissals, `heldIds` places that already have a day, `catalog` the city's own records.
  * @returns {{ date: string, sight_ids: string[] }[]} one row per day, in the order given
  */
-function allocateTripSights({ records, anchor, days, preferences = [], dayRhythm = null, reachKm = 3, excludedIds = [], heldIds = [] }) {
+function allocateTripSights({ records, anchor, days, preferences = [], dayRhythm = null, reachKm = 3, excludedIds = [], heldIds = [], catalog = [], catalogClosed = () => false }) {
   const none = days.map(({ date }) => ({ date, sight_ids: [] }));
   if (days.length < FEWEST_DAYS || !Array.isArray(records)) return none;
   const room = days.map(day => roomFor(day, dayRhythm));
   const total = room.reduce((sum, count) => sum + count, 0);
-  const sights = total ? knownSights({ records, anchor, days, preferences, reachKm, excludedIds, heldIds }).slice(0, total) : [];
+  const sights = total ? knownSights({ records, anchor, days, preferences, reachKm, excludedIds, heldIds, catalog, catalogClosed }).slice(0, total) : [];
   if (!sights.length) return none;
 
   const fairShare = sights.reduce((sum, sight) => sum + sight.rank, 0) / total;

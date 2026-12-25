@@ -8,7 +8,7 @@
  * Every write reads the store again first: a background day, another tab and
  * the reader's own change may all have written since the page last looked.
  */
-import { SAVED_CAP, SAVED_KEY, isEditedEmptyEntry, isComposedEntry } from "./anywhere-storage.mjs";
+import { SAVED_CAP, SAVED_KEY, isEditedEmptyEntry, isComposedEntry, savedEntryAnchorKey } from "./anywhere-storage.mjs";
 import { MAX_TRIP_DAYS, offsetOfDate } from "./anywhere-payload.mjs";
 import { validPlaceRef } from "./anywhere-share.mjs";
 import { normalizeDayWindow } from "../../../shared/day-window.mjs";
@@ -84,6 +84,41 @@ const changeDay = (trip, dateIso, change) => ({ ...trip, days: trip.days.map((da
 export const markTripDay = (storage, id, dateIso, marks) =>
   updateTrip(storage, id, (trip) => changeDay(trip, dateIso, (day) => ({ ...day, ...marks })));
 
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const lower = (text) => String(text || "").trim().toLowerCase();
+const sameTown = (trip, entry) => Boolean(trip.placeRef && trip.placeRef === entry.inputs?.placeRef) || lower(entry.place) === lower(trip.place) ||
+  savedEntryAnchorKey(entry) === savedEntryAnchorKey({ inputs: { mode: "typed", place: trip.place, placeLabel: trip.placeLabel } });
+
+/**
+ * A day the reader had already planned here, for the same date, hours and
+ * choices, is the trip's day of that date. It stays the reader's own: it goes
+ * back to the saved days when the trip is removed. `made` is a new day about to
+ * be stored: the one under its id would be lost.
+ */
+export function adoptSavedDays(storage, id, made = null) {
+  const trips = readTrips(storage), saved = readSavedDays(storage);
+  const trip = trips.find((candidate) => candidate.id === id);
+  if (!trip) return false;
+  const held = pointed(trips);
+  const days = trip.days.map((day) => {
+    const own = day.entryId ? null : saved.find((entry) => entry?.dateIso === day.dateIso && !held.has(entry.id) && isComposedEntry(entry) && entry.inputs?.mode !== "near_me" &&
+      (sameTown(trip, entry) || entry.id === made?.id) && sameAsk(entry.inputs, trip.ask) && sameJson(normalizeDayWindow(entry.inputs?.dayWindow), day.dayWindow));
+    return own ? { dateIso: day.dateIso, dayWindow: day.dayWindow, entryId: own.id, own: true } : day;
+  });
+  return !days.some((day, index) => day !== trip.days[index]) || write(storage, TRIPS_KEY, trips.map((candidate) => candidate === trip ? { ...trip, days } : candidate));
+}
+
+/** The same trip asked for on a later day: the one here, with its days that have passed. */
+export function resumedTrip(storage, asked, now = new Date()) {
+  const parts = (id) => { try { const [place, ref, ask, trip] = JSON.parse(id); return { of: [place, ref ?? null, ask, trip.end ?? null], start: trip.start ?? null, first: trip.dates[0] }; } catch { return null; } };
+  const wanted = parts(asked.id);
+  return wanted && readTrips(storage).find((trip) => {
+    const own = parts(trip.id);
+    return own && sameJson(own.of, wanted.of) && (own.start === wanted.start || own.first !== wanted.first) &&
+      sameJson(trip.days.filter((day) => comes(day, now)).map((day) => day.dateIso), asked.days.map((day) => day.dateIso));
+  }) || null;
+}
+
 /**
  * Put a finished day in the trip. The day first, then what points at it: if the
  * device runs out of room in between, the trip still names the day it had.
@@ -94,11 +129,13 @@ export function putTripDay(storage, id, entry) {
   const slot = trip?.days.find((day) => day.dateIso === entry?.dateIso);
   if (!slot || !(isComposedEntry(entry) || isEditedEmptyEntry(entry))) return false;
   const saved = readSavedDays(storage);
-  const known = saved.some((other) => other?.id === entry.id);
+  const known = saved.find((other) => other?.id === entry.id);
+  // The day it was, with its Live answer added: what it still waits for stands.
+  const sameDay = known && slot.entryId === entry.id && known.savedAt === entry.savedAt && sameJson(known.commitments, entry.commitments);
   // In its old place in the list, or first when new.
   const placed = known ? saved.map((other) => other?.id === entry.id ? entry : other) : [entry, ...saved];
   const nextTrips = trips.map((candidate) => candidate.id !== id ? candidate : {
-    ...changeDay(candidate, entry.dateIso, ({ miss, again, ...day }) => ({ ...day, entryId: entry.id, dayWindow: normalizeDayWindow(entry.inputs?.dayWindow) })),
+    ...changeDay(candidate, entry.dateIso, ({ miss, again, ...day }) => ({ ...day, ...(sameDay && miss ? { miss } : {}), ...(sameDay && again ? { again } : {}), entryId: entry.id, dayWindow: normalizeDayWindow(entry.inputs?.dayWindow) })),
     placeLabel: candidate.placeLabel ?? entry.inputs?.placeLabel ?? null, placeRef: candidate.placeRef ?? validPlaceRef(entry.inputs?.placeRef),
   });
   const held = pointed(nextTrips);
@@ -119,15 +156,15 @@ export const putTripPlan = (storage, id, plan) => Array.isArray(plan?.days) && u
   }),
 }));
 
-/** The trip and its days. */
+/** The trip and the days made for it; a day that was the reader's before stays. */
 export function removeTrip(storage, id) {
   const trips = readTrips(storage);
   const trip = trips.find((candidate) => candidate.id === id);
   if (!trip) return true;
   const rest = trips.filter((candidate) => candidate !== trip);
-  const own = pointed([trip]), others = pointed(rest);
+  const own = pointed([{ days: trip.days.filter((day) => !day.own) }]), others = pointed(rest);
   const saved = readSavedDays(storage);
-  if (!write(storage, SAVED_KEY, saved.filter((entry) => entry && (!own.has(entry.id) || others.has(entry.id))))) return false;
+  if (!write(storage, SAVED_KEY, capSaved(saved.filter((entry) => entry && (!own.has(entry.id) || others.has(entry.id))), trips))) return false;
   if (write(storage, TRIPS_KEY, rest)) return true;
   write(storage, SAVED_KEY, saved);
   return false;

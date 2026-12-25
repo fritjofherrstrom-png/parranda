@@ -18,10 +18,10 @@ const town = () => quarters.flatMap(([east, north], q) => [
   ...[0, 1].map(i => place(`table-${q}-${i}`, 'restaurant', east + 0.05 * i, north - 0.1)),
 ]);
 
-async function app(t, supply = town()) {
+async function app(t, supply = town(), at = AT) {
   let loads = 0;
   const server = buildApp({
-    openDataLoader: async () => { loads += 1; return structuredClone(supply); },
+    openDataLoader: async () => { loads += 1; return structuredClone(typeof supply === 'function' ? supply(loads) : supply); },
     eventSupply: async () => [],
     weatherProvider: async () => ({ condition: 'sun', maxTemp: 18,
       timezone_resolution: { timezone: 'Europe/Stockholm', timezone_source: 'weather_provider_auto', utc_offset_seconds: 7200 } }),
@@ -31,7 +31,7 @@ async function app(t, supply = town()) {
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   const { buildAnywherePayload } = await import('../frontend/src/lib/anywhere-payload.mjs');
   return { loads: () => loads, ask: async (date, extra = {}) => requestJson(server, { path: '/api/route-recommendations?lang=en',
-    body: { ...buildAnywherePayload({ coords: AT, dates: [date], preferences: ['culture', 'food'], dayRhythm: 'balanced' }), ...extra } }) };
+    body: { ...buildAnywherePayload({ coords: at, dates: [date], preferences: ['culture', 'food'], dayRhythm: 'balanced' }), ...extra } }) };
 }
 const stops = reply => reply.body.days[0].primary_route.main_stops;
 const idsOf = reply => stops(reply).map(stop => stop.id);
@@ -118,4 +118,73 @@ test('a wish never makes a day fuller, whatever was asked for', async () => {
     assert.equal(wished.stops.some(stop => stop.type === 'restaurant'), plain.stops.some(stop => stop.type === 'restaurant'), `a table where there was one: ${preferences} ${dayRhythm}`);
     assert.ok(wished.stops.some(stop => tripSightIds.includes(stop.id)), `${preferences} ${dayRhythm}`);
   }
+});
+
+/** Every day of the trip as the page asks for it: what the days before hold, and the share the first answer gave. */
+async function wholeTrip(ask, withTrip = true) {
+  const days = [], seen = [];
+  let trip_days = DATES.map(date => ({ date }));
+  for (const [index, date] of DATES.entries()) {
+    const reply = await ask(date, { ...(withTrip ? { trip_days } : {}), ...(seen.length ? { visited_candidate_ids: [...seen] } : {}) });
+    days.push({ ids: idsOf(reply), again: idsOf(reply).filter(id => seen.includes(id)), plan: reply.body.trip_plan?.days });
+    seen.push(...idsOf(reply));
+    if (reply.body.trip_plan) trip_days = reply.body.trip_plan.days.slice(1);
+    else trip_days = DATES.slice(index + 1).map(day => ({ date: day }));
+  }
+  return days;
+}
+
+test('in a town with few museums the days before are left alone as well as without a trip', async t => {
+  for (const museums of [8, 12]) {
+    const supply = [...Array.from({ length: museums }, (_, i) => place(`mus-${i}`, 'museum', (i % 4) * 0.25, Math.floor(i / 4) * 0.25, 60 - i)),
+      ...Array.from({ length: 12 }, (_, i) => place(`table-${i}`, 'restaurant', (i % 4) * 0.25 + 0.05, Math.floor(i / 4) * 0.25))];
+    const { ask } = await app(t, supply);
+    const alone = await wholeTrip(ask, false), together = await wholeTrip(ask);
+    const again = days => days.slice(0, 3).reduce((sum, day) => sum + day.again.length, 0);
+    assert.ok(again(together) <= again(alone), `${museums} museums: ${JSON.stringify([together, alone].map(days => days.map(day => day.again)))}`);
+  }
+});
+
+test('nothing is settled for the trip while its known sights are still on their way', async t => {
+  const { ask } = await app(t, loads => town().map(row => loads > 1 ? row : { ...row, significance: undefined }));
+  const first = await ask(DATES[0], { trip_days: DATES.map(date => ({ date })) });
+  assert.equal(first.status, 200);
+  assert.equal('trip_plan' in first.body, false);
+});
+
+test("a table that states the reader's food need goes before the day's sights", async () => {
+  const at = (id, type, east, north, extra = {}) => record(id, type, 0, { lat: 55.6 + north / 111, lng: 13 + east / 63, ...extra });
+  const open = { opening_hours: 'Mo-Su 10:00-22:00' };
+  let compared = 0;
+  for (const west of [-0.6, -0.8, -1, -1.2]) for (const east of [0.6, 0.9, 1.2]) {
+    const supply = [...[0, 1, 2].map(i => at(`sight-${i}`, 'museum', east + i * 0.1, 0, { significance: { languages: 60, source: 'wikipedia' } })),
+      ...[0, 1, 2, 3].map(i => at(`small-${i}`, 'museum', west + i * 0.1, 0.1)),
+      ...[0, 1, 2].map(i => at(`table-${i}`, 'restaurant', east + i * 0.05, -0.1, open)),
+      at('vegan', 'restaurant', west, 0, { ...open, visit_facts: { vegan: { value: 'yes', source: 'osm' } } })];
+    const options = { foodNeeds: ['vegan'], dayRhythm: 'balanced' };
+    const held = async tripSightIds => (await compose(supply, ['culture', 'food'], { ...options, tripSightIds })).stops.some(stop => stop.id === 'vegan');
+    if (!await held([])) continue;
+    compared += 1;
+    assert.ok(await held(['sight-0', 'sight-1', 'sight-2']), `${west} ${east}`);
+  }
+  assert.ok(compared > 0);
+});
+
+test("where a city has its own catalog, the share-out speaks of its places by the catalog's names", async t => {
+  const { cityConfigs } = require('../server/cities');
+  const { nearbyCuratedSupply } = require('../server/planner/nearby-curated-supply');
+  const at = { lat: 41.8986, lng: 12.4769 };
+  const catalog = nearbyCuratedSupply({ configs: cityConfigs, anchor: at }).filter(row => row.type === 'museum' || row.type === 'church').slice(0, 14);
+  assert.ok(catalog.length >= 6);
+  const twins = catalog.map((row, i) => record(`osm-${row.id}`, row.type, 0, { name: row.name || row.label, lat: row.lat, lng: row.lng, significance: { languages: 60 - i, source: 'wikipedia' } }));
+  const { ask } = await app(t, twins, at);
+  const days = await wholeTrip(ask);
+  const plan = days[0].plan;
+  const shared = plan.flatMap(day => day.sight_ids);
+  assert.ok(shared.length >= 6);
+  assert.deepEqual(shared.filter(id => id.startsWith('osm-')), []);
+  const own = days.reduce((sum, day, i) => sum + day.ids.filter(id => plan[i].sight_ids.includes(id)).length, 0);
+  assert.ok(own * 2 >= shared.length, `${own} of ${shared.length} sights on their own day`);
+  const closed = plan.flatMap(day => { const open = new Set(nearbyCuratedSupply({ configs: cityConfigs, anchor: at, date: day.date }).map(row => row.id)); return day.sight_ids.filter(id => !open.has(id)); });
+  assert.deepEqual(closed, [], 'none on a weekday the catalog says it is closed');
 });
