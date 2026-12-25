@@ -86,6 +86,7 @@ function parseRequestedDates(value) {
 }
 
 module.exports = {
+  isRealIsoDate,
   MAX_REQUESTED_DATES,
   MAX_RAW_REQUESTED_DATES,
   isRealIsoDate,

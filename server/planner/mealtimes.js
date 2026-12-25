@@ -187,4 +187,4 @@ function createLateSightCount(mealContext) {
 const isTable = stop => TABLES.has(typeOf(stop));
 const isBar = stop => BARS.has(typeOf(stop));
 
-module.exports = { isBar, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, opensAfterDay };
+module.exports = { ONLY_INSIDE, SIGHTS_END, isBar, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, opensAfterDay };

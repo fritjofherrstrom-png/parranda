@@ -89,7 +89,7 @@ test('built free-text day publishes a compact Relaxed route, useful source facts
   await page.waitForFunction(() => document.querySelector('[role="combobox"]')?.closest('astro-island')?.hasAttribute('ssr') === false);
   observations.landing = await page.evaluate(() => ({ readyState: document.readyState,
     hydrated: document.querySelector('[role="combobox"]')?.closest('astro-island')?.hasAttribute('ssr') === false }));
-  await page.getByRole('combobox').fill('Fixture Area');
+  await page.getByRole('combobox', { name: 'Type a city or place', exact: true }).fill('Fixture Area');
   await page.getByRole('button', { name: 'Build my day', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/anywhere' && url.searchParams.get('place') === 'Fixture Area');
   await page.getByRole('button', { name: 'Adjust', exact: true }).click();

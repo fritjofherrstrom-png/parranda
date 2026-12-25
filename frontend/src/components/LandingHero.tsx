@@ -20,11 +20,14 @@ import PlaceSearchField, { type PlaceSuggestion } from "./PlaceSearchField";
 import { storePlaceChoice } from "../lib/place-choice.mjs";
 import { isComposedEntry, LAST_KEY, SAVED_KEY } from "../lib/anywhere-storage.mjs";
 import { dayStationLine } from "../lib/day-summary.mjs";
+import { liveDateLabel } from "../lib/live-event-query.mjs";
 import { landingPageCopy } from "../lib/page-copy.mjs";
 import AppBar from "./shared/AppBar";
 import { ChevronRightIcon, CrosshairIcon } from "./shared/icons";
-import { DayPicker } from "./shared/WhenPicker";
+import { DayPicker, StayPicker } from "./shared/WhenPicker";
 import { freezeComposeDateIso } from "../lib/anywhere-payload.mjs";
+import { readTrips, tripEntries, tripOfEntry } from "../lib/trip-store.mjs";
+import { tripTitle } from "../lib/trip-names.mjs";
 import { busyButton, buttonClass, dataLine, pressRow } from "./shared/ui";
 
 type Lang = "sv" | "en";
@@ -53,11 +56,33 @@ function injectedRegistry(): CityRegistry {
  * The day the planner would restore on its own, if there is one — only enough
  * of it to name it. A stored entry without a composed result is not offered.
  */
-type Station = { key: string; href: string; place: string | null; dateIso: string | null; safeResponse: any; saved: boolean };
+type Station = { key: string; href: string; place: string | null; dateIso: string | null; safeResponse: any; saved: boolean;
+  /** A trip's own name, and its first and last date. */
+  title?: string; dates?: string[] };
 
 /** The station's name, as on the day's sign: the place's first part. */
 const stationPlace = (place: unknown) =>
   typeof place === "string" && place.trim() ? place.split(",")[0].trim() || null : null;
+
+/** The trips on this device, each one station: the day last open in it, or its first. */
+function tripStations(lang: Lang, lastId: string | null): { stations: Station[]; ids: Set<string> } {
+  try {
+    const trips = readTrips(window.localStorage);
+    const raw = JSON.parse(window.localStorage.getItem(SAVED_KEY) || "[]");
+    const saved = Array.isArray(raw) ? raw : [];
+    const open = tripOfEntry(trips, lastId);
+    return {
+      ids: new Set(trips.flatMap((trip) => trip.days.map((day) => day.entryId)).filter(Boolean) as string[]),
+      stations: trips.flatMap((trip) => {
+        const entry = (trip === open && saved.find((other: any) => other?.id === lastId)) || tripEntries(trip, saved).find(Boolean);
+        return entry ? [{ key: `trip:${trip.id}`, href: `/anywhere?saved=${encodeURIComponent(entry.id)}&lang=${lang}`, place: stationPlace(trip.placeLabel || trip.place),
+          title: tripTitle(trip, lang), dates: [trip.days[0].dateIso, trip.days.at(-1)!.dateIso], dateIso: entry.dateIso, safeResponse: entry.safeResponse, saved: true }] : [];
+      }),
+    };
+  } catch {
+    return { stations: [], ids: new Set() };
+  }
+}
 
 function lastDay(lang: Lang): Station | null {
   try {
@@ -75,13 +100,13 @@ function lastDay(lang: Lang): Station | null {
  * Saved days, newest first, as further stations (Linje 2 board). Each opens
  * by its own id; the planner restores it as the labelled snapshot it is.
  */
-function savedDays(lang: Lang, lastId: string | null): Station[] {
+function savedDays(lang: Lang, lastId: string | null, inTrips: Set<string>): Station[] {
   try {
     const raw = window.localStorage.getItem(SAVED_KEY);
     const list = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) return [];
     return list
-      .filter((entry: any) => isComposedEntry(entry) && typeof entry.id === "string" && entry.id && entry.id !== lastId)
+      .filter((entry: any) => isComposedEntry(entry) && typeof entry.id === "string" && entry.id && entry.id !== lastId && !inTrips.has(entry.id))
       .slice(0, 4)
       .map((entry: any) => ({ key: `saved:${entry.id}`, href: `/anywhere?saved=${encodeURIComponent(entry.id)}&lang=${lang}`,
         place: stationPlace(entry.place), dateIso: typeof entry.dateIso === "string" ? entry.dateIso : null,
@@ -114,7 +139,11 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   }, []);
   // The day the first plan is for: a trip is planned before it starts.
   const [dayOffset, setDayOffset] = useState(0);
-  const day = () => (dayOffset === 0 ? null : dayOffset === 1 ? "1" : freezeComposeDateIso({ dayOffset }));
+  // A stay of several days: how many follow the first, and the hours at its two ends.
+  const [stay, setStay] = useState<{ nights: number; start: string | null; end: string | null }>({ nights: 0, start: null, end: null });
+  const several = stay.nights > 0;
+  const day = () => several ? freezeComposeDateIso({ dayOffset }) : (dayOffset === 0 ? null : dayOffset === 1 ? "1" : freezeComposeDateIso({ dayOffset }));
+  const trip = () => several ? { to: freezeComposeDateIso({ dayOffset: dayOffset + stay.nights }), start: stay.start, end: stay.end } : null;
   const inputRef = useRef<HTMLInputElement | null>(null);
   // The registry is injected by Express at serve time, so the STATIC BUILD
   // cannot see it: prerendering finds no cities and emits no curated section,
@@ -142,8 +171,9 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   useEffect(() => {
     let lastId: string | null = null;
     try { lastId = JSON.parse(window.localStorage.getItem(LAST_KEY) || "null")?.id ?? null; } catch { /* unreadable */ }
-    const last = lastDay(lang);
-    setStations([...(last ? [last] : []), ...savedDays(lang, lastId)]);
+    const trips = tripStations(lang, lastId);
+    const last = lastId && trips.ids.has(lastId) ? null : lastDay(lang);
+    setStations([...(last ? [last] : []), ...trips.stations, ...savedDays(lang, lastId, trips.ids)]);
     setStationsRead(true);
   }, [lang]);
 
@@ -180,8 +210,8 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     // Every selected suggestion uses the shared any-place intake, including
     // registered cities. Keep its receipt bound to the qualified query.
     const route = selectedPlace
-      ? routeForInput({}, selectedPlace.query, lang, { placeRef: selectedPlace.place_ref ?? null, day: day() })
-      : routeForInput(registry, value, lang, { day: day() });
+      ? routeForInput({}, selectedPlace.query, lang, { placeRef: selectedPlace.place_ref ?? null, day: day(), trip: trip() })
+      : routeForInput(registry, value, lang, { day: day(), trip: trip() });
     if (selectedPlace) storePlaceChoice({ place: selectedPlace.query, selection: selectedPlace.selection_id, label: selectedPlace.query });
     // Empty submit isn't a dead end: focus the field so the next keystroke lands
     // where it should (the CTA stays visually live rather than reading as broken).
@@ -248,15 +278,18 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
               }}
               className={buttonClass("primary", "min-h-14 whitespace-nowrap px-8 text-17 [font-stretch:110%] sm:min-h-16")}
             >
-              {t("Bygg min dag", "Build my day")}
+              {several ? t("Planera resan", "Plan my trip") : t("Bygg min dag", "Build my day")}
             </button>
           </form>
           <DayPicker lang={lang} dateIso={freezeComposeDateIso({ dayOffset })} onPick={setDayOffset} />
+          <StayPicker lang={lang} firstOffset={dayOffset} {...stay} onChange={setStay} />
 
           {/* The second way in, in words: a quiet button under the field, its
               mark in ink (ember is the route's). What it does is its
               description, not a line of its own. */}
-          <button
+          {several ? <p className="text-13 leading-relaxed text-parranda-ink-muted">
+            {t("Flera dagar planeras runt en plats du skriver.", "Several days are planned around a place you type.")}
+          </p> : <button
             type="button"
             {...busyButton(locating, useLocation)}
             aria-describedby="landingLocationNote"
@@ -264,7 +297,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
           >
             <CrosshairIcon className="h-4.5 w-4.5 shrink-0" />
             {locating ? t("Hämtar position …", "Getting location …") : t("Börja där du är", "Start from my location")}
-          </button>
+          </button>}
           <span id="landingLocationNote" className="sr-only">
             {t("Hela dagen planeras runt din position.", "The day is planned around where you are.")}
           </span>
@@ -301,12 +334,12 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
                     <span aria-hidden="true" className="relative h-4 w-4 shrink-0 rounded-full border-[3px] border-parranda-ink bg-parranda-paper" />
                     <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
                       <span className="text-17 font-bold leading-tight text-parranda-ink">
-                        {station.place ? t(`En dag i ${station.place}`, `A day in ${station.place}`)
-                          : station.saved ? t("Din sparade dag", "Your saved day") : t("Din senaste dag", "Your last day")}
+                        {station.title ?? (station.place ? t(`En dag i ${station.place}`, `A day in ${station.place}`)
+                          : station.saved ? t("Din sparade dag", "Your saved day") : t("Din senaste dag", "Your last day"))}
                       </span>
                       <span className="type-data text-13 text-parranda-ink-meta">
                         {station.saved ? null : <span className="sr-only">{t("Fortsätt", "Continue")}: </span>}
-                        {dayStationLine(station, { lang, saved: station.saved })}
+                        {station.dates ? station.dates.map((date) => liveDateLabel(date, lang)).join(" – ") : dayStationLine(station, { lang, saved: station.saved })}
                       </span>
                     </span>
                     <ChevronRightIcon className="h-4 w-4 shrink-0 text-parranda-ink-meta transition-transform duration-200 ease-out group-hover:translate-x-0.5" />

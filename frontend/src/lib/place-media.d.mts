@@ -85,4 +85,6 @@ export function otherLanguageExcerptLabel(textLang: MediaLang, lang: MediaLang):
 export function wikidataCredit(lang: MediaLang): { text: string; href: string; license: 'CC0'; licenseHref: string | null };
 export function dayMediaCredits<T extends object>(stops: readonly T[] | null | undefined): DayMediaCredit[];
 
-export function rowTeaser(about: { text: string; lang: "sv" | "en" } | null, subtitle: { text: string; lang: "sv" | "en" } | null, lang: "sv" | "en"): { text: string; lang: "sv" | "en" } | null;
+export function rowTeaser(about: { text: string; lang: "sv" | "en" } | null, subtitle: { text: string; lang: "sv" | "en" } | null, lang: "sv" | "en", kind?: string, max?: number): { text: string; lang: "sv" | "en" } | null;
+export const ROW_LINE_CHARS: number;
+export const WIDE_ROW_LINE_CHARS: number;

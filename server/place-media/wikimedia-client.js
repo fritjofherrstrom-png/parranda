@@ -8,7 +8,7 @@
 
 const { gateCommonsPage } = require('./commons-gate');
 const { normalizeMediaRecord, isQid, isExcerptText, MIN_EXCERPT, MAX_EXCERPT, MAX_SUBTITLE, MAX_ALIASES } = require('./record');
-const { isHatnoteText, maintenanceMarkerIndex } = require('../../shared/place-media-text.mjs');
+const { isHatnoteText, isSentenceEnd, maintenanceMarkerIndex } = require('../../shared/place-media-text.mjs');
 const { neverAStop, VENUE_CLASSES } = require('./entity-gate');
 
 const USER_AGENT = 'Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda) place-media';
@@ -59,30 +59,6 @@ function parseRetryAfterMs(value, nowMs) {
 }
 
 // ---------- pure parsing ----------
-
-const ABBREVIATIONS = new Set([
-  // sv
-  'bl.a', 't.ex', 'f.d', 'f.kr', 'e.kr', 'm.m', 'm.fl', 'o.s.v', 'osv', 'ca', 'kl', 'resp', 'inkl', 'exkl', 'ev', 'jfr',
-  'nr', 'st', 's:t', 'd.v.s', 'dvs', 'p.g.a', 'pga', 'fr.o.m', 't.o.m', 'f.ö', 'bl', 'mm', 'tex', 'prof', 'dir',
-  // en
-  'e.g', 'i.e', 'etc', 'mr', 'mrs', 'ms', 'dr', 'jr', 'sr', 'no', 'vol', 'pp', 'approx', 'c', 'cf', 'vs', 'inc', 'ltd',
-  'co', 'corp', 'mt', 'ft', 'u.s', 'u.k', 'a.d', 'b.c', 'st', 'ave', 'rd', 'est', 'b', 'd', 'fl', 'ed', 'eds',
-]);
-
-function isSentenceEnd(paragraph, start, end) {
-  const before = paragraph.slice(0, start);
-  const token = (/(\S+)$/.exec(before) || [, ''])[1].replace(/^[("'“‘«]+/, '').toLowerCase();
-  if (paragraph[start] === '.') {
-    if (!token) return false;
-    if (/^\p{L}$/u.test(token)) return false; // an initial ("J. S. Bach")
-    if (ABBREVIATIONS.has(token)) return false;
-    if (/^(?:\p{L}\.)+\p{L}$/u.test(token)) return false; // "t.ex", "U.S"
-  }
-  const rest = paragraph.slice(end);
-  if (!rest.trim()) return true;
-  const next = rest.replace(/^\s+/, '')[0];
-  return /[\p{Lu}\p{N}"'“‘«(¿¡]/u.test(next);
-}
 
 /**
  * Verbatim excerpt from a plain-text intro: the first paragraph that is not a

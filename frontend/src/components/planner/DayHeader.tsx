@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { RouteEnd, WalkingRoutePart } from "../../lib/maps-links.mjs";
 import { routeIsEvening, routeUnconfirmedTonightPicks, walkingDistanceLabel } from "../../lib/route-context-view.mjs";
-import { CheckIcon, ClockIcon, CloudIcon, CloudSunIcon, ExternalIcon, FogIcon, HalfCircleIcon, IconSwap, MinusIcon, RainIcon, ShareIcon, SnowIcon, StarIcon, SunIcon, ThunderstormIcon, WalkIcon } from "../shared/icons";
+import { CheckIcon, ChevronRightIcon, ClockIcon, CloudIcon, CloudSunIcon, ExternalIcon, FogIcon, HalfCircleIcon, IconSwap, MinusIcon, RainIcon, ShareIcon, SnowIcon, StarIcon, SunIcon, ThunderstormIcon, WalkIcon } from "../shared/icons";
 import { busyButton, buttonClass, Eyebrow, inlineLinkTarget, labelChip } from "../shared/ui";
 import { pickLabel, type Lang, type Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
@@ -181,6 +181,7 @@ export default function DayHeader({
   mode,
   placeLabel,
   anchorLabel,
+  tripDay = null,
   primaryRoute,
   date,
   eveningIsTonight = false,
@@ -214,6 +215,8 @@ export default function DayHeader({
   mode: "typed" | "near_me";
   placeLabel: string | null | undefined;
   anchorLabel: string;
+  /** Within a trip the place is already named above: the day is called by its weekday. */
+  tripDay?: string | null;
   primaryRoute: any;
   /** The date of the answer on screen, including held or restored days. */
   date: string | null | undefined;
@@ -449,7 +452,7 @@ export default function DayHeader({
             when the row is too narrow for its words (AnchorCard). */}
         <div className="@container flex items-start justify-between gap-3 [&>a]:mt-[calc((1.625rem*0.95_-_2.75rem)/2)] sm:[&>a]:mt-[calc((2rem*0.95_-_2.75rem)/2)]">
           <h1 ref={headingRef} tabIndex={-1} className="type-title min-w-0 wrap-anywhere text-[1.625rem] text-parranda-ink sm:text-[2rem]">
-            {mode === "near_me" && !placeLabel
+            {tripDay ? tripDay.charAt(0).toUpperCase() + tripDay.slice(1) : mode === "near_me" && !placeLabel
               ? isEvening ? t("En kväll nära dig", "An evening near you") : t("En dag nära dig", "A day near you")
               : `${isEvening ? t("En kväll i", "An evening in") : t("En dag i", "A day in")} ${anchorLabel}`}
           </h1>
@@ -547,6 +550,7 @@ export function DayActions({
   saveDay,
   isSaved,
   nextDayHref = null,
+  nextTripDay = null,
   canShare,
   shareDay,
   shareCopied,
@@ -569,6 +573,8 @@ export function DayActions({
   isSaved: boolean;
   /** Plans the next free date around the same place, once this day is saved. */
   nextDayHref?: string | null;
+  /** The trip's next day, one tap on. */
+  nextTripDay?: { label: string; open: () => void } | null;
   canShare: boolean;
   shareDay: () => void;
   shareCopied: boolean;
@@ -684,7 +690,7 @@ export function DayActions({
             {!routeOrigin && !routeDestination && (
               <span className="text-13 font-medium leading-snug">
                 {routeEndLabel(routeParts[0].from)} → {routeEndLabel(routeParts[0].to)}
-                {`, ${routeParts[0].stopIndexes.length} ${t("stopp", routeParts[0].stopIndexes.length === 1 ? "stop" : "stops")}`}
+                {`, ${routeParts[0].stopIndexes.length}\u00a0${t("stopp", routeParts[0].stopIndexes.length === 1 ? "stop" : "stops")}`}
               </span>
             )}
             {Boolean(routeOrigin || routeDestination) && (
@@ -760,6 +766,11 @@ export function DayActions({
         <a href={nextDayHref} data-next-day="" className={buttonClass("quiet", "min-h-11 self-start px-0 text-15 underline underline-offset-2")}>
           {t("Planera en dag till här", "Plan another day here")}
         </a>
+      )}
+      {nextTripDay && (
+        <button type="button" onClick={nextTripDay.open} data-next-trip-day="" className={buttonClass("secondary", "min-h-11 self-start px-4 text-15")}>
+          {nextTripDay.label}<ChevronRightIcon className="h-4 w-4" />
+        </button>
       )}
       {/* One live region, always mounted, so the note is announced when
           Share answers or becomes unavailable while the day is open (a status

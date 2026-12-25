@@ -25,8 +25,9 @@ import type { LiveEvents, PulseEvent } from "./types";
 /** The aside row's pill: no scale on press, and a stretched ::after target. */
 const rowTarget = "transition-[background-color,color] duration-150 ease-out after:absolute after:inset-0 after:rounded-parranda-btn after:content-['']";
 
-/** A source-health or empty state: a sentence, in the body size. */
-const stateCopy = "mt-4 text-15 leading-relaxed text-parranda-ink-muted";
+/** A source-health or empty state: a sentence, in the body size beside listings, small on its own. */
+const STATE_COPY = "mt-4 text-15 leading-relaxed text-parranda-ink-muted";
+const QUIET_STATE_COPY = "mt-1.5 text-13 leading-relaxed text-parranda-ink-muted";
 
 export default function LiveCard({
   t,
@@ -119,6 +120,11 @@ export default function LiveCard({
     Boolean(showDay && dayflow?.weather?.headline) || Boolean(clothing) ||
     ["uncovered", "pending", "soft_empty", "rejected_empty", "unavailable", "partial"].includes(pulseState) ||
     Boolean(showSelectedDayStatus) || allEnded || Boolean(omitted) || Boolean(pulseSources);
+  // A day with nothing to list keeps its sentence, not a panel to hold it: the
+  // same fill as the rows around it, as tall as what it says.
+  const quiet = hasBody && boardRows.length === 0 && !(offer && suggestion) && wovenNames.length === 0 &&
+    !(showDay && dayflow?.weather?.headline) && !clothing;
+  const stateCopy = quiet ? QUIET_STATE_COPY : STATE_COPY;
   // One control opens the sheet: a pill in the heading row, in Live's colour,
   // never a second filled button. The card's one filled action is "Plan with
   // this event", and only when that offer exists. Inside the aside row the
@@ -132,7 +138,7 @@ export default function LiveCard({
       type="button"
       ref={liveSheetTriggerRef}
       onClick={openLiveSheet}
-      className={`group inline-flex min-h-11 shrink-0 items-center gap-1 rounded-parranda-btn ${hasBody ? `bg-parranda-fill ${pressable}` : `-my-2 -mr-2 ${rowTarget}`} pl-3 pr-2 text-13 font-bold whitespace-nowrap text-parranda-live hover:bg-parranda-fill-strong active:bg-parranda-fill-strong`}
+      className={`group inline-flex min-h-11 shrink-0 items-center gap-1 rounded-parranda-btn ${quiet ? `-my-1 -mr-2 ${pressable}` : hasBody ? `bg-parranda-fill ${pressable}` : `-my-2 -mr-2 ${rowTarget}`} pl-3 pr-2 text-13 font-bold whitespace-nowrap text-parranda-live hover:bg-parranda-fill-strong active:bg-parranda-fill-strong`}
     >
       {exploreLabel}
       <ChevronRightIcon className="h-4 w-4 shrink-0 transition-transform duration-200 ease-out motion-safe:group-hover:translate-x-0.5" />
@@ -158,13 +164,14 @@ export default function LiveCard({
   }
   return (
     <section
-      className={`${panelCard} relative p-5 sm:p-6`}
+      data-live-quiet={quiet || undefined}
+      className={quiet ? "relative rounded-parranda-btn bg-parranda-fill px-4 py-3" : `${panelCard} relative p-5 sm:p-6`}
     >
       {/* A departures board: the place, then when, and the way into the full
           board on the right. Blue marks live data; the card itself is the
           system's one panel. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h2 className="flex min-w-0 grow basis-40 flex-col gap-1">
+        <h2 className={`flex min-w-0 grow flex-col gap-1 ${quiet ? "basis-32" : "basis-40"}`}>
           <span className="flex min-w-0 items-center gap-2.5 text-17 font-bold leading-tight text-parranda-ink wrap-anywhere">
             {dot}
             {boardTitle}
@@ -286,7 +293,7 @@ export default function LiveCard({
       )}
 
       {pulseSources && (
-        <p className="mt-4 text-11 leading-relaxed text-parranda-ink-meta">
+        <p className={`${quiet ? "mt-1" : "mt-4"} text-11 leading-relaxed text-parranda-ink-meta`}>
           {t("Källa", "Source")}: {pulseSources}
         </p>
       )}

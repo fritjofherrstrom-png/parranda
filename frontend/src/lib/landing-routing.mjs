@@ -50,14 +50,21 @@ export function inlineCompletion(registry, typed) {
 }
 
 // Only a day other than today is said in the address.
-const setDay = (params, day) => { if (typeof day === "string" && /^(1|\d{4}-\d{2}-\d{2})$/.test(day)) params.set("day", day); };
+const setDay = (params, day, trip) => {
+  if (typeof day === "string" && /^(1|\d{4}-\d{2}-\d{2})$/.test(day)) params.set("day", day);
+  if (!trip?.to) return;
+  // A trip runs to a named date, from its first day's hour to its last day's.
+  params.set("to", trip.to);
+  if (trip.start) params.set("from", trip.start);
+  if (trip.end) params.set("until", trip.end);
+};
 
-export function curatedCityHref(entry, lang = "en", day = null) {
+export function curatedCityHref(entry, lang = "en", day = null, trip = null) {
   if (!entry || !entry.key) return null;
   const params = new URLSearchParams();
   params.set("place", String(entry.label || entry.key));
   params.set("planner", "open");
-  setDay(params, day);
+  setDay(params, day, trip);
   params.set("lang", lang === "sv" ? "sv" : "en");
   return `/anywhere?${params.toString()}`;
 }
@@ -66,7 +73,7 @@ export function curatedCityHref(entry, lang = "en", day = null) {
  * The submit decision: where does this input take the user?
  * @returns {{ type: "city"|"anywhere", href: string } | null}
  */
-export function routeForInput(registry, raw, lang = "en", { placeRef = null, day = null } = {}) {
+export function routeForInput(registry, raw, lang = "en", { placeRef = null, day = null, trip = null } = {}) {
   const value = String(raw || "").trim();
   if (!value) return null;
   const uiLang = lang === "sv" ? "sv" : "en";
@@ -75,7 +82,7 @@ export function routeForInput(registry, raw, lang = "en", { placeRef = null, day
   // value, but otherwise the user's text belongs to the any-city planner.
   const entry = resolveEntry(registry, value);
   if (entry && entry.key) {
-    return { type: "anywhere", href: curatedCityHref(entry, uiLang, day) };
+    return { type: "anywhere", href: curatedCityHref(entry, uiLang, day, trip) };
   }
   const params = new URLSearchParams();
   params.set("place", value);
@@ -83,7 +90,7 @@ export function routeForInput(registry, raw, lang = "en", { placeRef = null, day
   // other languages; the server re-validates it.
   if (typeof placeRef === "string" && /^[nwr][1-9]\d{0,11}$/.test(placeRef)) params.set("place_ref", placeRef);
   params.set("planner", "open");
-  setDay(params, day);
+  setDay(params, day, trip);
   params.set("lang", uiLang);
   return { type: "anywhere", href: `/anywhere?${params.toString()}` };
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { mountPlanner } from './helpers/planner-harness.mjs';
 import { LAST_KEY } from '../src/lib/anywhere-storage.mjs';
 
@@ -220,4 +221,13 @@ for (const lang of ['en', 'sv']) test(`${lang} event title opens its classified 
   check(card(h));
   await click(h, /See all live|Se allt live/);
   check(h.container.querySelector('[role="dialog"]'));
+});
+
+test("the arrow after a stop's name takes no room of its own", () => {
+  // A margin wider than the arrow makes the row narrower than its name: every
+  // name then breaks, "Colosse / o", with half the line free.
+  const row = readFileSync(new URL("../src/components/planner/StopLine.tsx", import.meta.url), "utf8");
+  const [, margin, width] = row.match(/"-ml-(\S+) inline-block h-\S+ w-(\S+) /) || [];
+  assert.ok(margin);
+  assert.equal(margin, width);
 });

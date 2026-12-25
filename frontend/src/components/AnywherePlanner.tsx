@@ -81,7 +81,6 @@ import { consumePlaceChoice, fetchNearMatches, storePlaceChoice } from "../lib/p
 import { PlaceChoices, type PlaceChoice } from "./planner/PlaceChoices";
 import {
   buildSavedEntry,
-  upsertSaved,
   removeSaved,
   isSavedEntryVersion,
   LAST_KEY,
@@ -115,6 +114,10 @@ import LiveSheet from "./planner/LiveSheet";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import TripNote from "./planner/TripNote";
+import TripBoard from "./planner/TripBoard";
+import { capital, listed, tripDayName } from "../lib/trip-names.mjs";
+import { useTrip, type TripMove } from "./planner/useTrip";
+import { capSaved, forgetTripEntry, newTrip, readTrips } from "../lib/trip-store.mjs";
 import { nextDayHref, otherDaysHere, plannedPlaceIds } from "../lib/trip-days.mjs";
 import StopLine from "./planner/StopLine";
 import CopyDayText from "./planner/CopyDayText";
@@ -155,6 +158,8 @@ function readLS<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+
+const readStoredTrips = () => { try { return readTrips(window.localStorage); } catch { return []; } };
 
 function writeLS(key: string, value: unknown): boolean {
   try {
@@ -299,6 +304,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const livePlanPendingRef = useRef<string | null>(null);
   const [livePlanPending, setLivePlanPending] = useState(false);
   const resultStatusRef = useRef<HTMLParagraphElement | null>(null);
+  const dayTopRef = useRef<HTMLDivElement | null>(null);
   const focusBeforeInterestResultRef = useRef<Element | null>(null);
   const focusDayAfterLiveChoiceRef = useRef(false);
   const [dayOffset, setDayOffset] = useState(0); // days from today; the absolute date lives in navigationDateIsoRef
@@ -570,6 +576,29 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // compose that produced them, with one more kept stop in their ledger.
   const keptInPlaceEntriesRef = useRef(new WeakSet<SavedEntry>());
 
+  // Several days planned as one: the board, and the days built behind this one.
+  const trip = useTrip({
+    lang,
+    busy: () => Boolean(activeRequestRef.current || recomposeTimerRef.current),
+    onStored: setSavedDays,
+    onLive: (stored) => {
+      const shown = lastEntryRef.current;
+      if (!shown || shown.id !== stored.id || shown.savedAt !== stored.savedAt || shown.safeResponse?.live_events?.pending !== true) return;
+      lastEntryRef.current = stored;
+      setCompletedLive({ day: shown.safeResponse, liveEvents: stored.safeResponse.live_events, view: stored.safeResponse, entry: stored });
+      const publication = readyPublishedDay(stored.safeResponse.day_snapshot);
+      setSharePublication(publication ? { entry: stored, publication } : null);
+    },
+  });
+  const [tripMove, setTripMove] = useState<TripMove | null>(null);
+  // Both days as they were before a place changed day, for one Undo.
+  const movedRef = useRef<{ source: SavedEntry; target: SavedEntry } | null>(null);
+  /** The day on screen is the one to come back to, and the trip's day of its date. */
+  function rememberDay(entry: SavedEntry, plan: any = null) {
+    writeLS(LAST_KEY, entry);
+    trip.put(entry, plan);
+  }
+
   const t = (sv: string, en: string) => (lang === "en" ? en : sv);
   const typedPlaceLabel = place.trim();
 
@@ -695,6 +724,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     if (!silent) {
       resetBlitz();
       setStopEditError(null);
+      // What was said of a move belongs to the days as they were then.
+      setTripMove((move) => move?.state === "building" || move?.state === "leaving" ? move : null);
       liveQueryAbortRef.current?.abort();
       liveQueryAbortRef.current = null;
       setUpgradePending(false);
@@ -778,6 +809,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         label: String(activeLedger.entries[id]?.label ?? commitments[id]?.label ?? ""),
       }));
       const avoidedDays = reusePlannedAt === nextAnchorKey ? [] : otherDaysHere(readLS<SavedEntry[]>(SAVED_KEY, []), { anchorKey: nextAnchorKey, dateIso: effectiveDateIso });
+      const tripDays = !anchor.coords && !effectiveDayEdit
+        ? trip.requestFor(effectiveDateIso, { selected: effectivePreferences, preferencePriority: effectivePriority, walkKey: effectiveWalkKey }) : null;
       const payload = buildAnywherePayload({
         place: anchor.place,
         coords: anchor.coords ?? null,
@@ -803,7 +836,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         foodNeeds: readFoodNeeds(),
       });
       const { response, body: rawBody } = await fetchPlannerLifecycle(`/api/route-recommendations?lang=${langOverride ?? lang}&${LIVE_COMPLETION_QUERY}${anchor.coords ? "" : "&include_day_snapshot=1"}`, {
-        payload,
+        payload: tripDays ? { ...payload, trip_days: tripDays } : payload,
         signal: controller.signal,
         onCancellationReady: (cancel) => {
           if (
@@ -1142,7 +1175,24 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         setSharePublication(publication ? { entry, publication } : null);
         // Only a day may replace the remembered day: a place that could not be
         // resolved or composed must not take over "Continue" on the landing.
-        if (composedNow || acceptedEditedEmpty) writeLS(LAST_KEY, entry);
+        if (composedNow || acceptedEditedEmpty) {
+          if (!silent && !trip.has(effectiveDateIso)) trip.leave();
+          const plan = tripDays ? body?.trip_plan ?? null : null;
+          const own = silent ? null : trip.ownDay(entry, plan);
+          if (own) {
+            const baseline = undoBaselineRef.current;
+            restoreEntry(own);
+            // Changed into a day the reader had planned before: the one it was comes back with Undo.
+            if (baseline && baseline.anchorKey !== null && baseline.anchorKey === anchorKey(anchor)) {
+              setDayChange({ previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, own, { trigger: baseline.trigger ?? null }) });
+            }
+            writeLS(LAST_KEY, own);
+            trip.run();
+            return;
+          }
+          rememberDay(entry, plan);
+          trip.run();
+        } else trip.missed(effectiveDateIso, resolvedInterestAttempt, anchor.coords ? {} : anchor);
         if (!silent) {
           setRestoredAt(null);
           setNavigationCapturedAt(null);
@@ -1295,7 +1345,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         if (entry && remembered()) {
           entry = { ...entry, safeResponse: view };
           lastEntryRef.current = entry;
-          writeLS(LAST_KEY, entry);
+          rememberDay(entry);
         }
         // Keep the route object stable for the Live sheet's queries, while
         // binding its displayed terminal sidecar to this exact remembered view.
@@ -1343,7 +1393,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       ? readyPublishedDay(result?.day_snapshot) : null;
     setSharePublication(publication ? { entry: upgraded, publication } : null);
     lastEntryRef.current = upgraded;
-    writeLS(LAST_KEY, upgraded);
+    rememberDay(upgraded);
     liveResponseRef.current = safe;
     liveSheetUpgradeResponseRef.current = safe;
     setClassification(cls);
@@ -1420,11 +1470,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
 
   // Show a stored day WITHOUT re-fetching. A restored day is a snapshot (events /
   // "today" may be stale), so restoredAt is set and the UI labels it + offers rebuild.
-  function restoreEntry(entry: SavedEntry, restoreViewFromStorage = false, kind: "saved" | "navigation" = "saved") {
+  function restoreEntry(entry: SavedEntry, restoreViewFromStorage = false, kind: "saved" | "navigation" | "trip" = "saved") {
     activePublicReadRef.current = null;
     setPublicReference(null);
     setPublicReadState(null);
     setSharePublication(null);
+    trip.follow(entry);
+    setTripMove(null);
     livePlanPendingRef.current = null;
     setLivePlanPending(false);
     resetBlitz();
@@ -1548,6 +1600,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setPositionNeeded(false);
     setPhase("done");
     if (kind === "navigation") adoptedInputsRef.current = true;
+    if (kind === "trip") {
+      // Built moments ago on this page: today's answer like the one it
+      // replaces, with its own link, and its inputs already answered.
+      undoEchoRef.current = restoredInputsRef.current;
+      const publication = readyPublishedDay(entry.safeResponse?.day_snapshot);
+      setSharePublication(publication ? { entry, publication } : null);
+    }
     if (kind === "saved") shownAsSavedRef.current.add(entry);
     setRestoredAt(kind === "saved" ? entry.savedAt : null);
     setNavigationCapturedAt(kind === "navigation" ? entry.savedAt : null);
@@ -1655,7 +1714,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       setRestoredAt(previous.savedAt);
     }
     lastEntryRef.current = previous;
-    writeLS(LAST_KEY, previous);
+    // Back from a day outside the trip: the trip comes back with its day.
+    if (!trip.has(previous.dateIso)) trip.follow(previous);
+    rememberDay(previous);
+    trip.run();
+    setTripMove(null);
+    const moved = movedRef.current;
+    movedRef.current = null;
+    if (moved && moved.source.id === previous.id && moved.source.savedAt === previous.savedAt) trip.putBack(moved.target);
     setClassification(previous.classification);
     installResponse(previous.safeResponse);
     setDayIsStale(false);
@@ -1687,6 +1753,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         restoreEntry(restored.entry, false);
         navigationDateIsoRef.current = restored.entry.dateIso;
         adoptedInputsRef.current = true;
+        // Somebody else's link, whatever is stored here.
+        trip.leave();
         setPublicReference(reference);
         setSharePublication(restored);
         writeLS(LAST_KEY, restored.entry);
@@ -1742,6 +1810,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         navigationEntryRef.current = { entry: restored.entry, publication: restored.publication };
         setNavigationPublication(restored.publication);
         restoreEntry(restored.entry, true, restored.publication.readOnly ? "saved" : "navigation");
+        // Interrupted by a reload or another language: the rest is still wanted.
+        if (!restored.publication.readOnly) trip.run();
         return;
       }
     } catch {
@@ -1820,7 +1890,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const urlArrivalInputs = (anchor: Parameters<typeof execute>[0]) => {
       const dateIso = freezeComposeDateIso({ dayOffset: shared.dayOffset });
       // A named date stays that date, also after midnight.
-      if (shared.dayOffset > 1) navigationDateIsoRef.current = dateIso;
+      if (shared.dayOffset > 1 || shared.trip) navigationDateIsoRef.current = dateIso;
       const preferences = hasLinkedPreferences ? shared.preferences : selected;
       const linkedPriority = normalizePreferencePriority(shared.preferencePriority, preferences);
       const linkedEdit = normalizeDayEdit(shared.dayEdit);
@@ -1863,6 +1933,19 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       setPlaceRef(shared.placeRef);
       adoptLinkInputs();
       const anchor = { place: shared.place, placeRef: shared.placeRef, ...consumePlaceChoice(shared.place) };
+      if (shared.trip && shared.place && !shared.dayEdit) {
+        const ask = { selected: hasLinkedPreferences ? shared.preferences : selected, preferencePriority: shared.preferencePriority ?? [], walkKey: shared.walkKey };
+        // The same trip asked for again is the one already here, not another.
+        const planned = trip.begin(newTrip({ key: JSON.stringify([shared.place.toLowerCase(), shared.placeRef, ask, shared.trip]), place: shared.place,
+          placeRef: shared.placeRef, ask, ...shared.trip }));
+        const first = planned.days.find((day) => !trip.isPast(day.dateIso));
+        const ready = first && trip.entryOf(first.dateIso);
+        if (ready) {
+          restoreEntry(ready);
+          trip.run();
+          return;
+        }
+      }
       execute(anchor, urlArrivalInputs(anchor)).catch(() => {});
       return;
     }
@@ -1893,7 +1976,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const entry = lastEntryRef.current;
     if (!entry) return;
     const stamped = { ...entry, inputs: entry.inputs ? { ...entry.inputs, liveSheetSort } : null, savedAt: new Date().toISOString() };
-    const next = upsertSaved(savedDays, stamped);
+    // Read again: a day of the trip may have been stored since this was drawn.
+    const stored = readLS<SavedEntry[]>(SAVED_KEY, []);
+    const next = capSaved([stamped, ...(Array.isArray(stored) ? stored : []).filter((other) => other && other.id !== stamped.id)], readStoredTrips());
     if (!writeLS(SAVED_KEY, next)) {
       setSavedWriteError({ action: "save", entry });
       return;
@@ -1906,13 +1991,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   }
 
   function removeSavedDay(id: string) {
-    const next = removeSaved(savedDays, id);
+    const next = removeSaved(readLS<SavedEntry[]>(SAVED_KEY, []), id);
     if (!writeLS(SAVED_KEY, next)) {
       setSavedWriteError({ action: "remove", id });
       return;
     }
     setSavedDays(next);
     setSavedWriteError(null);
+    if (readStoredTrips().some((other) => other.days.some((day) => day.entryId === id))) {
+      forgetTripEntry(window.localStorage, id);
+      trip.refresh();
+    }
   }
 
   // Bind a server receipt only to the exact accepted entry and visible facts.
@@ -1979,6 +2068,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   function leavePastDate(): boolean {
     const date = navigationDateIsoRef.current ?? lastComposeDateIsoRef.current;
     if (!restoredAt || !date || (offsetOfDate(date) ?? 0) >= 0) return false;
+    // Today's plan is another day than the one that passed, also within a trip.
+    trip.leave();
     navigationDateIsoRef.current = freezeComposeDateIso();
     lastComposeDateIsoRef.current = navigationDateIsoRef.current;
     // What was shortened or taken out of the day is still what this reader wants.
@@ -2851,6 +2942,41 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   };
   const dismissStop = (identity: string, stopLabel: string) => editStop(identity, stopLabel, "replace");
   const removeStop = (identity: string, stopLabel: string) => editStop(identity, stopLabel, "remove");
+  function openTripDay(dateIso: string) {
+    const entry = trip.entryOf(dateIso);
+    if (!entry) return;
+    if (entry.id !== lastEntryRef.current?.id || entry.savedAt !== lastEntryRef.current.savedAt || dayIsStale || publicReference) {
+      restoreEntry(entry, false, trip.isFresh(entry) && !trip.isPast(dateIso) ? "trip" : "saved");
+      writeLS(LAST_KEY, entry);
+      setExpandedStopKey(null);
+      setExpandedCandidateKey(null);
+    }
+    dayTopRef.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    resultStatusRef.current?.focus({ preventScroll: true });
+  }
+  // A PLACE CHANGES DAY: first into the other day, and out of this one only
+  // when it really got in. Neither day changes otherwise.
+  const removeStopRef = useRef(removeStop);
+  removeStopRef.current = removeStop;
+  async function moveStop(identity: string, name: string, dateIso: string) {
+    const source = lastEntryRef.current;
+    if (!source?.dateIso || tripMove?.state === "building") return;
+    const move = { name, to: dateIso, from: source.dateIso };
+    const stillAsked = () => lastEntryRef.current?.id === source.id && lastEntryRef.current.savedAt === source.savedAt && !recomposeTimerRef.current && !activeRequestRef.current;
+    setTripMove({ ...move, state: "building" });
+    const outcome = await trip.place({ id: identity, label: name }, dateIso, stillAsked);
+    if (!outcome) { setTripMove(null); return; }
+    if (outcome.kind === "refused") { setTripMove({ ...move, state: "refused", reason: outcome.reason }); return; }
+    movedRef.current = { source, target: outcome.before };
+    setTripMove({ ...move, state: "leaving", left: outcome.left.map((stop) => stopTitleText(stop, lang)).filter(Boolean) });
+    removeStopRef.current(identity, name);
+  }
+  // The place has left when the day on screen says so; until then it is on both.
+  useEffect(() => {
+    if (tripMove?.state !== "leaving") return;
+    if (stopEditFeedback) setTripMove({ ...tripMove, state: "moved" });
+    else if (stopEditError || (!stopEditPending && phase === "error")) setTripMove({ ...tripMove, state: "both" });
+  }, [tripMove, stopEditFeedback, stopEditError, stopEditPending, phase]);
   // Keep on a stop of the settled day on screen. That day already contains
   // the stop, so it already answers the pin: the Keep is remembered with the
   // day, carried by every later adjustment, and said by name, and nothing is
@@ -2886,7 +3012,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const share = matchingSharePublication();
     keptInPlaceEntriesRef.current.add(next);
     lastEntryRef.current = next;
-    writeLS(LAST_KEY, next);
+    rememberDay(next);
     // The same published day: its share and its Live result stay bound to it.
     setSharePublication(current => current?.entry === previous ? { ...current, entry: next } : current);
     setCompletedLive(current => current?.entry === previous ? { ...current, entry: next } : current);
@@ -3291,12 +3417,17 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   };
   const chooseDay = (offset: number): boolean => {
     const nextDate = freezeComposeDateIso({ dayOffset: offset });
+    // Another day of the trip is already there to open.
+    if (nextDate !== lastEntryRef.current?.dateIso && trip.entryOf(nextDate)) { openTripDay(nextDate); return true; }
     if (dayOffset !== offset || (navigationDateIsoRef.current && navigationDateIsoRef.current !== nextDate)) {
       navigationDateIsoRef.current = nextDate;
       invalidateCommitmentIntent();
       dayEditScopeRef.current = null;
       setDayEdit(null);
       setDayOffset(offset);
+      // A day of the trip has its own hours, not those of the day on screen.
+      const slot = trip.trip?.days.find((day) => day.dateIso === nextDate);
+      if (slot) setDayWindow(normalizeDayWindow(slot.dayWindow));
       setDateChoiceVersion(current => current + 1);
       return true;
     }
@@ -3584,7 +3715,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const tripEntry = lastEntryRef.current;
   const tripAnchorKey = tripEntry ? savedEntryAnchorKey(tripEntry) : null;
   const tripDays = publicReference || !canUpdateSaved ? [] : otherDaysHere(savedDays, { anchorKey: tripAnchorKey, dateIso: tripEntry?.dateIso });
-  const tripNote = tripDays.length > 0 && (
+  const restoredPast = Boolean(restoredAt && trip.isPast(tripEntry?.dateIso ?? ""));
+  const inTrip = trip.trip && trip.has(tripEntry?.dateIso ?? shownDate) ? trip.trip : null;
+  // Between the trip's own days the board says what they share.
+  const tripNote = tripDays.length > 0 && !(inTrip && tripDays.every((day) => inTrip.days.some((slot) => slot.entryId === day.id))) && (
     <TripNote t={t} lang={lang} days={tripDays} avoided={tripEntry?.inputs?.avoidedDates ?? []} allowed={reusePlannedAt === tripAnchorKey} stops={routeStops}
       keptIds={[...appliedPins.map((pin) => pin.id), ...(dayEdit?.retained_candidate_ids ?? [])]}
       pending={stopEditPending || staleNotice === "updating"} onReuse={(allow) => {
@@ -3596,17 +3730,38 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         resolveAndRun().catch(() => {});
       }} />
   );
+  const tripDates = inTrip?.days.map((day) => day.dateIso) ?? [];
+  const tripName = (dateIso: string) => tripDayName(dateIso, tripDates, lang);
+  // The trip's other days that are built and still to come: where a place can go.
+  const moveDays = inTrip && !dayIsStale && !restoredPast ? inTrip.days
+    .filter((day) => day.entryId && day.dateIso !== tripEntry?.dateIso && !trip.isPast(day.dateIso))
+    .map((day) => ({ dateIso: day.dateIso, label: tripName(day.dateIso) })) : [];
+  const nextTripDay = inTrip?.days.find((day) => day.entryId && day.dateIso > (tripEntry?.dateIso ?? "")) ?? null;
+  const onDay = (dateIso: string) => t(`på ${tripName(dateIso)}`, `on ${tripName(dateIso)}`);
+  // The other day is off screen: what gave way there is said here.
+  const moveLeft = tripMove?.left?.length ? ` ${listed(tripMove.left, t("och", "and"))} ${t(`är inte längre med ${onDay(tripMove.to)}.`, `${tripMove.left.length > 1 ? "are" : "is"} no longer ${onDay(tripMove.to)}.`)}` : "";
+  const moveNote = !tripMove ? null
+    : tripMove.state === "building" ? t(`Bygger om ${tripName(tripMove.to)} med ${tripMove.name} …`, `Rebuilding ${tripName(tripMove.to)} with ${tripMove.name} …`)
+    : tripMove.state === "moved" ? `${t(`${tripMove.name} är nu ${onDay(tripMove.to)}.`, `${tripMove.name} is now ${onDay(tripMove.to)}.`)}${moveLeft}`
+    : tripMove.state === "both" ? `${t(`${tripMove.name} är med på båda dagarna. Den här dagen kunde inte ändras.`, `${tripMove.name} is on both days. This day couldn't be changed.`)}${moveLeft}`
+    : tripMove.state === "refused" ? `${tripMove.reason ? unkeptReasonSentence({ label: tripMove.name, reason: tripMove.reason }, t, onDay(tripMove.to))
+        : t(`${tripMove.name} kunde inte flyttas till ${tripName(tripMove.to)}.`, `${tripMove.name} couldn't be moved to ${tripName(tripMove.to)}.`)} ${t("Dagarna är som de var.", "Both days are as they were.")}` : null;
   // What the day's tables leave unsaid about the reader's food needs.
   const foodNote = foodNeedNote(primaryRoute?.main_stops, safeResponse?.agnostic_route_output_experiment?.food_needs, lang);
   const endNotes = dayEndNotes(routeStops, planHours, lang);
-  const dayNotes = (foodNote || endNotes.length > 0 || receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
+  // One account of one move, beside its Undo; what else this day lost keeps its own line.
+  const moveInReceipt = Boolean(tripMove?.state === "moved" && receiptShown && dayChange && !stopEditError && !stopEditFeedback?.lost.length && !stopEditFeedback?.reordered);
+  const dayNotes = (foodNote || moveNote || endNotes.length > 0 || receiptShown || (stopEditError && !dayChange) || hasLedgerChoices || unkept.count > 0 || choicesNotCarried) ? (
     <>
-      {endNotes.map((note) => <p key={note} data-end-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{note}</p>)}
-      {foodNote && <p data-food-note="" role="status" className="py-2 text-13 leading-snug text-parranda-ink">{foodNote}</p>}
+      {endNotes.map((note) => <p key={note} data-end-note="" role="status" className="py-2 text-pretty text-13 leading-snug text-parranda-ink">{note}</p>)}
+      {foodNote && <p data-food-note="" role="status" className="py-2 text-pretty text-13 leading-snug text-parranda-ink">{foodNote}</p>}
+      {moveNote && !moveInReceipt && <p data-trip-move="" role="status" className="flex items-center gap-2 py-2 text-pretty text-13 leading-snug text-parranda-ink">
+        {tripMove?.state === "building" && <RingMark className="h-3.5 w-3.5 shrink-0" />}{moveNote}
+      </p>}
       {receiptShown && dayChange && (
         <div role="status" className="flex items-start gap-2">
           <p className="min-w-0 flex-1 break-words py-3 text-13 leading-snug text-parranda-ink-soft">
-            {stopEditError ? stopEditErrorMessage : stopEditFeedback ? stopEditFeedbackMessage : <>
+            {moveInReceipt ? <span data-trip-move="" className="text-parranda-ink">{moveNote}</span> : stopEditError ? stopEditErrorMessage : stopEditFeedback ? stopEditFeedbackMessage : <>
               {/* A kept stop is named first and on its own: a Keep is never
                   read as, or hidden behind, whatever else changed. */}
               {keptNames.length > 0 && <>
@@ -3703,6 +3858,29 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           the picks with Adjust, on a phone the map's short overview, the
           facts — then the route's stops. While a day composes, its heading's
           shape stands first too. */}
+      {trip.trip && (
+        <TripBoard
+          t={t}
+          lang={lang}
+          trip={trip.trip}
+          entries={trip.entries}
+          others={trip.others}
+          currentDate={phase === "loading" && !dayIsStale ? lastComposeDateIsoRef.current : tripEntry?.dateIso ?? null}
+          building={phase === "loading" && !dayIsStale && trip.has(lastComposeDateIsoRef.current) ? lastComposeDateIsoRef.current : trip.building}
+          running={trip.running}
+          problem={trip.problem}
+          offer={phase === "done" && !dayIsStale && canUpdateSaved ? trip.offerFor(tripEntry) : null}
+          onOpen={openTripDay}
+          onRetry={trip.retry}
+          isPast={trip.isPast}
+          onRemove={(id) => {
+            const own = trip.makeRoom(id, isUndoableDay(lastEntryRef.current) ? lastEntryRef.current : null);
+            if (own) { restoreEntry(own); writeLS(LAST_KEY, own); }
+          }}
+          onApply={(dates) => { if (lastEntryRef.current) trip.applyToOthers(lastEntryRef.current, dates); }}
+        />
+      )}
+      <div ref={dayTopRef} className="-mb-8 scroll-mt-4 sm:-mb-10" />
       {dayWithRoute && (
         <DayHeader
           t={t}
@@ -3713,6 +3891,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           mode={mode}
           placeLabel={mode === "near_me" ? null : classification?.placeLabel}
           anchorLabel={anchorLabel}
+          tripDay={inTrip ? tripName(tripEntry?.dateIso ?? shownDate) : null}
           primaryRoute={primaryRoute}
           date={shownDate}
           eveningIsTonight={eveningIsTonight}
@@ -3772,8 +3951,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       <p ref={resultStatusRef} tabIndex={-1} role="status" className="sr-only">
         {noDay ? noDayText : !interestFailure && (livePlanPending ? t("Planerar dagen med det valda evenemanget.", "Planning the day with the chosen event.") : phase === "done" && dayWithRoute && staleNotice !== "updating"
           ? t(
-              `${routeIsEvening(primaryRoute) ? "En kväll" : "En dag"} ${anchorIsPosition ? "nära dig" : `i ${anchorLabel}`} är klar: ${routeStops.length} stopp.`,
-              `${routeIsEvening(primaryRoute) ? "An evening" : "A day"} ${anchorIsPosition ? "near you" : `in ${anchorLabel}`} is ready: ${routeStops.length} ${routeStops.length === 1 ? "stop" : "stops"}.`,
+              `${inTrip ? capital(tripName(tripEntry?.dateIso ?? shownDate)) : routeIsEvening(primaryRoute) ? "En kväll" : "En dag"} ${anchorIsPosition ? "nära dig" : `i ${anchorLabel}`} är klar: ${routeStops.length} stopp.`,
+              `${inTrip ? capital(tripName(tripEntry?.dateIso ?? shownDate)) : routeIsEvening(primaryRoute) ? "An evening" : "A day"} ${anchorIsPosition ? "near you" : `in ${anchorLabel}`} is ready: ${routeStops.length} ${routeStops.length === 1 ? "stop" : "stops"}.`,
             )
           : unavailableMessage)}
       </p>
@@ -4030,7 +4209,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           keepStop={keepStop}
           dismissStop={dismissStop}
           removeStop={removeStop}
-          editPending={stopEditPending || retainedInterestDay || staleNotice === "updating"}
+          moveDays={moveDays}
+          moveStop={(identity, name, dateIso) => { moveStop(identity, name, dateIso).catch(() => setTripMove(null)); }}
+          editPending={stopEditPending || tripMove?.state === "building" || retainedInterestDay || staleNotice === "updating"}
           commit={commit}
           addPlace={canAddPlace && (
             <AddPlace
@@ -4068,7 +4249,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               routeEndLabel={routeEndLabel}
               saveDay={saveDay}
               isSaved={isSaved}
-              nextDayHref={isSaved ? nextDayHref(lastEntryRef.current, savedDays, lang) : null}
+              nextDayHref={isSaved && !inTrip ? nextDayHref(lastEntryRef.current, savedDays, lang) : null}
+              nextTripDay={nextTripDay && { label: t(`Nästa dag: ${tripName(nextTripDay.dateIso)}`, `Next day: ${tripName(nextTripDay.dateIso)}`), open: () => openTripDay(nextTripDay.dateIso) }}
               canShare={canShare}
               shareDay={shareDay}
               shareCopied={shareCopied}
@@ -4198,7 +4380,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       )}
 
       {savedDays.length > 0 && (
-        <SavedDays t={t} lang={lang} savedDays={savedDays} restoreEntry={restoreEntry} removeSavedDay={removeSavedDay} />
+        <SavedDays t={t} lang={lang} savedDays={savedDays} trips={trip.others} restoreEntry={restoreEntry} removeSavedDay={removeSavedDay} removeTrip={trip.remove} />
       )}
       {savedWriteError?.action === "remove" && savedDays.some(entry => entry.id === savedWriteError.id) && (
         <p role="status" className="text-13 leading-relaxed text-parranda-ink-muted">

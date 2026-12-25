@@ -258,7 +258,8 @@ export function nearbyDistanceLabel(
  * back to the plain sentence this surface has always shown. A day is allowed to
  * say only that it could not fit something; it is never allowed to invent why.
  */
-export function unkeptReasonSentence(entry: { label: string; reason: string | null }, t: Translate): string {
+/** `onDay` names another day than the one on screen, as "on Sunday". */
+export function unkeptReasonSentence(entry: { label: string; reason: string | null }, t: Translate, onDay: string | null = null): string {
   const name = entry.label || t("En plats du valde", "A place you kept");
   switch (entry.reason) {
     case "walking_budget":
@@ -278,8 +279,8 @@ export function unkeptReasonSentence(entry: { label: string; reason: string | nu
       );
     case "not_offered_to_route":
       return t(
-        `${name} finns här, men passade ingen roll i den här dagen.`,
-        `${name} is here, but did not fit any role in this day.`,
+        `${name} finns här, men passade ingen roll ${onDay ?? "i den här dagen"}.`,
+        `${name} is here, but did not fit any role ${onDay ?? "in this day"}.`,
       );
     case "not_selected":
       return t(
@@ -293,8 +294,8 @@ export function unkeptReasonSentence(entry: { label: string; reason: string | nu
       );
     case "closed_for_day":
       return t(
-        `${name} har stängt den tid dagen omfattar, enligt öppettiderna vi har.`,
-        `${name} is closed for the time this day covers, by the opening hours we have.`,
+        onDay ? `${name} har stängt ${onDay} den tid dagen omfattar, enligt öppettiderna vi har.` : `${name} har stängt den tid dagen omfattar, enligt öppettiderna vi har.`,
+        `${name} is closed ${onDay ? `${onDay} ` : ""}for the time ${onDay ? "the" : "this"} day covers, by the opening hours we have.`,
       );
     case "lookup_failed":
       return t(
@@ -309,8 +310,8 @@ export function unkeptReasonSentence(entry: { label: string; reason: string | nu
     default:
       // No reason given, or one this build does not know.
       return t(
-        `${name} kunde inte få plats i dagen.`,
-        `${name} could not fit in this day.`,
+        `${name} kunde inte få plats ${onDay ?? "i dagen"}.`,
+        `${name} could not fit ${onDay ?? "in this day"}.`,
       );
   }
 }
