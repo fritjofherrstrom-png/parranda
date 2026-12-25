@@ -315,9 +315,11 @@ function inCountry(row, ...claims) {
   row.claims.P17 = claims;
   return row;
 }
+const inArea = (row, id) => { row.claims.P131 = [countryClaim(id)]; return row; };
 const twoValencias = () => ({
-  Q8818: inCountry(entity("Q8818", "Valencia", 39.47, -0.376, "sv", 800_000), countryClaim("Q29")),
+  Q8818: inArea(inCountry(entity("Q8818", "Valencia", 39.47, -0.376, "sv", 800_000), countryClaim("Q29")), "Q5720"),
   Q178114: inCountry(entity("Q178114", "Valencia", 10.17, -68, "sv", 1_400_000), countryClaim("Q717")),
+  Q5720: { id: "Q5720", labels: { es: { value: "Comunitat Valenciana" } } },
   Q29: { id: "Q29", labels: { sv: { value: "Spanien" }, en: { value: "Spain" } }, aliases: { en: [{ value: "Kingdom of Spain" }] } },
   Q717: { id: "Q717", labels: { sv: { value: "Venezuela" }, en: { value: "Venezuela" } } },
 });
@@ -329,7 +331,7 @@ const byBareName = (entities, calls = []) => async (rawUrl) => {
     return response({ entities: Object.fromEntries(url.searchParams.get("ids").split("|").map((id) => [id, entities[id]])) });
   }
   const asked = url.searchParams.get("search");
-  return response({ search: Object.values(entities).filter((row) => row.claims && row.labels.en.value === asked).map(({ id, labels }) => ({ id, label: labels.en.value, match: { text: labels.en.value, language: "en" } })) });
+  return response({ search: Object.values(entities).filter((row) => row.claims?.P625 && row.labels.en.value === asked).map(({ id, labels }) => ({ id, label: labels.en.value, match: { text: labels.en.value, language: "en" } })) });
 };
 
 test("a name with its country is found by the name, in that country only", async () => {
@@ -340,6 +342,19 @@ test("a name with its country is found by the name, in that country only", async
     assert.deepEqual(candidates.map((row) => [row.lat, row.confidence]), [[lat, "medium"]], query);
     assert.equal("countries" in candidates[0], false, "the evidence stays inside the resolver");
   }
+});
+
+test("a region between the name and the country must hold, or nothing is sure", async () => {
+  const vegas = () => {
+    const nevada = inCountry(entity("Q23768", "Las Vegas", 36.17, -115.14, "en", 640_000), countryClaim("Q30"));
+    const town = inCountry(entity("Q985894", "Las Vegas", 35.59, -105.22, "en", 13_000), countryClaim("Q30"));
+    return { Q23768: inArea(nevada, "Q1227"), Q985894: inArea(town, "Q495353"), Q30: { id: "Q30", labels: { en: { value: "USA" } } }, Q1227: { id: "Q1227", labels: { en: { value: "Nevada" } } },
+      Q495353: { id: "Q495353", labels: { en: { value: "San Miguel County" } }, claims: { P131: [countryClaim("Q1522")] } }, Q1522: { id: "Q1522", labels: { en: { value: "State of New Mexico" } } } };
+  };
+  const ask = async (query) => (await createWikidataPlaceResolver({ fetcher: byBareName(vegas()), languages: ["en"] }).resolveWithStatus(query)).candidates.map((row) => [row.lat, row.confidence]);
+  assert.deepEqual(await ask("Las Vegas, New Mexico, USA"), [[35.59, "medium"]]);
+  assert.deepEqual(await ask("Las Vegas, Nevada, USA"), [[36.17, "medium"]]);
+  assert.ok((await ask("Las Vegas, Oregon, USA")).every(([, confidence]) => confidence === "low"));
 });
 
 test("a country the source does not confirm finds nothing, and a former one does not count", async () => {

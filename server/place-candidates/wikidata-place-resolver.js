@@ -23,6 +23,7 @@ const DEFAULT_USER_AGENT = "Parranda/1.0 (+https://github.com/fritjofherrstrom-p
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 8;
+const REGION_LEVELS = 3;
 const MAX_LANGUAGES = 3;
 const MAX_QUERY_LEN = 200;
 const EARTH_GLOBE = "http://www.wikidata.org/entity/Q2";
@@ -50,7 +51,7 @@ function createWikidataPlaceResolver({
   const boundedTimeoutMs = clampInt(timeoutMs, 50, 30000, DEFAULT_TIMEOUT_MS);
   const configuredLanguages = normalizeLanguages(languages);
   const cache = createSourceCache({
-    namespace: "wikidata-place-resolver-v5",
+    namespace: "wikidata-place-resolver-v6",
     dir: cacheDir,
     ...(Number.isFinite(cacheTtlMs) ? { ttlMs: cacheTtlMs } : {}),
   });
@@ -70,7 +71,7 @@ function createWikidataPlaceResolver({
       async () => {
         const whole = await ask();
         if (parts.length < 2 || whole.candidates.some(({ confidence }) => confidence === "medium")) return whole;
-        const inCountry = await ask({ query: parts[0], country: parts.at(-1), limit: MAX_LIMIT });
+        const inCountry = await ask({ query: parts[0], regions: parts.slice(1, -1), country: parts.at(-1), limit: MAX_LIMIT });
         return inCountry.candidates.length || !inCountry.ok ? inCountry : whole;
       },
       { shouldStore: (value) => value?.ok === true },
@@ -106,7 +107,7 @@ function createWikidataPlaceResolver({
   return resolveWikidataPlace;
 }
 
-async function fetchCandidates({ query, country = null, searchLanguages, fetcher, endpoint, userAgent, timeoutMs, limit }) {
+async function fetchCandidates({ query, country = null, regions = [], searchLanguages, fetcher, endpoint, userAgent, timeoutMs, limit }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let successfulResolutionRound = false;
@@ -147,6 +148,14 @@ async function fetchCandidates({ query, country = null, searchLanguages, fetcher
       if (!known.ok) return { ok: false, candidates: [] };
       const isNamed = (id) => namesOf(known.entities[id]).some((name) => normalizeName(name) === normalizeName(country));
       for (const [id, candidate] of byId) if (!candidate.countries.some(isNamed)) byId.delete(id);
+      if (regions.length && byId.size) {
+        const within = await withinRegions([...byId.values()], regions, (ids) => getEntities({ ids, props: "labels|aliases|claims", fetcher, endpoint, userAgent, signal: controller.signal }));
+        if (!within) return { ok: false, candidates: [] };
+        // "Las Vegas, New Mexico, USA" is not the larger one in Nevada. When no
+        // region is confirmed, what is found is a suggestion, never the answer.
+        if (!within.size) return { ok: successfulResolutionRound && !failedRound, candidates: classifyMappedCandidates([...byId.values()]).map((candidate) => ({ ...candidate, confidence: "low" })) };
+        for (const id of byId.keys()) if (!within.has(id)) byId.delete(id);
+      }
     }
   } catch (_error) {
     return { ok: false, candidates: [] };
@@ -158,6 +167,25 @@ async function fetchCandidates({ query, country = null, searchLanguages, fetcher
     ok: successfulResolutionRound && !failedRound,
     candidates: classifyMappedCandidates([...byId.values()]),
   };
+}
+
+// The candidates that lie in one of the named regions, by the areas Wikidata
+// places them in, a few levels up. Null when the source did not answer.
+async function withinRegions(candidates, regions, load) {
+  const wanted = regions.map((region) => ` ${normalizeName(region)} `);
+  const found = new Set();
+  let areas = new Map(candidates.map((candidate) => [candidate.wikidata_ref, candidate.areas]));
+  for (let level = 0; level < REGION_LEVELS; level += 1) {
+    const { ok, entities } = await load([...areas.values()].flat());
+    if (!ok) return null;
+    for (const [id, ids] of areas) {
+      const names = ids.flatMap((area) => namesOf(entities[area])).map((name) => ` ${normalizeName(name)} `);
+      if (names.some((name) => wanted.some((region) => name.includes(region)))) found.add(id);
+    }
+    areas = new Map([...areas].filter(([id]) => !found.has(id)).map(([id, ids]) => [id, ids.flatMap((area) => currentItems(entities[area]?.claims?.P131))]));
+    if (![...areas.values()].flat().length) break;
+  }
+  return found;
 }
 
 async function searchEntities({ query, language, fetcher, endpoint, userAgent, signal, limit }) {
@@ -187,8 +215,7 @@ async function getEntities({ ids, languages, props = "labels|claims|sitelinks", 
     action: "wbgetentities",
     ids: uniqueIds.join("|"),
     props,
-    languages: languages.join("|"),
-    languagefallback: "1",
+    ...(languages ? { languages: languages.join("|"), languagefallback: "1" } : {}),
     format: "json",
   });
   const payload = await fetchJson(fetcher, url, userAgent, signal);
@@ -244,7 +271,8 @@ function mapEntity(entity, hit, query, languages) {
     exact_match: exactMatch,
     search_rank: hit.searchRank,
     population: latestPopulation(entity.claims?.P1082),
-    countries: countriesOf(entity.claims?.P17),
+    countries: currentItems(entity.claims?.P17),
+    areas: currentItems(entity.claims?.P131),
     languages: entity.sitelinks && typeof entity.sitelinks === "object"
       ? Object.keys(entity.sitelinks).filter((site) => /^[a-z_]+wiki$/.test(site) && site !== "commonswiki").length : 0,
     // The source's own words for which place this is, so two of one name can be told apart.
@@ -278,6 +306,7 @@ function classifyMappedCandidates(mapped) {
         search_rank: _searchRank,
         population: _population,
         countries: _countries,
+        areas: _areas,
         languages: _languages,
         ...publicCandidate
       } = candidate;
@@ -343,8 +372,8 @@ function preferredExactGroup(groups) {
   return null;
 }
 
-// The countries a place lies in now: a claim with an end date is history.
-function countriesOf(claims) {
+// The countries or areas a place lies in now: a claim with an end date is history.
+function currentItems(claims) {
   return (Array.isArray(claims) ? claims : [])
     .filter((claim) => claim?.rank !== "deprecated" && !claim?.qualifiers?.P582)
     .map((claim) => claim?.mainsnak?.datavalue?.value?.id)
