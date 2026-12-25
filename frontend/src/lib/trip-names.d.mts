@@ -5,3 +5,4 @@ export declare function tripDate(dateIso: string, lang: Lang, options: Intl.Date
 export declare function tripDayName(dateIso: string, dates: string[], lang: Lang): string;
 export declare function tripPlace(trip: Trip): string;
 export declare function tripTitle(trip: Trip, lang: Lang): string;
+export declare function listed(words: string[], and: string): string;

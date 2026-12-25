@@ -191,6 +191,7 @@ test("the same link again takes up the trip where it was, and a fourth trip asks
     await h.clock.advance(300);
     assert.equal(calls(h).length, 1);
     assert.match(board(h).textContent, /already have three saved trips/);
+    assert.doesNotMatch(board(h).textContent, /No day is ready/, "the first day is right below");
     await click(h, button(h, /^Remove the trip to Elsewhere 2/));
     await h.clock.advance(300);
     assert.deepEqual(calls(h)[1].body.dates, [date(4)]);

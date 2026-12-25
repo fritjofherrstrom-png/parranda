@@ -6,7 +6,7 @@
 import { stopTitleText } from "../../../../shared/readable-name.mjs";
 import type { SavedEntry } from "../../lib/anywhere-storage.mjs";
 import { countWord } from "../../lib/day-summary.mjs";
-import { capital, tripDate as format, tripDayName, tripPlace as shortPlace, tripTitle } from "../../lib/trip-names.mjs";
+import { capital, listed, tripDate as format, tripDayName, tripPlace as shortPlace, tripTitle } from "../../lib/trip-names.mjs";
 import { walkingDistanceLabel } from "../../lib/route-context-view.mjs";
 import { stopsOf } from "../../lib/trip-compose.mjs";
 import type { Trip } from "../../lib/trip-store.mjs";
@@ -14,7 +14,6 @@ import { RingMark } from "../shared/RingMark";
 import { buttonClass, pressRow } from "../shared/ui";
 import type { Lang, Translate } from "./copy";
 
-const listed = (words: string[], and: string) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}`;
 
 /** Places on more than one day, by name. */
 function repeatedPlaces(entries: (SavedEntry | null)[], lang: Lang) {
@@ -73,13 +72,14 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
     <section data-trip-board="" aria-labelledby="tripTitle" className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <h2 id="tripTitle" className="type-display text-3xl leading-none text-parranda-ink wrap-anywhere">{tripTitle(trip, lang)}</h2>
-        <p className="type-data flex flex-wrap items-center gap-x-2 text-15 text-parranda-ink-muted">
+        {/* A trip there is no room for yet has no days to count: the one on the page stands alone. */}
+        {problem !== "full" && <p className="type-data flex flex-wrap items-center gap-x-2 text-15 text-parranda-ink-muted">
           <span role="status" className="inline-flex items-center gap-2">
             {(building || running) && <RingMark className="h-3.5 w-3.5 shrink-0" />}
             {status}
           </span>
           {totals && <span>{totals}</span>}
-        </p>
+        </p>}
       </div>
       {problem === "unsaved" && <p role="status" className="text-13 leading-snug text-parranda-ink-soft">
         {t("Resan kunde inte sparas på den här enheten. Frigör utrymme eller tillåt lagring.", "The trip couldn't be saved on this device. Free up space or allow storage.")}

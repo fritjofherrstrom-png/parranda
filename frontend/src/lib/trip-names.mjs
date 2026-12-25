@@ -18,3 +18,6 @@ export function tripTitle(trip, lang) {
   const count = capital(countWord(trip.days.length, lang));
   return lang === "sv" ? `${count} dagar i ${tripPlace(trip)}` : `${count} days in ${tripPlace(trip)}`;
 }
+
+/** "A, B and C". */
+export const listed = (words, and) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}`;

@@ -115,7 +115,7 @@ import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import TripNote from "./planner/TripNote";
 import TripBoard from "./planner/TripBoard";
-import { capital, tripDayName } from "../lib/trip-names.mjs";
+import { capital, listed, tripDayName } from "../lib/trip-names.mjs";
 import { useTrip, type TripMove } from "./planner/useTrip";
 import { capSaved, forgetTripEntry, newTrip, readTrips } from "../lib/trip-store.mjs";
 import { nextDayHref, otherDaysHere, plannedPlaceIds } from "../lib/trip-days.mjs";
@@ -3739,7 +3739,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const nextTripDay = inTrip?.days.find((day) => day.entryId && day.dateIso > (tripEntry?.dateIso ?? "")) ?? null;
   const onDay = (dateIso: string) => t(`på ${tripName(dateIso)}`, `on ${tripName(dateIso)}`);
   // The other day is off screen: what gave way there is said here.
-  const moveLeft = tripMove?.left?.length ? ` ${tripMove.left.join(", ")} ${t(`är inte längre med ${onDay(tripMove.to)}.`, `${tripMove.left.length > 1 ? "are" : "is"} no longer ${onDay(tripMove.to)}.`)}` : "";
+  const moveLeft = tripMove?.left?.length ? ` ${listed(tripMove.left, t("och", "and"))} ${t(`är inte längre med ${onDay(tripMove.to)}.`, `${tripMove.left.length > 1 ? "are" : "is"} no longer ${onDay(tripMove.to)}.`)}` : "";
   const moveNote = !tripMove ? null
     : tripMove.state === "building" ? t(`Bygger om ${tripName(tripMove.to)} med ${tripMove.name} …`, `Rebuilding ${tripName(tripMove.to)} with ${tripMove.name} …`)
     : tripMove.state === "moved" ? `${t(`${tripMove.name} är nu ${onDay(tripMove.to)}.`, `${tripMove.name} is now ${onDay(tripMove.to)}.`)}${moveLeft}`
