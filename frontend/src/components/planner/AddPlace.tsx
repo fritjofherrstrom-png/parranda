@@ -85,7 +85,7 @@ export default function AddPlace({ t, lang, from, busy, full, isKept, request, o
   const status = searching ? t("Söker …", "Searching …")
     : !answer ? null
     : answer.status === "unavailable" ? t("Det gick inte att söka just nu. Försök igen om en stund.", "Searching isn’t possible right now. Try again in a moment.")
-    : !answer.places.length ? t(`Hittade ingen plats att besöka som heter ”${answer.query}” i dagens område.`, `Found no place to visit called “${answer.query}” in the area of this day.`)
+    : !answer.places.length ? t(`Hittade ingen plats att besöka som heter ”${answer.query}” i dagens område. Prova det lokala namnet.`, `Found no place to visit called “${answer.query}” in the area of this day. Try its local name.`)
     : answer.status === "similar" ? t(`Kartan har ingen plats som heter precis ”${answer.query}”. Menade du någon av de här?`, `The map has no place called exactly “${answer.query}”. Did you mean one of these?`)
     : answer.status === "partial" ? t("Kartan svarade inte. Det här är bara platser som redan är hämtade.", "The map did not answer. These are only places already fetched.")
     : null;
