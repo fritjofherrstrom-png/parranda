@@ -42,7 +42,7 @@ test('07:00 coffee next move uses trusted local clock to find an open cafe beyon
  const source=createOpenDataLoader({endpoint:'https://fixture.test',fetcher:async(_url,options)=>response(radius(options)<=1500?near:[...near,far])});
  const result=await buildAnywhereBlitzDecision({placeQuery:'Test town',placeResolver:async()=>[{label:'Test town',...anchor,confidence:'medium',provenance:'test_resolver',timezone:'Europe/Stockholm'}],preferences:['fika'],clock:()=>new Date('2026-10-07T05:00:00Z'),weatherProvider:async()=>null,
   openDataLoader:async r=>{lastRequest=r;return source(r);}});
- assert.deepEqual(lastRequest.availabilityWindow,{weekday:3,startMinute:420,endMinute:421});
+ assert.deepEqual(lastRequest.availabilityWindow,{weekday:3,date:'2026-10-07',startMinute:420,endMinute:421});
  assert.equal(result.best_move?.candidate_id,'osm-node-999',JSON.stringify(result));
 });
 
@@ -93,7 +93,7 @@ test('cached acquisition distinguishes rhythms and local clock windows without r
  const r={...anchor,anchorMode:'place',dayRhythm:'calm',requestedIntents:['food']};
  await loader(r);await loader(r);assert.deepEqual(radii,[1500]);
  await loader({...r,dayRhythm:'full'});assert.deepEqual(radii,[1500,5000]);
- await loader({...r,availabilityWindow:{weekday:3,startMinute:420,endMinute:421}});
+ await loader({...r,availabilityWindow:{weekday:3,date:'2026-10-07',startMinute:420,endMinute:421}});
  await loader({...r,availabilityWindow:{weekday:3,startMinute:421,endMinute:422}});
  assert.deepEqual(radii,[1500,5000,1500,1500]);
 });

@@ -173,14 +173,14 @@ test("local availability window uses trusted local now only for the selected cur
       requestedDate: "2026-07-20",
       nowLocalIso: "2026-07-20T23:12:00",
     }),
-    { weekday: 1, startMinute: 23 * 60 + 12, endMinute: 1440 },
+    { weekday: 1, date: "2026-07-20", startMinute: 23 * 60 + 12, endMinute: 1440 },
   );
   assert.deepEqual(
     buildLocalDayAvailabilityWindow({
       requestedDate: "2026-07-21",
       nowLocalIso: "2026-07-20T23:12:00",
     }),
-    { weekday: 2, startMinute: 0, endMinute: 1440 },
+    { weekday: 2, date: "2026-07-21", startMinute: 0, endMinute: 1440 },
   );
   assert.equal(
     buildLocalDayAvailabilityWindow({

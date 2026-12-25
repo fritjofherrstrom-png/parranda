@@ -365,7 +365,7 @@ function normalizeAvailabilityWindow(value) {
   if (!value || !Number.isInteger(value.weekday) || value.weekday < 0 || value.weekday > 6 ||
       !Number.isFinite(value.startMinute) || !Number.isFinite(value.endMinute) ||
       value.startMinute < 0 || value.endMinute > 1440 || value.endMinute <= value.startMinute) return null;
-  return { weekday: value.weekday, startMinute: value.startMinute, endMinute: value.endMinute };
+  return { weekday: value.weekday, ...(typeof value.date === 'string' ? { date: value.date } : {}), startMinute: value.startMinute, endMinute: value.endMinute };
 }
 function confirmedOpenRecords(records, window) {
   return records.filter(record => evaluateOpeningHoursForWindow(record.opening_hours, window).status === 'available_in_window');
