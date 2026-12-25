@@ -11,11 +11,11 @@
  * browser never talks to Wikimedia. Text is shown verbatim, never translated.
  */
 import { MEDIA_LICENSES, WIKIPEDIA_TEXT_LICENSE, WIKIDATA_DATA_LICENSE, isMediaLicenseId, isMediaLicenseUrl, mediaLicenseLabel, mediaLicenseNeedsAuthor } from '../../../shared/media-licenses.mjs';
-import { isCreditName, isHatnoteText, hasMaintenanceMarker } from '../../../shared/place-media-text.mjs';
+import { isCreditName, isHatnoteText, hasMaintenanceMarker, isSentenceEnd } from '../../../shared/place-media-text.mjs';
 
 /** The widths `/media/c/:media_id/:w` serves. */
 export const MEDIA_WIDTHS = Object.freeze([250, 500, 960]);
-/** Row tile: 56 px drawn, 250 px requested (sharp up to ~4x). */
+/** Row tile: 72 px drawn, 250 px requested (sharp up to ~3.5x). */
 export const TILE_WIDTH = 250;
 /** Panel figure: 500 px on phones, 960 px from the srcset on wide or dense screens. */
 export const PANEL_WIDTH = 500;
@@ -218,13 +218,116 @@ export function dayMediaCredits(stops) {
   return rows;
 }
 
+/** Where a first sentence stops naming the place and starts saying what it is. */
+const SAYS_WHAT = {
+  sv: /\s(är|var)\s(?=(?:ett|en|den|de|det(?!\s(?:ett|en|den|det|de)\s))\s|(?:\p{Lu}[\p{L}-]*\s){0,2}\p{Lu}[\p{L}-]*s\s|(?:världens|landets|stadens)\s)/gu,
+  en: /\s(is|was|are|were)\s(?=(?:an?|the|one)\s|(?:\p{Lu}[\p{L}-]*\s){0,2}\p{Lu}[\p{L}-]*(?:['’]s|s['’])\s)/gu,
+};
+/** What the place no longer is keeps its verb: "was a church" must never read "a church". */
+const PAST = new Set(['var', 'was', 'were']);
+/** The verb of a clause on the way ("whose architect was a Dane") says nothing about the place. */
+const IN_CLAUSE = {
+  sv: /(?:^|[\s([])(?:som|där|när|vars|vilken|vilket|vilka)\s[^,]*$/iu,
+  en: /(?:^|[\s([])(?:which|who|whose|where|when|that|what)\s[^,]*$/iu,
+};
+/** A side clause after the thing itself; a line too long for the row ends before it. */
+const SIDE_CLAUSE = {
+  sv: /,\s(?:som|där|vars|vilken|vilket|vilka)\s/u,
+  en: /,\s(?:which|who|whose|where|that)\s/u,
+};
+/** Words that say a place is gone or has changed. They are never left out without a mark. */
+const ENDED = /(?:^|[^\p{L}])(?:revs|rivits|rivet|riven|stängde|stängdes|stängt|lades ned|lades ner|nedlagd|nedlagt|förstörd|förstördes|brann|upphörde|numera|nu|i dag|idag|closed|demolished|destroyed|burned|burnt|ruins?|defunct|former|formerly|now|today|until)(?![\p{L}])/iu;
+/** Two lines beside a photo on a phone; a row without one has more room. */
+export const ROW_LINE_CHARS = 60;
+export const WIDE_ROW_LINE_CHARS = 80;
+/** A cut never leaves one of these hanging before the ellipsis. */
+const LOOSE_END = /(?:[\s,;:–(]+|\s-)(?:av|i|på|och|eller|men|utan|för|med|till|från|en|ett|den|det|de|som|vid|ur|under|över|efter|mellan|hos|är|var|of|in|on|and|or|but|for|with|to|from|a|an|the|at|by|as|is|was|are|were|until|over|between|near|that|which)?$/iu;
+
+/** Cut between words, never inside one or inside a bracket. */
+function rowLength(text, max) {
+  if (text.length <= max) return text;
+  const space = text.lastIndexOf(' ', max);
+  if (space < 1) return text;
+  let cut = text.slice(0, space);
+  const bracket = cut.lastIndexOf('(');
+  if (bracket > 0 && !cut.includes(')', bracket)) cut = cut.slice(0, bracket);
+  for (let next = cut.replace(LOOSE_END, ''); next !== cut; next = cut.replace(LOOSE_END, '')) cut = next;
+  return cut ? `${cut}…` : text;
+}
+
+/** Longer than this before the verb, and the sentence is about something else first. */
+const MAX_NAMING_CHARS = 200;
+
+/** Blanks out bracketed text, length kept, so a verb inside a bracket is never the sentence's own. */
+function withoutBracketText(text) {
+  let depth = 0;
+  const out = Array.from({ length: text.length }, (_, i) => {
+    const char = text[i];
+    if (char === '(' || char === '[') depth += 1;
+    const inside = depth > 0;
+    if ((char === ')' || char === ']') && depth > 0) depth -= 1;
+    return inside ? '\u00b7' : char;
+  }).join('');
+  return depth > 0 ? text : out;
+}
+
+/** The first sentence, without its full stop. */
+function firstSentence(text, plain) {
+  let end = plain.length;
+  for (const match of plain.matchAll(/[.!?]["'”’»)]*(?=\s|$)/gu)) {
+    if (!isSentenceEnd(plain, match.index, match.index + match[0].length)) continue;
+    end = match.index + match[0].length;
+    break;
+  }
+  return text.slice(0, end).replace(/\.(["'”’»)]*)$/u, '$1');
+}
+
 /**
- * One line about a place for its closed row: the start of the excerpt when it
- * is in the reader's own language, else the short description in that language.
- * Verbatim (the row clamps it), and null rather than another language: that
- * text waits, credited, inside the open stop.
+ * An excerpt opens with the place's name, its other names and its scripts, all
+ * of which the row already shows. What the place IS comes after the verb:
+ * "Nijō Castle (二条城, Nijō-jō) is a flatland castle in Kyoto, Japan." gives
+ * "a flatland castle in Kyoto, Japan". The source's own words, never rewritten;
+ * a sentence of another shape is kept as it stands and `found` is false.
  */
-export function rowTeaser(about, subtitle, lang) {
-  const own = about?.lang === lang ? about : subtitle?.lang === lang ? subtitle : null;
-  return own ? { text: own.text, lang: own.lang } : null;
+function whatItIs(text, lang) {
+  const plain = withoutBracketText(text);
+  const first = firstSentence(text, plain);
+  for (const verb of plain.slice(0, first.length).matchAll(SAYS_WHAT[lang])) {
+    if (verb.index > MAX_NAMING_CHARS) break;
+    if (IN_CLAUSE[lang].test(plain.slice(0, verb.index + 1))) continue;
+    const past = PAST.has(verb[1]);
+    const from = verb.index + verb[0].length - (past ? verb[1].length + 1 : 0);
+    const whole = first.slice(from);
+    const side = whole.length > ROW_LINE_CHARS ? plain.slice(from, first.length).search(SIDE_CLAUSE[lang]) : -1;
+    const said = side > 0 && !ENDED.test(whole.slice(side)) ? whole.slice(0, side) : whole;
+    return { text: said, past: past || ENDED.test(whole), found: true };
+  }
+  return { text: first, past: false, found: false };
+}
+
+const capital = text => text.replace(/^(["'“”‘«(]*)(\p{Ll})/u, (_, open, letter) => open + letter.toUpperCase());
+
+/** "museum i Stockholm" beside the kind "Museum" adds a town and nothing else. */
+function kindAndTown(text, kind) {
+  if (!kind || !capital(text).startsWith(`${kind} `)) return false;
+  return /^(?:i|på|in|on) \p{Lu}\S*(?: \p{Lu}\S*)*$/u.test(text.slice(kind.length + 1));
+}
+
+/**
+ * One line about a place for its closed row: what the excerpt says it is, when
+ * the excerpt is in the reader's own language, else the short description in
+ * that language. Null rather than another language (that text waits, credited,
+ * inside the open stop), and null when it only repeats the kind beside it.
+ * The short description carries no tense, so it never stands in for a place
+ * the excerpt speaks of as gone or changed.
+ */
+export function rowTeaser(about, subtitle, lang, kind = '', max = ROW_LINE_CHARS) {
+  const beside = String(kind).trim();
+  const repeats = text => text.toLowerCase() === beside.toLowerCase();
+  const excerpt = about?.lang === lang && SAYS_WHAT[lang] ? whatItIs(about.text, lang) : null;
+  const short = subtitle?.lang === lang && !repeats(subtitle.text.trim()) ? subtitle.text.trim() : '';
+  const shortWins = short && short.length <= max && excerpt &&
+    (!excerpt.found || (excerpt.text.length > max && !excerpt.past && !kindAndTown(short, beside)));
+  const said = excerpt && !shortWins ? excerpt.text : short;
+  return said && !repeats(said) ? { text: capital(rowLength(said, max)), lang } : null;
 }

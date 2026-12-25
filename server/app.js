@@ -38,6 +38,7 @@ const { normalizeUserIntents } = require("./candidates/intent-vocabulary");
 const {
   excludedCandidateSummary,
   parseExcludedCandidateIds,
+  DISMISSED_RECORDS,
   withoutExcludedCandidates,
 } = require("./planner/excluded-candidates");
 const { correctRecords, createOwnerCorrectionStore, withOwnerCorrections } = require("./planner/owner-corrections");
@@ -48,7 +49,9 @@ const {
   parsePinnedCandidateIds,
   summarizePinnedOutcome,
 } = require("./planner/pinned-candidates");
-const { holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
+const { allocateTripSights } = require("./planner/trip-allocation");
+const { fromNow, isPlanned, localNow, parseTripDays, planOf } = require("./planner/trip-days");
+const { holding, parseVisitedCandidateIds, preferringUnvisited, samePlace, visitedToLeaveOut } = require("./planner/visited-candidates");
 const withoutVisited = (records, ids, heldIds) => { const out = visitedToLeaveOut(records, ids, heldIds); return records.filter(record => !out.has(String(record.id))); };
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
@@ -2122,6 +2125,14 @@ function buildApp({
         response.status(400).json({ error: 'invalid_day_window' });
         return;
       }
+      // The other days of the same trip, still to be built. An edit changes one
+      // day that already stands, so it asks nothing of the trip.
+      const tripDays = request.body?.trip_days === undefined || hasDayEdit ? null
+        : parseTripDays(request.body.trip_days, requestedDates.dates[0]);
+      if (request.body?.trip_days !== undefined && !hasDayEdit && !tripDays) {
+        response.status(400).json({ error: 'invalid_trip_days' });
+        return;
+      }
       // A need the day cannot consider is refused, never quietly dropped.
       const foodNeeds = parseFoodNeeds(request.body?.food_needs);
       if (!foodNeeds) {
@@ -2188,10 +2199,11 @@ function buildApp({
             trustedTimezone:snapshotTimezone,weatherProvider:scopedWeatherProvider,clock,lang,dayWindow,timezoneOfCoordinates}),
         }) } : {};
       const publicationLoader = loader => dayPublication ? dayPublication.observeLoader(loader) : loader;
-      let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
+      let wholeSupplyLoader = withoutExcludedCandidates(
         holding(publicationLoader(lifecycle ? lifecycleLoader(dayLoader, lifecycle, snapshotOptions) : dayLoader), heldIds),
         excludedCandidateIds,
-      ), visitedCandidateIds, heldIds, visitedInCatalog);
+      );
+      let scopedOpenDataLoader = preferringUnvisited(wholeSupplyLoader, visitedCandidateIds, heldIds, visitedInCatalog);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
       // the server already loaded and gated, never introduce one.
       const pinnedCandidateIds = parsePinnedCandidateIds([
@@ -2536,26 +2548,76 @@ function buildApp({
       const nearbyCurated = requestedRhythm && isAgnosticEngineComposeRequested(request)
         ? nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds })
         : [];
+      // The catalog's names for places, also those it says are closed today.
+      const catalog = nearbyCurated.length && (tripDays || visitedCandidateIds.length) ? nearbyCuratedSupply({ configs: cityConfigs, anchor }) : [];
       // The same place in the map's records goes with the catalog's own.
-      visitedInCatalog.push(...nearbyCurated.filter(record => visitedCandidateIds.includes(String(record.id))));
-      const curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
+      visitedInCatalog.push(...catalog.filter(record => visitedCandidateIds.includes(String(record.id))));
+      let curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
       if (lifecycle && curatedCandidates.length) {
-        scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
+        wholeSupplyLoader = withoutExcludedCandidates(
           holding(publicationLoader(lifecycleLoader(dayLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
           excludedCandidateIds,
-        ), visitedCandidateIds, heldIds, visitedInCatalog);
+        );
+        scopedOpenDataLoader = preferringUnvisited(wholeSupplyLoader, visitedCandidateIds, heldIds, visitedInCatalog);
+      }
+      const supplyRequest = {
+        ...anchor,
+        requestedIntents: Array.isArray(preferences) ? preferences : [],
+        anchorMode: intake.mode,
+        spatialScope,
+        walkingTargetBand: requestedRhythm ? null : resolveAgnosticWalkingTargetBand(payload.walkingKmTarget),
+        ...(requestedRhythm ? { dayRhythm: requestedRhythm } : {}),
+      };
+      // A DAY OF A TRIP: the known sights are shared out between the days still to
+      // be built, once, and this day then asks for its own and leaves the others'
+      // aside like places already visited. A wish throughout: without it, or if
+      // sharing out fails, the day is composed as any other.
+      let tripPlan = null;
+      let tripSightIds = [];
+      if (tripDays && isExternalCandidatesRequested(request) && typeof wholeSupplyLoader === "function") {
+        try {
+          const supply = catalog.length || !isPlanned(tripDays) ? await wholeSupplyLoader(supplyRequest) : [];
+          // What has a day already, or was dismissed, also under the catalog's name for it.
+          const gone = new Set([...heldIds, ...visitedCandidateIds, ...excludedCandidateIds]);
+          if (catalog.length && Array.isArray(supply)) {
+            const twinsOf = records => catalog.filter(own => records.some(record => samePlace(record, own))).map(own => String(own.id));
+            const dismissed = new Set(twinsOf(supply[DISMISSED_RECORDS] || []));
+            const visitedTwins = twinsOf(supply.filter(record => visitedCandidateIds.includes(String(record?.id))));
+            for (const id of [...dismissed, ...visitedTwins, ...twinsOf(supply.filter(record => heldIds.has(String(record?.id))))]) gone.add(id);
+            curatedCandidates = withoutVisited(curatedCandidates.filter(record => !dismissed.has(String(record.id))), visitedTwins, heldIds);
+          }
+          if (isPlanned(tripDays)) tripPlan = planOf(tripDays);
+          else {
+            const now = localNow(clock && typeof clock.now === "function" ? clock.now() : new Date().toISOString(),
+              snapshotTimezone || (typeof timezoneOfCoordinates === "function" ? timezoneOfCoordinates(anchor.lat, anchor.lng) : null));
+            const openInCatalog = new Map(catalog.length ? tripDays.map(({ date }) => [date, new Set(nearbyCuratedSupply({ configs: cityConfigs, anchor, date }).map(record => String(record.id)))]) : []);
+            const reach = resolveAgnosticCandidateReachPolicy({ anchorMode: intake.mode, spatialScope, dayRhythm: requestedRhythm, preferences });
+            tripPlan = allocateTripSights({ records: supply, anchor, days: fromNow(tripDays, now),
+              preferences, dayRhythm: requestedRhythm, ...(reach ? { reachKm: reach.max_origin_distance_km } : {}),
+              excludedIds: excludedCandidateIds, heldIds: [...gone], catalog, catalogClosed: (id, date) => openInCatalog.get(date)?.has(id) === false });
+          }
+          const free = id => !gone.has(id);
+          tripSightIds = tripPlan.find(day => day.date === payload.dates[0]).sight_ids.filter(free);
+          const othersSights = tripPlan.filter(day => day.date !== payload.dates[0]).flatMap(day => day.sight_ids)
+            .filter(id => free(id) && !tripSightIds.includes(id));
+          if (othersSights.length) {
+            // After the places really visited, and counted apart from them: those
+            // are left out exactly as on a day without a trip.
+            const kept = [...heldIds, ...tripSightIds];
+            scopedOpenDataLoader = preferringUnvisited(scopedOpenDataLoader, othersSights, kept, catalog.filter(record => othersSights.includes(String(record.id))));
+            curatedCandidates = withoutVisited(curatedCandidates, othersSights, kept);
+          }
+        } catch (error) {
+          if (lifecycle?.signal.aborted) throw error;
+          console.warn(`trip sights not shared out: ${error?.message || error}`);
+          tripPlan = null;
+          tripSightIds = [];
+        }
       }
       let agnosticPlaceStructure = null;
       if (isExternalCandidatesRequested(request) && typeof scopedOpenDataLoader === "function") {
         try {
-          const records = await scopedOpenDataLoader({
-            ...anchor,
-            requestedIntents: Array.isArray(preferences) ? preferences : [],
-            anchorMode: intake.mode,
-            spatialScope,
-            walkingTargetBand: requestedRhythm ? null : resolveAgnosticWalkingTargetBand(payload.walkingKmTarget),
-            ...(requestedRhythm ? { dayRhythm: requestedRhythm } : {}),
-          });
+          const records = await scopedOpenDataLoader(supplyRequest);
           const structureCandidates = [...curatedCandidates, ...(Array.isArray(records) ? records : [])].filter(
             (c) => c && Number.isFinite(c.lat) && Number.isFinite(c.lng),
           );
@@ -2674,6 +2736,7 @@ function buildApp({
         foodNeeds,
         dayEdit,
         pinnedStopIds: pinnedCandidateIds,
+        tripSightIds,
         liveEventChoices,
         // Only the original, still-running producer and its authorized replay
         // may defer a missing occurrence verdict. Public payload cannot set it.
@@ -2892,7 +2955,9 @@ function buildApp({
             (context, live, current) => publishTerminalDay(context, live, current, publishedDayStore));
         }
         await dayPublication?.publish(published, lang, publishedDayStore);
-        response.json(published);
+        // Beside the day, never in it: a shared day says nothing of the others.
+        // Nothing shared out, perhaps from a supply still on its way: the next day asks afresh.
+        response.json(tripPlan?.some(day => day.sight_ids.length) ? { ...published, trip_plan: { version: 1, days: tripPlan } } : published);
         return;
       }
 

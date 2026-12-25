@@ -1277,6 +1277,9 @@ async function composeAgnosticRouteOutputCore({
   preferencePriority = [],
   dayEdit = null,
   pinnedStopIds = [],
+  // Known sights this day of a trip should hold when it can. A wish, not a pin:
+  // hours, reach, interests and the walk still decide, and none is reported.
+  tripSightIds = [],
   liveEventChoices = [],
   liveSelectionPending = false,
   lens = null,
@@ -1433,7 +1436,7 @@ async function composeAgnosticRouteOutputCore({
     candidate_sources: externalRequested ? "open" : undefined,
     // Transient retained IDs use the same ranking rescue as pins, not a
     // commitment ledger entry or a trust/admission exception.
-    pinnedIds: selectionRequestIds,
+    pinnedIds: tripSightIds.length ? [...selectionRequestIds, ...tripSightIds] : selectionRequestIds,
   };
 
   // #262 — time-of-day may influence selection ONLY when a trusted timezone is
@@ -1568,7 +1571,7 @@ async function composeAgnosticRouteOutputCore({
           walkingKmTarget,
           dayRhythm,
           includeCapacityFrontier: false,
-          pinnedIds: Array.isArray(pinnedStopIds) ? pinnedStopIds : [],
+          pinnedIds: Array.isArray(pinnedStopIds) ? [...pinnedStopIds, ...tripSightIds] : tripSightIds,
           retainedIds: retainedSelectionIds,
         })
       : null;
@@ -1584,7 +1587,7 @@ async function composeAgnosticRouteOutputCore({
           // reservoir has to be able to honour the same commitments. Without the
           // pins here, repair composes from a reservoir that never saw them and
           // the replacement silently drops what the user kept.
-          pinnedIds: Array.isArray(pinnedStopIds) ? pinnedStopIds : [],
+          pinnedIds: Array.isArray(pinnedStopIds) ? [...pinnedStopIds, ...tripSightIds] : tripSightIds,
           retainedIds: retainedSelectionIds,
         })
       : null;
@@ -1747,6 +1750,7 @@ async function composeAgnosticRouteOutputCore({
       preferencePriority,
       dayEdit,
       pinnedStopIds,
+      tripSightIds,
       liveEventChoices,
       liveSelectionPending,
       loadedCandidateIds,
@@ -1973,6 +1977,7 @@ async function composeAgnosticRouteViaEngine({
   preferencePriority = [],
   dayEdit = null,
   pinnedStopIds,
+  tripSightIds = [],
   liveEventChoices = [],
   liveSelectionPending = false,
   loadedCandidateIds = [],
@@ -2000,7 +2005,7 @@ async function composeAgnosticRouteViaEngine({
         walkingKmTarget,
         dayRhythm,
         includeCapacityFrontier: false,
-        pinnedIds: Array.isArray(pinnedStopIds) ? pinnedStopIds : [],
+        pinnedIds: Array.isArray(pinnedStopIds) ? [...pinnedStopIds, ...tripSightIds] : tripSightIds,
         retainedIds: retainedSelectionIds,
       });
   const capacitySourceCandidates = Array.isArray(suppliedCapacitySourceCandidates)
@@ -2012,7 +2017,7 @@ async function composeAgnosticRouteViaEngine({
         walkingKmTarget,
         dayRhythm,
         includeCapacityFrontier: true,
-        pinnedIds: Array.isArray(pinnedStopIds) ? pinnedStopIds : [],
+        pinnedIds: Array.isArray(pinnedStopIds) ? [...pinnedStopIds, ...tripSightIds] : tripSightIds,
         retainedIds: retainedSelectionIds,
       });
   const timeAnchoring = Number.isInteger(currentTimeBandRank)
@@ -2089,6 +2094,7 @@ async function composeAgnosticRouteViaEngine({
       preferFirstChoice,
       dayEdit: stableDayEdit,
       reservedLiveStopCount: preserveLive ? 1 : 0,
+      tripSightIds,
       mealContext,
       // An edit keeps the extent of the day it edits.
       stopCap: dayEdit ? null : dayStopCap(mealContext,

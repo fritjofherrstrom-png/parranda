@@ -4,7 +4,7 @@
  * reads the chosen date back.
  */
 import { useEffect, useState } from "react";
-import { MAX_DAYS_AHEAD, freezeComposeDateIso, isoDateFromOffset, offsetOfDate } from "../../lib/anywhere-payload.mjs";
+import { MAX_DAYS_AHEAD, MAX_TRIP_DAYS, freezeComposeDateIso, isoDateFromOffset, offsetOfDate } from "../../lib/anywhere-payload.mjs";
 import { clockMinutes, normalizeDayWindow, type DayWindow } from "../../../../shared/day-window.mjs";
 import { segmentClass, segmentGroup } from "./ui";
 
@@ -56,6 +56,62 @@ export function DayPicker({ lang, dateIso, onPick, ring = () => "" }: {
   );
 }
 
+const selectBox = "min-h-11 w-full rounded-parranda-btn border-0 border-r-8 border-solid border-transparent bg-parranda-fill px-3 text-base text-parranda-ink";
+
+/**
+ * How long the stay is, and for a stay of several days when the traveller
+ * arrives and leaves. A single day needs none of it.
+ */
+export function StayPicker({ lang, firstOffset, nights, start, end, onChange }: {
+  lang: Lang;
+  /** The first day, in days from today. */
+  firstOffset: number;
+  /** Days after the first; 0 for a single day. */
+  nights: number;
+  start: string | null;
+  end: string | null;
+  onChange: (next: { nights: number; start: string | null; end: string | null }) => void;
+}) {
+  const t = (sv: string, en: string) => (lang === "sv" ? sv : en);
+  const name = (offset: number, weekday: "short" | "long") => {
+    const iso = isoDateFromOffset(offset);
+    return weekday === "short" ? shortDate(iso, lang)
+      : new Intl.DateTimeFormat(lang === "sv" ? "sv-SE" : "en-GB", { weekday, timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+  };
+  const longest = Math.min(MAX_TRIP_DAYS - 1, MAX_DAYS_AHEAD - firstOffset);
+  // The dates are the reader's own, unknown to the built page until it has been read.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  const hour = (label: string, chosen: string | null, options: string[], pick: (value: string | null) => void) => (
+    <label className="flex min-w-0 flex-1 flex-col gap-1 text-13 font-semibold text-parranda-ink-muted">
+      {label}
+      <select value={chosen ?? ""} onChange={(event) => pick(event.currentTarget.value || null)} className={`${selectBox} ${chosen ? "font-bold" : ""}`}>
+        <option value="">{t("Hela dagen", "All day")}</option>
+        {options.map((time) => <option key={time} value={time}>{time}</option>)}
+      </select>
+    </label>
+  );
+  return (
+    <div className="flex flex-col gap-3 sm:max-w-md">
+      <label className="flex flex-col gap-1 text-13 font-semibold text-parranda-ink-muted">
+        {t("Till och med", "Until")}
+        <select value={nights} onChange={(event) => onChange({ nights: Number(event.currentTarget.value), start, end })} className={`${selectBox} ${nights ? "font-bold" : ""}`}>
+          <option value={0}>{t("Samma dag", "Same day")}</option>
+          {ready && Array.from({ length: Math.max(0, longest) }, (_, index) => index + 1).map((count) => (
+            <option key={count} value={count}>{t(`${name(firstOffset + count, "short")}, ${count + 1} dagar`, `${name(firstOffset + count, "short")}, ${count + 1} days`)}</option>
+          ))}
+        </select>
+      </label>
+      {ready && nights > 0 && (
+        <div className="flex gap-2">
+          {hour(t(`Framme ${name(firstOffset, "long")}`, `Arrive ${name(firstOffset, "long")}`), start, halfHours(6 * 60, 21 * 60), (next) => onChange({ nights, start: next, end }))}
+          {hour(t(`Åker ${name(firstOffset + nights, "long")}`, `Leave ${name(firstOffset + nights, "long")}`), end, halfHours(8 * 60, 23 * 60 + 30), (next) => onChange({ nights, start, end: next }))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const halfHours = (from: number, to: number) => Array.from({ length: Math.floor((to - from) / 30) + 1 }, (_, index) => {
   const minute = from + index * 30;
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
@@ -81,7 +137,7 @@ export function HoursPicker({ lang, value, isToday, now = null, onChange, ring =
     <label className="flex min-w-0 flex-1 flex-col gap-1 text-13 font-semibold text-parranda-ink-muted">
       {label}
       <select value={chosen ?? ""} onChange={(event) => pick(event.currentTarget.value || null)}
-        className={`min-h-11 w-full rounded-parranda-btn bg-parranda-fill px-3 text-base text-parranda-ink ${chosen ? "font-bold" : ""}${ring}`}>
+        className={`min-h-11 w-full rounded-parranda-btn border-0 border-r-8 border-solid border-transparent bg-parranda-fill px-3 text-base text-parranda-ink ${chosen ? "font-bold" : ""}${ring}`}>
         <option value="">{open}</option>
         {(chosen && !options.includes(chosen) ? [chosen, ...options] : options).map((time) => <option key={time} value={time}>{time}</option>)}
       </select>

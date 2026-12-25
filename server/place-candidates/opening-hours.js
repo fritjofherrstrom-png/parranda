@@ -34,8 +34,8 @@ function isAlwaysClosedOpeningHours(value) {
   const hours = normalizeOpeningHours(value);
   if (!hours) return false;
   if (/^(?:closed|off)$/i.test(hours)) return true;
-  const schedule = parseWeeklySchedule(hours);
-  return Boolean(schedule && schedule.every(day => day.seen && day.intervals.length === 0));
+  const { schedule, exceptions } = parseOpeningHours(hours) || {};
+  return Boolean(schedule && !exceptions.length && schedule.every(day => day.seen && day.intervals.length === 0));
 }
 
 /**
@@ -43,7 +43,7 @@ function isAlwaysClosedOpeningHours(value) {
  * point in a local wall-clock window. Unsupported OSM syntax stays unknown and
  * therefore never excludes a candidate.
  */
-function evaluateOpeningHoursForWindow(value, { weekday, startMinute = 0, endMinute = 1440 } = {}) {
+function evaluateOpeningHoursForWindow(value, { weekday, date = null, startMinute = 0, endMinute = 1440 } = {}) {
   const openingHours = normalizeOpeningHours(value);
   if (!openingHours) return unknown("opening_hours_unavailable");
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
@@ -63,10 +63,8 @@ function evaluateOpeningHoursForWindow(value, { weekday, startMinute = 0, endMin
     return available();
   }
 
-  const schedule = parseWeeklySchedule(openingHours);
-  if (!schedule) return unknown("opening_hours_unresolved");
-
-  const intervals = intervalsForLocalDay(schedule, weekday);
+  const intervals = intervalsOnDay(openingHours, { weekday, date });
+  if (!intervals) return unknown("opening_hours_unresolved");
   const overlaps = intervals.some(
     ([start, end]) => Math.max(start, startMinute) < Math.min(end, endMinute),
   );
@@ -80,7 +78,7 @@ function evaluateOpeningHoursForWindow(value, { weekday, startMinute = 0, endMin
  * selected local day. Unsupported syntax stays null and raw schedules never
  * leave the candidate pipeline.
  */
-function buildSelectedDayHoursFact(value, { weekday } = {}) {
+function buildSelectedDayHoursFact(value, { weekday, date = null } = {}) {
   const openingHours = normalizeOpeningHours(value);
   if (!openingHours || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) return null;
 
@@ -92,9 +90,9 @@ function buildSelectedDayHoursFact(value, { weekday } = {}) {
     };
   }
 
-  const schedule = parseWeeklySchedule(openingHours);
-  if (!schedule) return null;
-  const windows = intervalsForLocalDay(schedule, weekday)
+  const intervals = intervalsOnDay(openingHours, { weekday, date });
+  if (!intervals) return null;
+  const windows = intervals
     .sort(([left], [right]) => left - right)
     .map(([start, end]) => ({
       opens: formatLocalMinute(start),
@@ -215,6 +213,8 @@ function buildLocalDayAvailabilityWindow({ requestedDate, nowLocalIso, endMinute
   if (startMinute >= 1440) return null;
   return {
     weekday: weekdayForIsoDate(date),
+    // Hours may name this very date as an exception to the week.
+    date,
     startMinute,
     // The traveller may have to be done earlier than midnight.
     endMinute: Number.isInteger(endMinute) && endMinute > startMinute && endMinute < 1440 ? endMinute : 1440,
@@ -227,14 +227,26 @@ function isValidIsoDate(value) {
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
 }
 
-function parseWeeklySchedule(value) {
+/**
+ * The week a source states, and the dates it names as exceptions to it, such as
+ * "Mo off; Tu-Su 10:00-18:00; Jan 01,06 off". One unreadable rule still leaves
+ * the whole expression unread.
+ */
+function parseOpeningHours(value) {
   const schedule = Array.from({ length: 7 }, () => ({ seen: false, intervals: [] }));
+  const exceptions = [];
   const rules = splitWeeklyRules(value);
-  if (!rules.length) return null;
+  let weekly = 0;
 
   for (const rule of rules) {
+    const exception = parseExceptionRule(rule);
+    if (exception) {
+      exceptions.push({ ...exception, after: weekly });
+      continue;
+    }
     const parsed = parseRule(rule);
     if (!parsed) return null;
+    weekly += 1;
     for (const day of parsed.days) {
       // Overlapping selectors need the full OSM precedence grammar. Fail open
       // rather than guessing whether a later rule replaces or extends an earlier.
@@ -242,7 +254,79 @@ function parseWeeklySchedule(value) {
       schedule[day] = { seen: true, intervals: parsed.intervals };
     }
   }
-  return schedule;
+  if (!weekly) return null;
+  // A later rule wins, so only a closure written after the whole week holds.
+  for (const exception of exceptions) exception.closed &&= exception.after === weekly;
+  return { schedule, exceptions };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A rule for named dates or months, with no weekday in it. "PH off" is one too:
+ * which days are holidays is settled by the feast-day check, not here. Holiday
+ * hours other than closed, and anything else, are not read.
+ */
+function parseExceptionRule(rule) {
+  const match = rule.match(/^(.+?)\s*:?\s+((?:off|closed)|\d{1,2}:\d{2}.*)$/i);
+  if (!match || /['"|]/.test(rule)) return null;
+  const isClosed = /^(?:off|closed)$/i.test(match[2]);
+  if (match[1] === "PH") return isClosed ? { closed: true, ranges: [] } : null;
+  if (!isClosed && !parseIntervals(match[2])) return null;
+  const ranges = [];
+  let month = null;
+  for (const part of match[1].split(",")) {
+    const range = part.trim().match(/^(?:([A-Z][a-z]{2})(?:\s+(\d{1,2}))?|(\d{1,2}))(?:\s*-\s*(?:([A-Z][a-z]{2})(?:\s+(\d{1,2}))?|(\d{1,2})))?$/);
+    if (!range) return null;
+    const [, fromMonth, fromDay, bareDay, toMonth, toDay, bareToDay] = range;
+    if (fromMonth) month = MONTHS.indexOf(fromMonth);
+    const lastMonth = toMonth ? MONTHS.indexOf(toMonth) : month;
+    if (month === null || month < 0 || lastMonth < 0) return null;
+    const firstDay = fromDay || bareDay;
+    const lastDay = toDay || bareToDay || (toMonth ? null : firstDay);
+    // "Dec 24-Jan" and "Dec-26" name no clear end.
+    if (Boolean(firstDay) !== Boolean(lastDay)) return null;
+    const from = monthDay(month, firstDay || 1);
+    const through = monthDay(lastMonth, lastDay || 31);
+    if (Number(firstDay || 1) < 1 || Number(firstDay || 1) > 31 || Number(lastDay || 31) < 1 || Number(lastDay || 31) > 31) return null;
+    ranges.push([from, through]);
+    month = lastMonth;
+  }
+  return { closed: isClosed, ranges };
+}
+
+function monthDay(month, day) {
+  return `${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * The source's hours on one local day, or null when it does not settle them.
+ * An expression with exceptions says nothing about a weekday without a date.
+ */
+function intervalsOnDay(openingHours, { weekday, date }) {
+  const parsed = parseOpeningHours(openingHours);
+  if (!parsed) return null;
+  const { schedule, exceptions } = parsed;
+  if (!exceptions.length) return intervalsForLocalDay(schedule, weekday);
+  if (typeof date !== "string" || !ISO_DATE.test(date) || !isValidIsoDate(date) || weekdayForIsoDate(date) !== weekday) return null;
+
+  const named = iso => {
+    const day = iso.slice(5);
+    const hits = exceptions.filter(({ ranges }) => ranges.some(([from, through]) =>
+      from <= through ? day >= from && day <= through : day >= from || day <= through));
+    return !hits.length ? "week" : hits.every(hit => hit.closed) ? "closed" : "unsettled";
+  };
+  const before = new Date(`${date}T12:00:00Z`);
+  before.setUTCDate(before.getUTCDate() - 1);
+  const today = named(date);
+  const yesterday = named(before.toISOString().slice(0, 10));
+  const previous = (weekday + 6) % 7;
+  const runsOver = schedule[previous].intervals.some(([, end]) => end > 1440);
+  if (today === "unsettled" || (yesterday === "unsettled" && runsOver)) return null;
+  const own = schedule.slice();
+  if (today === "closed") own[weekday] = { seen: true, intervals: [] };
+  if (yesterday === "closed") own[previous] = { seen: true, intervals: [] };
+  return intervalsForLocalDay(own, weekday);
 }
 
 // OSM schedules commonly separate complete day rules with either semicolons
@@ -287,6 +371,11 @@ function parseRule(rule) {
   if (!days) return null;
   if (/^(?:off|closed)$/i.test(body)) return { days, intervals: [] };
 
+  const intervals = parseIntervals(body);
+  return intervals ? { days, intervals } : null;
+}
+
+function parseIntervals(body) {
   const intervalTokens = body.split(",").map((entry) => entry.trim()).filter(Boolean);
   if (!intervalTokens.length) return null;
   const intervals = [];
@@ -298,7 +387,7 @@ function parseRule(rule) {
     if (start === null || rawEnd === null || rawEnd === start) return null;
     intervals.push([start, rawEnd < start ? rawEnd + 1440 : rawEnd]);
   }
-  return { days, intervals };
+  return intervals;
 }
 
 function parseDaySelector(value) {

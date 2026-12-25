@@ -5577,8 +5577,20 @@ function buildRouteFromTemplate(
       nearOrigin: getActiveCityConfig().__nearOrigin === true,
       allowExpansion: (!dayEdit || dayEdit.release_extent) && !reservedLiveStopCount,
     });
+    // A trip's sights may have been left out of the ranked pool; they are drawn
+    // from the same gated places a pin may name, and only if the day reaches them.
+    const tripSightIds = getActiveCityConfig().__tripSightIds || [];
+    const inPool = new Set(visitablePool.map(({ item }) => String(item?.id)));
+    const tripSights = [];
+    for (const item of tripSightIds.length ? pinnableStops : []) {
+      if (!tripSightIds.includes(String(item?.id)) || inPool.has(String(item.id)) ||
+          !reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null })) continue;
+      inPool.add(String(item.id));
+      tripSights.push({ item, score: 0 });
+    }
     selectedStops = selectBalancedDay({
-      rankedCandidates: visitablePool, selected: constrained.selected, preferences,
+      rankedCandidates: tripSights.length ? [...visitablePool, ...tripSights] : visitablePool, tripSightIds,
+      selected: constrained.selected, preferences,
       preferencePriority: options.preferencePriority || getActiveCityConfig().__preferencePriority || [],
       preferFirstChoice: getActiveCityConfig().__preferFirstChoice === true,
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,

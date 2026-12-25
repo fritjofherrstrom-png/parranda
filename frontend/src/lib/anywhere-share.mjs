@@ -9,7 +9,7 @@
 
 import { MAX_PLANNER_PREFERENCES, normalizePreferencePriority, normalizeDayEdit } from "../../../shared/planner-intent.mjs";
 import { normalizeDayWindow } from "../../../shared/day-window.mjs";
-import { MAX_DAYS_AHEAD, isoDateFromOffset, offsetOfDate } from "./anywhere-payload.mjs";
+import { MAX_DAYS_AHEAD, isoDateFromOffset, offsetOfDate, tripDates } from "./anywhere-payload.mjs";
 
 // The full bounded schema fits even when every ID needs JSON escaping. Refuse
 // oversized raw URL input before parsing; never truncate an edit into another.
@@ -84,7 +84,14 @@ export function decodeShareParams(search, allowedPrefKeys = null) {
   // A date that has passed, or is too far to plan, is today.
   const dated = params.get("day") === "1" ? 1 : offsetOfDate(params.get("day"));
   const dayOffset = dated > 0 && dated <= MAX_DAYS_AHEAD ? dated : 0;
-  const dayWindow = normalizeDayWindow({ start: params.get("from"), end: params.get("until") });
+  // Up to another date is a trip: the hours are then the first day's start and
+  // the last day's end, two days apart and not one day's window.
+  const dates = params.has("to") ? tripDates(params.get("day") === "1" || !params.has("day") ? isoDateFromOffset(dayOffset) : params.get("day"), params.get("to")) : [];
+  const begun = dates.length > 0 && dates[0] !== params.get("day") && (offsetOfDate(params.get("day")) ?? 0) < 0;
+  const trip = dates.length ? { dates,
+    start: begun ? null : normalizeDayWindow({ start: params.get("from"), end: null })?.start ?? null,
+    end: normalizeDayWindow({ start: null, end: params.get("until") })?.end ?? null } : null;
+  const dayWindow = trip ? normalizeDayWindow({ start: trip.start, end: null }) : normalizeDayWindow({ start: params.get("from"), end: params.get("until") });
   const rhythmRaw = params.get("rhythm");
   // Old kilometer links remain readable as intent, but never restore a km target.
   const legacy = params.get("km");
@@ -98,5 +105,6 @@ export function decodeShareParams(search, allowedPrefKeys = null) {
     ...(explicitEmptyPreferences ? { explicitEmptyPreferences } : {}),
     ...(priority.length ? { preferencePriority: priority } : {}),
     ...(dayWindow ? { dayWindow } : {}),
+    ...(trip ? { trip } : {}),
     ...(editParams.length ? { dayEdit, invalidDayEdit: !dayEdit } : {}) };
 }

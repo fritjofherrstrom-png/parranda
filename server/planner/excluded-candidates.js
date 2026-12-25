@@ -34,6 +34,8 @@ const LOADER_METADATA_KEYS = ["loader_status", "loader_error", "loader_metadata"
 // removed ids off JSON/public evidence while still letting downstream server
 // code distinguish "loaded then excluded" from "never loaded".
 const EXCLUDED_LOADED_IDS = Symbol("parranda.excludedLoadedIds");
+// The dismissed records themselves, for telling the same place under another id.
+const DISMISSED_RECORDS = Symbol("parranda.dismissedRecords");
 
 /**
  * @param {unknown} value  raw request field
@@ -68,10 +70,12 @@ function withoutExcludedCandidates(loader, excludedIds) {
     // never turn an error into an empty success.
     if (!Array.isArray(records)) return records;
     const removedIds = [];
+    const removed = [];
     const kept = records.filter((record) => {
       const id = record?.id == null ? "" : String(record.id);
       if (!id || !excluded.has(id)) return true;
       removedIds.push(id);
+      removed.push(record);
       return false;
     });
     for (const key of LOADER_METADATA_KEYS) {
@@ -83,6 +87,7 @@ function withoutExcludedCandidates(loader, excludedIds) {
       configurable: false,
       writable: false,
     });
+    Object.defineProperty(kept, DISMISSED_RECORDS, { value: removed, enumerable: false });
     return kept;
   };
   if (typeof loader.enrichSelected === 'function') {
@@ -103,6 +108,7 @@ function excludedCandidateSummary(excludedIds) {
 }
 
 module.exports = {
+  DISMISSED_RECORDS,
   EXCLUDED_LOADED_IDS,
   MAX_EXCLUDED_IDS,
   excludedCandidateSummary,
