@@ -186,3 +186,10 @@ test("a guess is offered as a guess", async t => {
   assert.match(h.text(), /no place called exactly “Muzeum Prado”. Did you mean one of these\?/);
   assert.ok(button(h, /^Add Museo del Prado$/));
 });
+
+test("a place already in the day is not offered as something new", async t => {
+  const h = await open(t);
+  await search(h, "Taberna", { status: "ready", places: [{ place_ref: "n1", name: "Taberna", type: "restaurant", distance_km: 0.2 }] });
+  assert.ok(button(h, /^Keep Taberna, already in the day$/));
+  assert.match(h.text(), /already in the day, tap to keep/);
+});

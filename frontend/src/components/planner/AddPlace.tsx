@@ -17,7 +17,7 @@ type Answer = { query: string; status: "ready" | "partial" | "similar" | "unavai
  * covers. Choosing a place keeps it, and the day is built again around it by
  * the same path as every other kept place, with the same Undo.
  */
-export default function AddPlace({ t, lang, from, busy, full, isKept, request, onAdd }: {
+export default function AddPlace({ t, lang, from, busy, full, isKept, isInDay, request, onAdd }: {
   t: Translate;
   lang: Lang;
   /** What the distances are measured from. */
@@ -28,6 +28,8 @@ export default function AddPlace({ t, lang, from, busy, full, isKept, request, o
   full: boolean;
   /** Already among the reader's kept places. */
   isKept: (id: string) => boolean;
+  /** A stop of the day on screen that the reader has not chosen themself. */
+  isInDay: (id: string) => boolean;
   /** The day's own question: its place, rhythm and interests. */
   request: () => Record<string, unknown>;
   onAdd: (place: PlaceResult) => void;
@@ -137,19 +139,20 @@ export default function AddPlace({ t, lang, from, busy, full, isKept, request, o
                 <ul aria-label={t("Platser som matchar", "Matching places")} className="mt-1">
                   {answer.places.map(place => {
                     const kept = isKept(place.id);
+                    const inDay = !kept && isInDay(place.id);
                     const { title, local } = stopTitle(place, lang);
                     return <li key={place.id} className="border-b-line border-parranda-line last:border-b-0">
                       <button type="button" {...(kept ? { "aria-disabled": true } : busyButton(busy, () => { onAdd(place); close(); }))}
-                        aria-label={kept ? t(`${title}, redan vald`, `${title}, already chosen`) : t(`Lägg till ${title}`, `Add ${title}`)} aria-describedby={`${id}-${place.id}`}
+                        aria-label={kept ? t(`${title}, redan vald`, `${title}, already chosen`) : inDay ? t(`Behåll ${title}, redan i dagen`, `Keep ${title}, already in the day`) : t(`Lägg till ${title}`, `Add ${title}`)} aria-describedby={`${id}-${place.id}`}
                         className={`flex min-h-11 w-full items-center gap-3 py-2 text-left aria-disabled:opacity-60 ${pressRow}`}>
                         <span className="min-w-0 flex-1">
                           <span className="block text-15 font-bold text-parranda-ink wrap-anywhere">{title}</span>
                           {local && <span className={`block ${dataLine}`}>{local}</span>}
                           <span id={`${id}-${place.id}`} className={dataLine}>
-                            {[typeLabel(place.type, lang), walkingLegDistanceLabel(place.distanceKm, lang), kept && t("redan vald", "already chosen")].filter(Boolean).join(" · ")}
+                            {[typeLabel(place.type, lang), walkingLegDistanceLabel(place.distanceKm, lang), kept ? t("redan vald", "already chosen") : inDay && t("redan i dagen, tryck för att behålla", "already in the day, tap to keep")].filter(Boolean).join(" · ")}
                           </span>
                         </span>
-                        {!kept && <PlusIcon className="h-4 w-4 shrink-0 text-parranda-ink-meta" />}
+                        {!kept && !inDay && <PlusIcon className="h-4 w-4 shrink-0 text-parranda-ink-meta" />}
                       </button>
                     </li>;
                   })}

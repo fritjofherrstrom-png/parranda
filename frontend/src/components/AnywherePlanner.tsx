@@ -4040,6 +4040,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               busy={dayIsStale || pendingRecompose || stopEditPending || phase !== "done"}
               full={requestedPlaceRefs(Object.keys(commitments).filter(id => commitments[id].kind === "pin")).length >= MAX_REQUESTED_PLACES}
               isKept={id => commitments[id]?.kind === "pin"}
+              isInDay={id => routeStops.some((stop: any) => stop?.id === id)}
               request={() => ({ ...anchorFields(lastRequestedAnchorRef.current ?? {}), day_rhythm: walkKey, preferences: selected })}
               onAdd={addPlace}
             />
