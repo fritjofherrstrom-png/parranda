@@ -69,7 +69,8 @@ import { canCommitTo, type Commitments } from "./commitments";
 import StopCategory, { stopCategoryLabel } from "./StopCategory";
 import type { PositionSession } from "./useFollowPosition";
 import WalkingContinuation from "./WalkingContinuation";
-import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, rowTeaser } from "../../lib/place-media.mjs";
+import { localScriptLang } from "../../lib/local-script.mjs";
+import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, ROW_LINE_CHARS, rowTeaser, WIDE_ROW_LINE_CHARS } from "../../lib/place-media.mjs";
 import { StopPhotoFigure, StopPhotoTile } from "./StopPhoto";
 import { dayClockNote, lunchGap, stopDayparts } from "../../lib/day-clock.mjs";
 import { stopId, streetLine, type TimesFrom } from "../../lib/street-day.mjs";
@@ -724,8 +725,8 @@ export default function StopLine({
           // A curated visit note wins over the excerpt (the normalizer agrees).
           const about = visitContent ? null : normalizeStopAbout(stop);
           const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
-          const teaser = rowTeaser(about, subtitle, lang, stopKindLabel);
           const tile = Boolean(media && !expanded);
+          const teaser = rowTeaser(about, subtitle, lang, stopKindLabel, tile ? ROW_LINE_CHARS : WIDE_ROW_LINE_CHARS);
           const significanceLabel = stopSignificanceLabel(stop, lang);
           const visitFacts = stopVisitFactLines(stop, lang);
           const reservationLabel = stopReservationLabel(stop, lang);
@@ -876,14 +877,17 @@ export default function StopLine({
                 <span className={"relative flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity" + (stale ? " opacity-45" : "")}>
                   <span className={"flex flex-wrap items-baseline gap-x-2 gap-y-1 wrap-anywhere text-17 font-bold leading-tight " + (behind || skipped ? "text-parranda-ink-meta" : "text-parranda-ink")}>
                     <span>
-                      {name}
-                      {/* The sign on the spot is in this script: beside the
-                          name, where it is recognised, not on a line of its own. */}
-                      {localName && <>{" "}<bdi data-local-name="" className="text-15 font-normal text-parranda-ink-muted">{localName}</bdi></>}
-                      {/* One arrow, in one place, on every row: the end of
-                          the name, held to its last word. */}
-                      {"\u00a0"}<ChevronRightIcon
-                        className={"inline-block h-3 w-3 align-[-0.05em] transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
+                      <span className="pr-[18px]">
+                        {name}
+                        {/* The sign on the spot is in this script: beside the
+                            name, where it is recognised, not on a line of its own. */}
+                        {localName && <>{" "}<bdi data-local-name="" lang={localScriptLang(localName)} className="text-15 font-normal text-parranda-ink-muted">{localName}</bdi></>}
+                      </span>
+                      {/* One arrow, in one place, on every row: the end of the
+                          name. It stands inside the room the last word keeps
+                          for it, so it never drops to a line of its own. */}
+                      <ChevronRightIcon
+                        className={"-ml-[14px] inline-block h-3 w-3 align-[-0.05em] transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
                       />
                     </span>
                     {/* Named by the change line above ("4 stops swapped"):
@@ -899,7 +903,7 @@ export default function StopLine({
                     )}
                   </span>
                   {/* What kind of place, at a glance: one meta line under the
-                      name (sign + the stop's own kind). It is information, not
+                      name (the time and the stop's own kind). It is information, not
                       a control; the whole row stays the one disclosure. Kept
                       and source-closed facts stay visible as statuses; other
                       hours wait inside the place. */}
@@ -967,7 +971,7 @@ export default function StopLine({
                       the panel, where they stand in full with their credits;
                       read aloud there, not as part of this button's name. */}
                   {teaser && !expanded && (
-                    <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className="line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
+                    <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className={"line-clamp-2 max-w-lg text-15 leading-snug " + (behind || skipped ? "text-parranda-ink-meta" : "text-parranda-ink-soft")}>{teaser.text}</span>
                   )}
                 </span>
                 {/* The photo ends the row, level with the name: one straight

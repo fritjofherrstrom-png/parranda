@@ -175,9 +175,12 @@ Upstream down and not cached → fast 503. `public-access-guard.js`: prefix rule
   with "beskuren"/"cropped").
   Wording is neutral because accepted place depictions can also be historical illustrations. The existing
   `kind: 'photo'` wire schema, source gates, exact credits and licence links are unchanged.
-- A stop without a photo has no tile and no empty slot: its row is shorter and ends in the arrow. Under the time and
-  kind stands one line on what the place is (`rowTeaser`): the words after "is"/"är" in the excerpt's first sentence, or
-  the short description, in the reader's own language and clamped to two lines. The names and scripts the excerpt opens
+- A stop without a photo has no tile and no empty slot. Every row has its one arrow after the name. Under the time and
+  kind stands one line on what the place is (`rowTeaser`), in the reader's own language: the words after "is"/"är" in the
+  excerpt's first sentence, or the short description when the excerpt has no such words or they are too long for the row.
+  What a place no longer is keeps its verb ("was a theatre"), and a short description, which has no tense, never replaces
+  it. A line over 60 characters (80 without a photo) ends at a whole word with an ellipsis; a side clause is dropped only
+  then, and never when it says that the place is gone or changed. The names and scripts the excerpt opens
   with are already in the row, so they are left to the open stop, where the excerpt stands verbatim with its credit.
   Another language is never shown in the row, and nothing fills in when there is no such line.
 - `StopAbout.tsx`: kicker (subtitle) + excerpt as a quote (2 px ember rule, `lang` attribute, 4-line clamp + "Mer"),

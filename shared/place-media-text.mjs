@@ -106,3 +106,30 @@ export function maintenanceMarkerIndex(value) {
   const match = MAINTENANCE_MARKER.exec(value);
   return match ? match.index : -1;
 }
+
+// Short words whose full stop does not end a sentence.
+const ABBREVIATIONS = new Set([
+  // sv
+  'bl.a', 't.ex', 'f.d', 'f.kr', 'e.kr', 'm.m', 'm.fl', 'o.s.v', 'osv', 'ca', 'kl', 'resp', 'inkl', 'exkl', 'ev', 'jfr',
+  'nr', 'st', 's:t', 's:ta', 'd.v.s', 'dvs', 'p.g.a', 'pga', 'fr.o.m', 't.o.m', 'f.ö', 'bl', 'mm', 'tex', 'prof', 'dir',
+  // en
+  'e.g', 'i.e', 'etc', 'mr', 'mrs', 'ms', 'dr', 'jr', 'sr', 'no', 'vol', 'pp', 'approx', 'c', 'cf', 'vs', 'inc', 'ltd',
+  'co', 'corp', 'mt', 'ft', 'u.s', 'u.k', 'a.d', 'b.c', 'st', 'ave', 'rd', 'est', 'b', 'd', 'fl', 'ed', 'eds', 'capt', 'sgt', 'col', 'gen', 'lt', 'blvd',
+]);
+
+/** Whether the stop at `start`..`end` ends a sentence, and not a short word or an initial. */
+export function isSentenceEnd(paragraph, start, end) {
+  const before = paragraph.slice(0, start);
+  const token = (/(\S+)$/.exec(before) || [, ''])[1].replace(/^[("'“‘«]+/, '').toLowerCase();
+  if (paragraph[start] === '.') {
+    if (!token) return false;
+    // An initial ("J. S. Bach"), but not a unit ("40 m. Den").
+    if (/^\p{L}$/u.test(token) && !/\d\s\S+$/u.test(before)) return false;
+    if (ABBREVIATIONS.has(token)) return false;
+    if (/^(?:\p{L}\.)+\p{L}$/u.test(token)) return false; // "t.ex", "U.S"
+  }
+  const rest = paragraph.slice(end);
+  if (!rest.trim()) return true;
+  const next = rest.replace(/^\s+/, '')[0];
+  return /[\p{Lu}\p{N}"'“‘«(¿¡]/u.test(next);
+}

@@ -74,7 +74,7 @@ for (const lang of ['sv', 'en']) {
     assert.match(tile.className, /motion-safe:transition/, 'the fade is off under reduced motion');
     const teaser = museumRow.querySelector('[data-stop-teaser]');
     const said = teaser.textContent.replace(/…$/, '');
-    assert.ok([museum(lang).about.text, museum(lang).subtitle.text].some(text => text.includes(said)), 'the source\'s own words, in the reader\'s language');
+    assert.ok([museum(lang).about.text, museum(lang).subtitle.text].some(text => text.toLowerCase().includes(said.toLowerCase())), 'the source\'s own words, in the reader\'s language');
     assert.doesNotMatch(teaser.textContent, /^Medelhavsmuseet/, 'the row has just said the name');
     assert.equal(teaser.getAttribute('lang'), lang);
     assert.match(teaser.className, /line-clamp-2/);

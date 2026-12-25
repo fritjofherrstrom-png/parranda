@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
  * our own origin, `/media/c/{media_id}/{w}`.
  */
 import { mediaSrc, mediaSrcSet, photoAlt, photoCredit, PANEL_WIDTH, TILE_WIDTH, type StopMedia } from "../../lib/place-media.mjs";
+import { stopCategoryFamily } from "../../lib/stop-category.mjs";
 import { ChevronDownIcon } from "../shared/icons";
 import type { Lang, Translate } from "./copy";
 import { CategoryGlyph } from "./StopCategory";
@@ -79,7 +80,8 @@ function useImageState() {
 export function StopPhotoTile({ media, type, muted = false, stale = false }: { media: StopMedia; type: unknown; muted?: boolean; stale?: boolean }) {
   const { failed, attempt, imgProps } = useImageState();
   const src = mediaSrc(media, TILE_WIDTH);
-  if (!src) return null;
+  // Failed for good, and no sign to stand in its place: no empty grey square.
+  if (!src || (failed && attempt > 0 && stopCategoryFamily(type) === null)) return null;
   return (
     <span
       data-stop-photo={failed ? "tile-fallback" : "tile"}
