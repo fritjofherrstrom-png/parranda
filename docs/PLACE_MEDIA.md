@@ -168,16 +168,18 @@ Upstream down and not cached → fast 503. `public-access-guard.js`: prefix rule
 
 - `frontend/src/lib/place-media.mjs` (+ `.d.mts`, generics `T extends object`): normalizers mirroring the schema,
   `mediaSrc(media, w)`, `dayHasPhotos(stops)`, credit strings.
-- `StopPhoto.tsx`: the closed row's tile, a 72 px square beside the line of text (an upright photo kept to its upper
-  part), `alt=""`, 250 px file; the photo is large only in the open stop, so the day stays a list. `onError` → the same box with a quiet glyph; panel figure 3:2 full width (`onError` → the same 3:2 box with a quiet glyph, no credit;
+- `StopPhoto.tsx`: the closed row's tile, a 72 px square that ends the row, level with the name (an upright photo kept
+  to its upper part), `alt=""`, 250 px file. All words keep one left edge; the photo is large only in the open stop. `onError` → the same box with a quiet glyph; panel figure 3:2 full width (`onError` → the same 3:2 box with a quiet glyph, no credit;
   either image is tried once more after 12 s), `alt="Bild av {name}"`/"Image of {name}", credit line 11 px:
   `Bild: {author} · {licence} · Wikimedia Commons` (each part a link, `rel="noopener noreferrer"`, ellipsis, tap expands
   with "beskuren"/"cropped").
   Wording is neutral because accepted place depictions can also be historical illustrations. The existing
   `kind: 'photo'` wire schema, source gates, exact credits and licence links are unchanged.
-- A stop without a photo has no tile and no empty slot: its row is shorter. Beside the tile stands the start of the
-  excerpt (or the short description) in the reader's own language, clamped to three lines (two without a photo); another language is never shown
-  in the row. Opening the stop moves both into the panel, where the photo and the text stand with their credits.
+- A stop without a photo has no tile and no empty slot: its row is shorter and ends in the arrow. Under the time and
+  kind stands one line on what the place is (`rowTeaser`): the words after "is"/"är" in the excerpt's first sentence, or
+  the short description, in the reader's own language and clamped to two lines. The names and scripts the excerpt opens
+  with are already in the row, so they are left to the open stop, where the excerpt stands verbatim with its credit.
+  Another language is never shown in the row, and nothing fills in when there is no such line.
 - `StopAbout.tsx`: kicker (subtitle) + excerpt as a quote (2 px ember rule, `lang` attribute, 4-line clamp + "Mer"),
   credit `Utdrag ur Wikipedia ({språk}) · CC BY-SA 4.0` linked to the permalink and licence. Other-language excerpt
   behind a quiet button. Curated visit note wins.

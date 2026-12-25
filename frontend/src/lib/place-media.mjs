@@ -218,13 +218,57 @@ export function dayMediaCredits(stops) {
   return rows;
 }
 
+/** Where a first sentence stops naming the place and starts saying what it is. */
+const SAYS_WHAT = {
+  sv: /(\S+)\s(?:är|var)\s(?=(?:ett|en|det|den|de)\s)/giu,
+  en: /(\S+)\s(?:is|was|are|were)\s(?=(?:an?|the|one)\s)/giu,
+};
+/** "…, which is a part of …" describes something on the way, not the place itself. */
+const RELATIVE = new Set(['som', 'which', 'that', 'who']);
+/** Longer than this before the verb, and the sentence is about something else first. */
+const MAX_NAMING_CHARS = 200;
+
+/** Blanks out bracketed text, length kept, so a verb inside a bracket is never the sentence's own. */
+function withoutBracketText(text) {
+  let depth = 0;
+  return Array.from({ length: text.length }, (_, i) => {
+    const char = text[i];
+    if (char === '(' || char === '[') depth += 1;
+    const inside = depth > 0;
+    if ((char === ')' || char === ']') && depth > 0) depth -= 1;
+    return inside ? '\u00b7' : char;
+  }).join('');
+}
+
 /**
- * One line about a place for its closed row: the start of the excerpt when it
- * is in the reader's own language, else the short description in that language.
- * Verbatim (the row clamps it), and null rather than another language: that
- * text waits, credited, inside the open stop.
+ * An excerpt opens with the place's name, its other names and its scripts, all
+ * of which the row already shows. What the place IS comes after the verb:
+ * "Nijō Castle (二条城, Nijō-jō) is a flatland castle in Kyoto, Japan." gives
+ * "a flatland castle in Kyoto, Japan". The source's own words, never rewritten;
+ * a sentence of another shape is kept as it stands.
  */
-export function rowTeaser(about, subtitle, lang) {
-  const own = about?.lang === lang ? about : subtitle?.lang === lang ? subtitle : null;
-  return own ? { text: own.text, lang: own.lang } : null;
+function whatItIs(text, lang) {
+  const plain = withoutBracketText(text);
+  // A sentence ends at a stop after a whole word: not at "St." or "c.".
+  const end = /(?:\p{L}{3}|\d{3}|\u00b7)[.!?](?=\s+\p{Lu})/u.exec(plain);
+  const cut = end ? end.index + end[0].length - 1 : 0;
+  const first = cut >= 30 ? text.slice(0, cut) : text.replace(/[.]\s*$/u, '');
+  for (const verb of plain.slice(0, first.length).matchAll(SAYS_WHAT[lang] ?? /$^/gu)) {
+    if (verb.index > MAX_NAMING_CHARS) break;
+    if (!RELATIVE.has(verb[1].toLowerCase())) return first.slice(verb.index + verb[0].length);
+  }
+  return first;
+}
+
+/**
+ * One line about a place for its closed row: what the excerpt says it is, when
+ * the excerpt is in the reader's own language, else the short description in
+ * that language. Null rather than another language (that text waits, credited,
+ * inside the open stop), and null when it only repeats the kind beside it.
+ */
+export function rowTeaser(about, subtitle, lang, kind = '') {
+  const own = about?.lang === lang ? { text: whatItIs(about.text, lang), lang }
+    : subtitle?.lang === lang ? { text: subtitle.text, lang } : null;
+  if (!own?.text) return null;
+  return own.text.trim().toLowerCase() === String(kind).trim().toLowerCase() ? null : own;
 }

@@ -691,7 +691,7 @@ export default function StopLine({
         aria-label={t("Stoppen i ordning", "The stops, in order")}
       >
         {split.core.map((stop: any, i: number) => {
-          // The readable name leads; the one on the sign stands beneath it.
+          // The readable name leads; the one on the sign follows it, quieter.
           const { title: name, local: localName } = stopTitle(stop, lang);
           if (!name) return null;
           const routeNumber = routeStops.indexOf(stop) + 1;
@@ -719,14 +719,15 @@ export default function StopLine({
           const subtitle = normalizeStopSubtitle(stop);
           // A curated visit note wins over the excerpt (the normalizer agrees).
           const about = visitContent ? null : normalizeStopAbout(stop);
-          const teaser = rowTeaser(about, subtitle, lang);
+          const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
+          const teaser = rowTeaser(about, subtitle, lang, stopKindLabel);
+          const tile = Boolean(media && !expanded);
           const significanceLabel = stopSignificanceLabel(stop, lang);
           const visitFacts = stopVisitFactLines(stop, lang);
           const reservationLabel = stopReservationLabel(stop, lang);
           const at = clock?.times[i] ?? null;
           const partialLabels = partialPreferenceLabels(stop, selected, lang);
           const matchedLabels = stopMatchedPreferences(stop, selected).map((key) => pickLabel(key, lang));
-          const stopKindLabel = stopRowKindLabel(stop, stopCategoryLabel(stop, lang), lang);
           const hoursUnknown = stopHoursUnknown(stop);
           // The source's "closed that day" already says more than any arrival.
           // Beside a time that keeps the opening hour, "opens later" would contradict it.
@@ -868,9 +869,14 @@ export default function StopLine({
                     {behind && <span className="sr-only">{routeNumber}</span>}
                   </span>
                 </span>
-                <span className={"relative flex min-w-0 flex-1 flex-col gap-1 transition-opacity" + (stale ? " opacity-45" : "")}>
-                  <span className={"flex flex-wrap items-center gap-x-2 gap-y-1 pr-7 wrap-anywhere text-17 font-bold leading-tight " + (behind || skipped ? "text-parranda-ink-meta" : "text-parranda-ink")}>
-                    {name}
+                <span className={"relative flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity" + (stale ? " opacity-45" : "")}>
+                  <span className={"flex flex-wrap items-baseline gap-x-2 gap-y-1 wrap-anywhere text-17 font-bold leading-tight " + (behind || skipped ? "text-parranda-ink-meta" : "text-parranda-ink")}>
+                    <span className={tile ? undefined : "pr-7"}>
+                      {name}
+                      {/* The sign on the spot is in this script: beside the
+                          name, where it is recognised, not on a line of its own. */}
+                      {localName && <span data-local-name="" className="ml-2 text-15 font-normal text-parranda-ink-muted">{localName}</span>}
+                    </span>
                     {/* Named by the change line above ("4 stops swapped"):
                         which ones are new, for as long as that line stands. */}
                     {isNewStation && (
@@ -883,7 +889,6 @@ export default function StopLine({
                       </span>
                     )}
                   </span>
-                  {localName && <span data-local-name="" className="text-15 leading-snug text-parranda-ink-muted wrap-anywhere">{localName}</span>}
                   {/* What kind of place, at a glance: one meta line under the
                       name (sign + the stop's own kind). It is information, not
                       a control; the whole row stays the one disclosure. Kept
@@ -950,18 +955,17 @@ export default function StopLine({
                       line of what it is. Opening the stop hands both over to
                       the panel, where they stand in full with their credits;
                       read aloud there, not as part of this button's name. */}
-                  {!expanded && (media || teaser || significanceLabel) && (
-                    <span className="mt-1 flex max-w-lg items-start gap-3">
-                      {media && <StopPhotoTile key={media.media_id} media={media} type={stop?.type} muted={behind || skipped} />}
-                      {teaser
-                        ? <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className={`min-w-0 flex-1 text-15 leading-snug text-parranda-ink-soft first-letter:uppercase ${media ? "line-clamp-3" : "line-clamp-2"}`}>{teaser.text}</span>
-                        : significanceLabel && <span data-stop-teaser="known" className="min-w-0 flex-1 text-15 leading-snug text-parranda-ink-soft">{significanceLabel}</span>}
-                    </span>
+                  {teaser && !expanded && (
+                    <span data-stop-teaser="" aria-hidden="true" lang={teaser.lang} className="line-clamp-2 max-w-lg text-15 leading-snug text-parranda-ink-soft first-letter:uppercase">{teaser.text}</span>
                   )}
                 </span>
-                <ChevronRightIcon
+                {/* The photo ends the row, level with the name: one straight
+                    column of words, one of pictures. It is the way in, so it
+                    stands where the arrow stands on a stop without one. */}
+                {tile && media && <StopPhotoTile key={media.media_id} media={media} type={stop?.type} muted={behind || skipped || stale} />}
+                {!tile && <ChevronRightIcon
                   className={"absolute right-1 top-3 h-3.5 w-3.5 transition-[rotate,color] duration-200 ease-out " + (expanded ? "rotate-90 text-parranda-ink" : "text-parranda-ink-meta group-hover:text-parranda-ink")}
-                />
+                />}
               </button>
               {skipped && !expanded && (
                 <SkippedStop t={t} name={name} onUndo={() => { street.setSkipped(stopId(stop), false); rowRefs.current.get(stopKey)?.focus(); }} />

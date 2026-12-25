@@ -60,9 +60,9 @@ function imageRequests(root) {
 }
 
 for (const lang of ['sv', 'en']) {
-  test(`${lang}: a stop with a photo shows it wide with one line about it; the open stop shows figure, kicker, excerpt and credits before its facts`, async t => {
+  test(`${lang}: a stop with a photo shows it small at the row's end, with one line on what the place is; the open stop shows figure, kicker, excerpt and credits before its facts`, async t => {
     const h = await mounted(t, lang, [museum(lang), GARDEN]);
-    // Rows: the photo stands under its stop's name; a stop without one has no slot.
+    // Rows: one straight column of words, the photo at the end; a stop without one has no slot.
     const museumRow = row(h, 'Medelhavsmuseet');
     const gardenRow = row(h, 'Fixture Garden');
     const tile = museumRow.querySelector('[data-stop-photo="tile"] img');
@@ -73,15 +73,16 @@ for (const lang of ['sv', 'en']) {
     assert.match(tile.parentElement.className, /bg-parranda-fill/, 'placeholder until the image arrives');
     assert.match(tile.className, /motion-safe:transition/, 'the fade is off under reduced motion');
     const teaser = museumRow.querySelector('[data-stop-teaser]');
-    assert.equal(teaser.textContent, museum(lang).about.text, 'one verbatim line, clamped, in the reader\'s language');
+    assert.ok(museum(lang).about.text.includes(teaser.textContent), 'the source\'s own words, in the reader\'s language');
+    assert.doesNotMatch(teaser.textContent, /^Medelhavsmuseet/, 'the row has just said the name');
     assert.equal(teaser.getAttribute('lang'), lang);
-    assert.match(teaser.className, /line-clamp-3/, 'as tall as the photo beside it');
+    assert.match(teaser.className, /line-clamp-2/);
     assert.equal(gardenRow.querySelector('[data-stop-photo], [data-stop-teaser], img'), null, 'nothing stands in for a missing photo');
     for (const r of [museumRow, gardenRow]) {
-      const children = [...r.children];
-      assert.match(children[0].className, /rounded-full/, 'the station still leads the row');
-      assert.equal(children.at(-1).tagName.toLowerCase(), 'svg', 'the chevron still ends the row');
+      assert.match(r.firstElementChild.className, /rounded-full/, 'the station still leads the row');
     }
+    assert.equal(museumRow.lastElementChild, tile.parentElement, 'the photo ends the row, where the arrow stands on the others');
+    assert.equal(gardenRow.lastElementChild.tagName.toLowerCase(), 'svg', 'a stop without a photo ends in its arrow');
 
     const panel = await open(h, 'Medelhavsmuseet');
     const figure = panel.querySelector('figure[data-stop-photo="figure"]');
@@ -434,8 +435,10 @@ test('a failed row photo is asked for once more after the upstream throttle wind
   assert.ok(museumRow().querySelector('[data-stop-photo="tile-fallback"]'), 'only once: then the glyph stays');
 });
 
-test('another language is never shown in the row; a widely known sight says how widely', async t => {
+test('another language is never shown in the row, and how widely a sight is known waits in the open stop', async t => {
   const h = await mounted(t, 'sv', [{ ...museum('en'), subtitle: undefined, significance: { languages: 31, source: 'wikipedia' } }, GARDEN]);
-  const teaser = row(h, 'Medelhavsmuseet').querySelector('[data-stop-teaser]');
-  assert.equal(teaser.textContent, 'Beskrivs på 31 språk i Wikipedia');
+  assert.equal(row(h, 'Medelhavsmuseet').querySelector('[data-stop-teaser]'), null);
+  assert.doesNotMatch(row(h, 'Medelhavsmuseet').textContent, /31 språk/);
+  const panel = await open(h, 'Medelhavsmuseet');
+  assert.match(panel.textContent, /Beskrivs på 31 språk i Wikipedia/);
 });
