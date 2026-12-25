@@ -45,6 +45,13 @@ test('a place seen from the city catalog is not offered again from the map', asy
   assert.ok(!ids(kept).includes('osm-node-9'));
 });
 
+test("a city's only castle gives way to its other sights, and to nothing where there are few", async () => {
+  const castle = record('osm-castle', 'castle', 0);
+  const sights = count => ['church', 'monument', 'square', 'temple'].slice(0, count).map((type, at) => record(`osm-${type}`, type, at + 1));
+  assert.ok(!ids(await preferringUnvisited(async () => [castle, ...sights(4)], ['osm-castle'])()).includes('osm-castle'));
+  assert.ok(ids(await preferringUnvisited(async () => [castle, ...sights(3)], ['osm-castle'])()).includes('osm-castle'));
+});
+
 test('a place the reader asks for stays, also when another day has it under another id', async () => {
   const others = rows('museum', 'museum', 6, 5);
   const mine = record('osm-way-1', 'museum', 0, { name: 'Museo del Prado' }), twin = record('overture-prado', 'museum', 0, { name: 'Museo del Prado', sources: [] });

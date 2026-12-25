@@ -18,6 +18,10 @@ const MAX_VISITED_IDS = 120;
 const FEWEST_OTHERS = 2;
 const MIN_OTHERS = 4;
 const SAME_PLACE_KM = 0.2;
+// Sights a day looks at rather than needs one of: a city's only castle gives
+// way to its other sights, where a museum gives way to museums.
+const SIGHTS = new Set(["castle", "palace", "monument", "landmark", "church", "cathedral", "basilica", "temple", "shrine", "mosque", "synagogue",
+  "square", "bridge", "tower", "fountain", "theatre", "town-hall", "historic-site", "ruins"]);
 
 const parseVisitedCandidateIds = value => {
   const raw = Array.isArray(value) ? value : [];
@@ -68,9 +72,11 @@ function visitedToLeaveOut(records, visitedIds, heldIds = [], elsewhere = []) {
       }
       return kept.length;
     };
-    const others = distinct(records.filter(record => record?.type === type && !known.has(record) && usable(record)));
+    const left = kind => distinct(records.filter(record => kind(record?.type) && !known.has(record) && usable(record)));
+    const others = left(other => other === type);
     const taken = distinct(asked.filter(record => record.type === type));
-    if (others < Math.min(MIN_OTHERS, Math.max(FEWEST_OTHERS, taken))) continue;
+    if (others < Math.min(MIN_OTHERS, Math.max(FEWEST_OTHERS, taken)) &&
+      !(SIGHTS.has(type) && left(other => SIGHTS.has(other)) >= MIN_OTHERS)) continue;
     for (const record of visited) if (record.type === type) leaveOut.add(idOf(record));
   }
   return leaveOut;

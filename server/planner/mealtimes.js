@@ -96,9 +96,10 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
         let at = from, previous = start, dined = false, shut = 0;
         for (const [index, stop] of candidate.entries()) {
           at += (previous && legMinutes(previous, stop)) || 0;
-          if (index) at = Math.max(at, waitsForEvening(typeOf(stop), dined));
-          dined ||= TABLES.has(typeOf(stop));
           const windows = planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
+          // No bar at ten in the morning either, unless its own hours say so.
+          if (index || (known && !windows?.length)) at = Math.max(at, waitsForEvening(typeOf(stop), dined));
+          dined ||= TABLES.has(typeOf(stop));
           if (windows?.length && windows.every(({ opens }) => clockMinute(opens) > at)) {
             const wait = Math.min(...windows.map(({ opens }) => clockMinute(opens))) - at;
             // A start the reader gave stands, and a door about to open is waited for.

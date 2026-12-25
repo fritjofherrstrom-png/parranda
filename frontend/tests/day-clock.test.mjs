@@ -53,6 +53,13 @@ test("a start the reader gave stands, and a door about to open is waited for", (
   assert.equal(day("13:00"), null, "half a day before a closed door is no plan");
 });
 
+test("a bar that comes first is not reached at ten in the morning", () => {
+  const day = (bar) => dayClock({ ...tomorrow, planStart: "10:00", walks: [0, 5], stops: [stop("bar", bar), stop("bar")] });
+  assert.deepEqual(day({}).times, ["17:00", "18:05"]);
+  const open = { selected_day_hours: { status: "known", all_day: false, windows: [{ opens: "09:00", closes: "23:00" }] } };
+  assert.equal(day(open).times[0], "10:00", "its own hours say that it is open");
+});
+
 test("two museums before lunch get a morning start, whatever the day calls its hours", () => {
   const hours = (opens, closes) => ({ status: "known", all_day: false, windows: [{ opens, closes }] });
   const stops = [stop("viewpoint", { daypart: "midday" }), stop("monument", { daypart: "midday" }),

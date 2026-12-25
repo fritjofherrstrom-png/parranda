@@ -64,13 +64,16 @@ function arrivalConflict(stop, arrival) {
 
 const waitsUntil = (stop, dined) => waitsForEvening(stop?.type, dined || stop?.daypart === "evening");
 
-/** `doors`: an arrival a little before the stated opening waits for it. */
-function walkDay(stops, walks, start, doors = false) {
+/**
+ * `given`: the reader set the start, so a bar that comes first and states no
+ * hours waits too. `doors`: an arrival a little before the stated opening waits for it.
+ */
+function walkDay(stops, walks, start, { given = false, doors = false } = {}) {
   const times = [];
   let at = start, dined = false;
   for (const [index, stop] of stops.entries()) {
     // A second table is the dinner, wherever the first one was lunch.
-    at = Math.max(at + walks[index], index ? waitsUntil(stop, dined) : 0);
+    at = Math.max(at + walks[index], index || (given && !statedSpans(stop)) ? waitsUntil(stop, dined) : 0);
     dined ||= MEALS.has(String(stop?.type || ""));
     if (doors && !hoursAllow(stop, at)) {
       const opens = Math.min(...(statedSpans(stop) || []).map(([from]) => from).filter((from) => from > at));
@@ -127,9 +130,9 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
   const suggested = date !== local[1] && chosen === null;
   if (!suggested) {
     const begins = chosen ?? five(Number(local[2]) * 60 + Number(local[3]));
-    let times = walkDay(stops, walks, begins);
+    let times = walkDay(stops, walks, begins, { given: true });
     // Nine o'clock was asked for and the museum opens at ten: it is waited for.
-    if (!allowed(stops, times)) times = walkDay(stops, walks, begins, true);
+    if (!allowed(stops, times)) times = walkDay(stops, walks, begins, { given: true, doors: true });
     // The day is already under way: its times are said as they fall, late or
     // not. Only an hour the source states can take them away, or a dinner the
     // day keeps for the evening that these stays would reach in the afternoon.
