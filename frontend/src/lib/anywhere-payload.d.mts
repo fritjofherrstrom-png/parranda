@@ -90,3 +90,5 @@ export declare function buildAnywherePayload(options?: {
 };
 export declare function offsetOfDate(iso: unknown, now?: Date): number | null;
 export declare const MAX_DAYS_AHEAD: number;
+export declare const MAX_TRIP_DAYS: number;
+export declare function tripDates(fromIso: unknown, toIso: unknown, now?: Date): string[];

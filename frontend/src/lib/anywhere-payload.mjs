@@ -50,6 +50,16 @@ export function offsetOfDate(iso, now = new Date()) {
 /** A day can be planned this far ahead: regular hours still mean something, the calendar's do not. */
 export const MAX_DAYS_AHEAD = 365;
 
+/** A trip is at most this many days, the first and the last included. */
+export const MAX_TRIP_DAYS = 8;
+
+/** The dates of a trip that are still ahead; empty when fewer than two are. */
+export function tripDates(fromIso, toIso, now = new Date()) {
+  const from = offsetOfDate(fromIso, now), to = offsetOfDate(toIso, now);
+  if (from === null || to === null || to - from >= MAX_TRIP_DAYS || to <= Math.max(0, from) || to > MAX_DAYS_AHEAD) return [];
+  return Array.from({ length: to - Math.max(0, from) + 1 }, (_, index) => isoDateFromOffset(Math.max(0, from) + index, now));
+}
+
 /**
  * Freeze the local calendar date for one compose intent.
  *

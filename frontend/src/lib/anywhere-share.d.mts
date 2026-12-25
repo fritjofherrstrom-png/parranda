@@ -27,4 +27,4 @@ export declare function shareablePlace(inputs?: { place?: string | null; placeLa
 export declare function decodeShareParams(
   search: string | URLSearchParams,
   allowedPrefKeys?: readonly string[] | null,
-): { city: string | null; place: string; placeRef: string | null; invalidPlaceRef: boolean; preferences: string[]; explicitEmptyPreferences?: boolean; preferencePriority?: PlannerPreferenceKey[]; dayEdit?: DayEdit | null; invalidDayEdit?: boolean; dayOffset: number; dayWindow?: DayWindow; walkKey: string; lang: "sv" | "en" | null };
+): { city: string | null; place: string; placeRef: string | null; invalidPlaceRef: boolean; preferences: string[]; explicitEmptyPreferences?: boolean; preferencePriority?: PlannerPreferenceKey[]; dayEdit?: DayEdit | null; invalidDayEdit?: boolean; dayOffset: number; dayWindow?: DayWindow; trip?: { dates: string[]; start: string | null; end: string | null }; walkKey: string; lang: "sv" | "en" | null };

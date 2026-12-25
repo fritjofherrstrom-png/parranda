@@ -1,7 +1,7 @@
 import { stopTitle, stopTitleText } from "../../../../shared/readable-name.mjs";
 import { createPortal } from "react-dom";
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { liveStopChoiceId } from "../../lib/live-stop-choice.mjs";
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { isLiveOccurrenceId, liveStopChoiceId } from "../../lib/live-stop-choice.mjs";
 import { stopIdentity as changeStopIdentity } from "../../lib/day-change.mjs";
 /**
  * THE ROUTE as a line ("Linje"): every core stop is a station on one route-
@@ -105,6 +105,25 @@ const editAction =
   `inline-flex min-h-11 items-center gap-1.5 rounded-parranda-btn px-2 text-13 font-bold ${pressable} aria-disabled:opacity-60 aria-busy:cursor-progress hover:bg-parranda-fill active:bg-parranda-fill-strong`;
 const editQuiet = `${editAction} text-parranda-ink`;
 const editRemove = `${editAction} text-parranda-ink-muted hover:text-parranda-ink`;
+
+/** The same place on another day of the trip: the days unfold under the words. */
+function MoveStop({ t, name, days, pending, onMove }: { t: Translate; name: string; days: { dateIso: string; label: string }[]; pending: boolean; onMove: (dateIso: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return <>
+    <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={editQuiet}>
+      <CalendarIcon className="h-4 w-4" />
+      {t("Annan dag", "Another day")}
+    </button>
+    <div id={listId} role="group" aria-label={t(`Flytta ${name} till`, `Move ${name} to`)} hidden={!open} className="order-last flex basis-full flex-wrap gap-2 pb-1 pl-2 pt-1 [&[hidden]]:hidden">
+      {days.map((day) => (
+        <button key={day.dateIso} type="button" {...busyButton(pending, () => { setOpen(false); onMove(day.dateIso); })} className={buttonClass("secondary", "min-h-11 px-4 text-13")}>
+          {day.label.charAt(0).toUpperCase() + day.label.slice(1)}
+        </button>
+      ))}
+    </div>
+  </>;
+}
 
 /**
  * Where an open stop's backdrop starts in its list item: below the walk into
@@ -228,6 +247,8 @@ export default function StopLine({
   keepStop,
   dismissStop,
   removeStop,
+  moveDays = [],
+  moveStop,
   editPending = false,
   commit,
   eveningEvent,
@@ -283,6 +304,9 @@ export default function StopLine({
   keepStop: (identity: string, stopLabel: string) => void;
   dismissStop: (identity: string, stopLabel: string) => void;
   removeStop: (identity: string, stopLabel: string) => void;
+  /** The trip's other days, when a place can go there. */
+  moveDays?: { dateIso: string; label: string }[];
+  moveStop?: (identity: string, stopLabel: string, dateIso: string) => void;
   editPending?: boolean;
   commit: (identity: string, kind: "exclude" | "pin", commitLabel: string, liveAction?: "remove" | "replace") => void;
   eveningEvent: any;
@@ -1105,6 +1129,9 @@ export default function StopLine({
                           {t("Ta bort", "Remove")}
                         </button>
                       </>
+                    )}
+                    {hasRealId && moveStop && moveDays.length > 0 && !isLiveOccurrenceId(stopIdentity) && commitments[stopIdentity]?.kind !== "pin" && (
+                      <MoveStop t={t} name={name} days={moveDays} pending={editPending} onMove={(dateIso) => moveStop(stopIdentity, name, dateIso)} />
                     )}
                     {/* Not an edit of the day: a mark for today on this device. */}
                     {(canSkip || skipped) && (

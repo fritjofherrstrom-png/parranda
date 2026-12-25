@@ -316,7 +316,7 @@ test("the capacity reservoir is built with the same commitments as the base one"
   assert.equal(capacitySites.length, 2, "both capacity reservoirs are under test");
   for (const site of capacitySites) {
     assert.match(
-      site.slice(0, 400),
+      site.slice(0, 480),
       /pinnedIds: Array\.isArray\(pinnedStopIds\) \? \[\.\.\.pinnedStopIds, \.\.\.tripSightIds\] : tripSightIds,/,
     );
   }

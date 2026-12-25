@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { SAVED_KEY, buildSavedEntry } from "../src/lib/anywhere-storage.mjs";
+import { isoDateFromOffset as date, tripDates } from "../src/lib/anywhere-payload.mjs";
+import { decodeShareParams } from "../src/lib/anywhere-share.mjs";
+import { routeForInput } from "../src/lib/landing-routing.mjs";
+import { tripDayName, tripTitle } from "../src/lib/trip-names.mjs";
+import { TRIPS_KEY, addTrip, askAgain, daysToBuild, daysToChange, markTripDay, newTrip, putTripDay, putTripPlan, readSavedDays, readTrip, readTrips, removeTrip, tripDaysField } from "../src/lib/trip-store.mjs";
+
+const memory = (values = {}, fails = () => false) => {
+  const map = new Map(Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)]));
+  return { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { if (fails(key)) throw new Error("quota"); map.set(key, value); }, raw: map };
+};
+const day = (offset, { ids = ["a"], inputs = {}, place = "Testville", ...rest } = {}) => ({ ...buildSavedEntry({ place, dateIso: date(offset), savedAt: "2026-08-20T12:00:00Z",
+  safeResponse: { days: [{ date: date(offset), primary_route: { main_stops: ids.map((id) => ({ id })) } }] }, classification: { status: "composed" },
+  inputs: { place, mode: "typed", selected: ["culture"], walkKey: "balanced", ...inputs } }), ...rest });
+const trip = (from = 3, to = 6, extra = {}) => newTrip({ key: "t1", place: "Testville", ask: { selected: ["culture"] }, dates: tripDates(date(from), date(to)), ...extra });
+
+test("the days of a trip push no other saved day out, and the trip holds no position", () => {
+  const store = memory({ [SAVED_KEY]: Array.from({ length: 12 }, (_, i) => day(20 + i, { place: "Elsewhere" })) });
+  addTrip(store, trip(3, 10));
+  for (let offset = 3; offset <= 10; offset += 1) assert.ok(putTripDay(store, "t1", day(offset)));
+  assert.equal(readSavedDays(store).length, 20);
+  assert.ok(readTrip(store, "t1").days.every((slot) => slot.entryId));
+  assert.doesNotMatch(store.raw.get(TRIPS_KEY), /"(lat|lng|coords|safeResponse)"/);
+});
+
+test("a changed day takes the place of the one it was, also when its identity changed", () => {
+  const store = memory();
+  addTrip(store, trip());
+  putTripDay(store, "t1", day(3));
+  putTripDay(store, "t1", day(4));
+  const later = day(3, { ids: ["b"], inputs: { dayWindow: { start: "12:00", end: null }, walkKey: "calm" } });
+  putTripDay(store, "t1", later);
+  assert.deepEqual(readSavedDays(store).map((entry) => entry.id).sort(), [later.id, day(4).id].sort());
+  assert.equal(readTrip(store, "t1").days[0].entryId, later.id);
+  assert.deepEqual(readTrip(store, "t1").days[0].dayWindow, { start: "12:00", end: null });
+  assert.equal(putTripDay(store, "t1", day(9)), false, "a date outside the trip is not its day");
+});
+
+test("what another tab saved since stays, and what cannot be written is said and undone", () => {
+  let full = null;
+  const store = memory({ [SAVED_KEY]: [day(30)] }, (key) => key === full);
+  addTrip(store, trip());
+  store.setItem(SAVED_KEY, JSON.stringify([day(31), day(30)]));
+  assert.ok(putTripDay(store, "t1", day(3)));
+  assert.deepEqual(readSavedDays(store).map((entry) => entry.dateIso), [date(3), date(31), date(30)]);
+  full = SAVED_KEY;
+  assert.equal(putTripDay(store, "t1", day(4)), false);
+  full = TRIPS_KEY;
+  assert.equal(putTripDay(store, "t1", day(4)), false);
+  assert.equal(readSavedDays(store).length, 3, "no day is left that nothing points at");
+  assert.equal(addTrip(store, { ...trip(), id: "t2" }), "failed");
+});
+
+test("three trips fit, a fourth is refused, and removing one takes its days and no others", () => {
+  const store = memory({ [SAVED_KEY]: [day(30)] });
+  for (const id of ["t1", "t2", "t3"]) assert.equal(addTrip(store, { ...trip(), id }), "saved");
+  assert.equal(addTrip(store, { ...trip(), id: "t4" }), "full");
+  assert.equal(addTrip(store, trip()), "saved", "the same trip is the one already there");
+  putTripDay(store, "t1", day(3));
+  assert.ok(removeTrip(store, "t1"));
+  assert.equal(readTrips(store).length, 2);
+  assert.deepEqual(readSavedDays(store).map((entry) => entry.dateIso), [date(30)]);
+  assert.deepEqual(readTrips(memory({ [TRIPS_KEY]: [{ version: 1, id: "x", days: [] }, null, 4] })), []);
+});
+
+test("a request says which days are still to be built, with the share they were given", () => {
+  const store = memory();
+  addTrip(store, trip(3, 6, { start: "15:00", end: "12:00" }));
+  const field = (offset) => tripDaysField(readTrip(store, "t1"), date(offset));
+  assert.deepEqual(field(3), [{ date: date(3), day_window: { start: "15:00", end: null } }, { date: date(4) }, { date: date(5) }, { date: date(6), day_window: { start: null, end: "12:00" } }]);
+  putTripPlan(store, "t1", { version: 1, days: [3, 4, 5, 6].map((offset) => ({ date: date(offset), sight_ids: [`s${offset}`] })) });
+  putTripDay(store, "t1", day(3));
+  markTripDay(store, "t1", date(5), { miss: "no_day" });
+  assert.deepEqual(field(4).map((row) => [row.date, row.sight_ids]), [[date(4), ["s4"]], [date(6), ["s6"]]]);
+  assert.deepEqual(daysToBuild(readTrip(store, "t1")).map((slot) => slot.dateIso), [date(4), date(6)]);
+  for (const offset of [4, 5, 6]) putTripDay(store, "t1", day(offset));
+  assert.deepEqual(field(4), [{ date: date(4), sight_ids: ["s4"] }], "a day changed later still asks for its own");
+});
+
+test("new choices go to the other days, but never over the reader's own work", () => {
+  const store = memory();
+  addTrip(store, trip());
+  for (const entry of [day(3), day(4), day(5, { commitments: { entries: { a: { kind: "pin" } } } })]) putTripDay(store, "t1", entry);
+  putTripPlan(store, "t1", { days: [{ date: date(4), sight_ids: ["s4"] }] });
+  const changed = day(3, { inputs: { selected: ["food"] } });
+  putTripDay(store, "t1", changed);
+  const offer = daysToChange(readTrip(store, "t1"), readSavedDays(store), changed);
+  assert.deepEqual(offer, { change: [date(4), date(6)], keep: [date(5)] });
+  askAgain(store, "t1", changed.inputs, offer.change);
+  const after = readTrip(store, "t1");
+  assert.deepEqual(after.ask.selected, ["food"]);
+  assert.deepEqual(daysToBuild(after).map((slot) => slot.dateIso), [date(4), date(6)]);
+  assert.ok(after.days[1].entryId, "the day stays until its new one is there");
+  assert.equal(after.days[1].sightIds, undefined, "shared out again for the new choices");
+});
+
+test("a link says from which day and hour to which", () => {
+  const { href } = routeForInput({}, "Lisbon, Portugal", "sv", { day: date(3), trip: { to: date(6), start: "15:00", end: "12:00" } });
+  const read = (search) => decodeShareParams(search, ["culture"]);
+  const link = read(href.split("?")[1]);
+  assert.deepEqual(link.trip, { dates: [3, 4, 5, 6].map((offset) => date(offset)), start: "15:00", end: "12:00" });
+  assert.deepEqual(link.dayWindow, { start: "15:00", end: null }, "the first day has no end");
+  assert.equal(read(`place=X&day=${date(3)}&from=15:00&until=12:00`).dayWindow, undefined, "one day cannot end before it starts");
+  for (const to of [date(3), date(2), date(11), "soon", ""]) assert.equal(read(`place=X&day=${date(3)}&to=${to}`).trip, undefined, to);
+  assert.deepEqual(read(`place=X&to=${date(1)}`).trip.dates, [date(0), date(1)]);
+  assert.deepEqual(read(`place=X&day=1&to=${date(2)}`).trip.dates, [date(1), date(2)]);
+  assert.deepEqual(read(`place=X&day=${date(-1)}&to=${date(2)}&from=15:00&until=12:00`).trip, { dates: [date(0), date(1), date(2)], start: null, end: "12:00" }, "what is left of a trip that has begun");
+});
+
+test("days are called by their weekday, and by their date when there are two", () => {
+  const dates = ["2027-01-16", "2027-01-17", "2027-01-23"];
+  assert.equal(tripDayName(dates[1], dates, "sv"), "söndag");
+  assert.equal(tripDayName(dates[0], dates, "sv"), "lördag 16 januari");
+  assert.equal(tripDayName(dates[0], dates, "en"), "Saturday 16 January");
+  assert.equal(tripTitle({ place: "Lisbon, Portugal", placeLabel: null, days: dates }, "sv"), "Tre dagar i Lisbon");
+});

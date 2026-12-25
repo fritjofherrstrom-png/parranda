@@ -43,7 +43,7 @@ export function savedDaysByPlace(savedDays) {
 
 /**
  * The link that plans the next free date around the same place with the same
- * picks, or null for a day around a position (which is never stored).
+ * picks (the hours were that day's own), or null for a day around a position (which is never stored).
  */
 export function nextDayHref(entry, savedDays, lang = "en", now = new Date()) {
   const inputs = entry?.inputs;
@@ -59,5 +59,5 @@ export function nextDayHref(entry, savedDays, lang = "en", now = new Date()) {
   } while (offset !== null && (offset < 1 || taken.has(new Date(at).toISOString().slice(0, 10))) && offset <= MAX_DAYS_AHEAD);
   if (offset === null || offset > MAX_DAYS_AHEAD) return null;
   return `/anywhere?${encodeShareParams({ place, placeRef: inputs.placeRef, preferences: inputs.selected, preferencePriority: inputs.preferencePriority,
-    dayOffset: offset, dateIso: new Date(at).toISOString().slice(0, 10), dayWindow: inputs.dayWindow, walkKey: inputs.walkKey, lang })}`;
+    dayOffset: offset, dateIso: new Date(at).toISOString().slice(0, 10), walkKey: inputs.walkKey, lang })}`;
 }

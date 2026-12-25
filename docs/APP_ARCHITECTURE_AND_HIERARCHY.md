@@ -239,9 +239,21 @@ each other's configuration. Worth preserving through any engine split.
 
 - **Names.** The README and engine say *Pulse*; the product says *Live*. Keep
   *Live* user-facing and *Pulse* internal, and say so in the README.
-- **Above the day.** Saved days are the seed of a trip object. Multi-day plans
-  (the "Almanac" in the engine goals) would add a level: trip → days → stops.
-  The saved-days list is where that should grow from, not a new surface.
+- **Above the day.** A trip is a short list of dates around one place whose days
+  are ordinary saved days: trip → days → stops. It grew from the saved-days list
+  and has no page of its own: its board leads the planner, and the day below it
+  is the same day as ever.
+  - Stored by `lib/trip-store.mjs` (dates and entry ids, never a second copy of a
+    day), built one day at a time by `lib/trip-compose.mjs`, shown by
+    `components/planner/TripBoard.tsx`. Three trips of at most eight days.
+  - The server keeps nothing. A request may carry `trip_days`; the known sights
+    near the place are then shared out between the days (`server/planner/
+    trip-allocation.js`) as a wish the day's own gates still decide on. Two-day
+    and calm trips are planned day by day: sharing did not shorten them.
+  - A place that changes day joins the new day first and leaves the old one only
+    when it got in.
+  - Not there yet: sharing a whole trip as one link, and a base that moves
+    between towns.
 - **Time on the timeline.** Dayparts are the honest granularity today. Clock
   times should appear only when the engine publishes scheduled, source-backed
   times; until then the timeline stays ordered, not scheduled.
