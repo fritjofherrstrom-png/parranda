@@ -1,0 +1,55 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { categoryOf, isLowInterest, isUsable } = require("../server/whats-on/categories");
+
+test("the title tells the kind of event in many languages", () => {
+  const expected = {
+    Weihnachtskonzert: "music", "Concert de Noël": "music", "Συναυλία": "music", "コンサート": "music",
+    "Marché de Noël": "market", Flohmarkt: "market", "Julmarknad i Gamla stan": "market",
+    "Exposición de fotografía": "exhibition", "北斎展": "exhibition", "Visite guidée du Vieux Lyon": "tour",
+    "歌舞伎": "stage", "Art Fair": "festival", "Vinprovning": "food", Unnamed: "other",
+  };
+  for (const [title, category] of Object.entries(expected)) assert.equal(categoryOf({ title }), category, title);
+});
+
+test("the source's own words go before the title, and family yields to any other", () => {
+  assert.equal(categoryOf({ title: "The Birds", categories: ["Theatre"] }), "stage");
+  assert.equal(categoryOf({ title: "Peter and the Wolf", categories: ["Family", "Concerts"] }), "music");
+  assert.equal(categoryOf({ title: "Peter and the Wolf", categories: ["Family"] }), "family");
+});
+
+test("the house decides only when neither words nor title do", () => {
+  assert.equal(categoryOf({ title: "Passagier 23", venue: "Kriminaltheater" }), "stage");
+  assert.equal(categoryOf({ title: "Next to nothing" }, "nightlife"), "nightlife");
+  assert.equal(categoryOf({ title: "Jazz trio" }, "stage"), "music");
+  assert.equal(categoryOf({ title: "Nordic Life", venue: "Nordiska museet", running: true }), "exhibition");
+  assert.equal(categoryOf({ title: "Nordic Life", venue: "Nordiska museet" }), "other");
+});
+
+test("listings a visitor cannot use are dropped", () => {
+  const event = (fields) => ({ title: "Something", categories: [], venue: null, cancelled: false, ...fields });
+  for (const title of ["Kommunfullmäktige", "Conseil municipal", "Gemeinderat", "City Council meeting", "Office hours", "Webinar: tax", "ABGESAGT: Jazz", "Seance scolaire: Le Cid", "Medlemsmöte", "Job fair 2027"]) {
+    assert.equal(isUsable(event({ title })), false, title);
+  }
+  assert.equal(isUsable(event({ cancelled: true })), false);
+  assert.equal(isUsable(event({ venue: "Online" })), false);
+  assert.equal(isUsable(event({ categories: ["members only"] })), false);
+  assert.equal(isUsable(event({ title: "Jazz at the Village" })), true);
+});
+
+test("story hours, courses and library activities count as low interest", () => {
+  for (const title of ["Sagostund", "Story time", "Heure du conte", "Yoga for beginners"]) assert.equal(isLowInterest({ title }), true, title);
+  assert.equal(isLowInterest({ title: "Board games", categories: ["libraries"] }), true);
+  assert.equal(isLowInterest({ title: "Jazz trio", categories: ["concerts"] }), false);
+});
+
+test("a shelf that holds several kinds gives way to the title and the house", () => {
+  const shelf = ["アート／音楽／劇場"];
+  assert.equal(categoryOf({ title: "企画展「今年の漢字展」", categories: shelf }), "exhibition");
+  assert.equal(categoryOf({ title: "ETERNAL SPIRITS", categories: shelf, venue: "京都国際マンガミュージアム", running: true }), "exhibition");
+  assert.equal(categoryOf({ title: "Something", categories: ["Music & theatre"] }), "other");
+  assert.equal(categoryOf({ title: "Something", categories: ["Food & drink"] }), "food");
+  assert.equal(categoryOf({ title: "Something", categories: ["Music & theatre", "Concerts"] }), "music");
+});

@@ -13,7 +13,7 @@ const { diversifyRecommendationDays } = require("./route-diversity");
 const { buildClientI18nPayload, normalizeLanguage, translate } = require("./ui-i18n");
 const { buildCityPulse } = require("./pulse-engine");
 const { buildCandidateIntelligenceInspect } = require("./candidates");
-const { createPublicAccessGuard } = require("./lib/public-access-guard");
+const { UPSTREAM_MISS_ADMISSION, createPublicAccessGuard } = require("./lib/public-access-guard");
 const { handleMediaBytesRequest } = require("./place-media/media-bytes");
 const { buildAgnosticCityContext } = require("./candidates/agnostic-context");
 const { isExternalCandidatesEnabled } = require("./candidates/blitz-candidate-mode");
@@ -106,6 +106,7 @@ const {
   executeLiveEventQuery,
   shapeCollectedLiveEvents,
 } = require("./place-candidates/live-event-query");
+const { createWhatsOn } = require("./whats-on");
 const { EXTERNAL_OPEN_PROVIDER_META } = require("./place-candidates/external-open-provider");
 const { buildMasthead } = require("./pulse-engine/masthead");
 const { classifySignalQuality } = require("./pulse-engine/signal-quality");
@@ -1551,6 +1552,9 @@ function buildApp({
   publishedDayStore = createSharedDayStore({ directory: process.env.PARRANDA_CACHE_DIR }),
   placeSuggestions = resolveDefaultPlaceSuggestions(),
   eventSupply,
+  // Everything that happens around a point (server/whats-on). Built from the
+  // environment on the first question; an injected one replaces it.
+  whatsOn,
   sourceCatalog,
   reviewedPlaceSource,
   // The owner's durable place corrections (hide / re-type). Off unless
@@ -2047,6 +2051,16 @@ function buildApp({
       placeSelectionStore,
     });
     response.status(result.status).json(result.body);
+  });
+
+  // What is on around a point for up to a fortnight. Answers from the stored
+  // city at once and collects behind the answer; the page asks again meanwhile.
+  app.post("/api/whats-on", async (request, response) => {
+    whatsOn ??= createWhatsOn({ cacheDir: process.env.PARRANDA_CACHE_DIR, clock, log: console.log });
+    const answer = await whatsOn.read(request.body, { admit: request[UPSTREAM_MISS_ADMISSION] });
+    response.set("Cache-Control", "no-store");
+    if (answer.retry_after_seconds) response.set("Retry-After", String(answer.retry_after_seconds));
+    response.status(answer.error === "rate_limited" ? 429 : answer.error ? 400 : 200).json(answer);
   });
 
   // Read only the original planner collection. Never normalize/replay a Live

@@ -10,6 +10,7 @@ const test = require("node:test");
 
 const {
   UPSTREAM_COST_PATHS,
+  UPSTREAM_MISS_ADMISSION,
   clientKey,
   createFixedWindowLimiter,
   createConcurrencyGate,
@@ -306,4 +307,47 @@ test('prefix lookups have their own allowance and cannot spend the day request b
   assert.equal(allowed,60);
   const refused=responseSpy();guard(requestFrom('/api/place-suggestions'),refused,()=>allowed++);assert.equal(refused.sent.status,429);
   const day=responseSpy();guard(requestFrom('/api/route-recommendations'),day,()=>allowed++);day.emit('finish');assert.equal(allowed,61);
+});
+
+test("a reader's questions about what is on are never refused and spend nothing of the day budget", () => {
+  let now = 1000;
+  const guard = createPublicAccessGuard({ env: { PARRANDA_PUBLIC_GUARD: "enabled", PARRANDA_PUBLIC_GUARD_MAX: "1", PARRANDA_PUBLIC_GUARD_CONCURRENCY: "1" }, now: () => now });
+  // Two minutes of polling for one city, then a new day every second.
+  for (let index = 0; index < 60; index += 1) {
+    now += index < 12 ? 10_000 : 1000;
+    const request = requestFrom("/api/whats-on");
+    let passed = false;
+    guard(request, responseSpy(), () => { passed = true; });
+    assert.equal(passed, true);
+    assert.equal(request[UPSTREAM_MISS_ADMISSION]("55.43_13.82").allowed, true);
+  }
+  let composed = false;
+  guard(requestFrom("/api/route-recommendations"), responseSpy(), () => { composed = true; });
+  assert.equal(composed, true);
+});
+
+test("one caller can have six cities read in ten minutes, the same city counts once", () => {
+  let now = 1000;
+  const guard = createPublicAccessGuard({ env: { PARRANDA_PUBLIC_GUARD: "enabled" }, now: () => now });
+  const admit = (city, ip) => {
+    const request = requestFrom("/API/whats-on/", { ip });
+    guard(request, responseSpy(), () => {});
+    return request[UPSTREAM_MISS_ADMISSION](city);
+  };
+  const cities = Array.from({ length: 10 }, (_, index) => `${index}.00_0.00`);
+  assert.deepEqual(cities.map((city) => admit(city).allowed), cities.map((_, index) => index < 6));
+  assert.deepEqual(admit("9.00_0.00"), { allowed: false, retryAfterSec: 600, remaining: 0 });
+  assert.equal(admit("0.00_0.00").allowed, true, "a city already let in stays so");
+  assert.equal(admit("9.00_0.00", "198.51.100.4").allowed, true, "another caller has an allowance of its own");
+  now += 600_000;
+  assert.equal(admit("9.00_0.00").allowed, true);
+});
+
+test("a flood of questions about what is on is refused with a retry time", () => {
+  const guard = createPublicAccessGuard({ env: { PARRANDA_PUBLIC_GUARD: "enabled" }, now: () => 1000 });
+  let passed = 0;
+  let response;
+  for (let index = 0; index < 500; index += 1) guard(requestFrom("/api/whats-on"), (response = responseSpy()), () => { passed += 1; });
+  assert.equal(passed, 120);
+  assert.deepEqual([response.sent.status, response.sent.headers["Retry-After"], response.sent.body.error], [429, "60", "rate_limited"]);
 });

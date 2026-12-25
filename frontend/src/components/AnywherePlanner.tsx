@@ -111,6 +111,9 @@ import { useFollowPosition } from "./planner/useFollowPosition";
 import DayPlaceholder, { DayMapPlaceholder, MAP_PANE } from "./planner/DayPlaceholder";
 import { RingMark } from "./shared/RingMark";
 import LiveSheet from "./planner/LiveSheet";
+import WhatsOnSheet from "./planner/WhatsOnSheet";
+import { useComesNear, useWhatsOn } from "./planner/useWhatsOn";
+import { whatsOnAsk } from "../lib/whats-on.mjs";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import TripNote from "./planner/TripNote";
@@ -522,6 +525,12 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // Live only. Navigation never changes the day; explicit occurrence choice
   // below uses the ordinary commitment/recomposition path.
   const [liveSheetOpen, setLiveSheetOpen] = useState(false);
+  // The open sheet is the what's-on guide, not the day's own Live sheet. Both
+  // are one modal to the page: one trigger, one focus trap, one Escape.
+  // The value is the date the guide was opened on.
+  const [whatsOnOpen, setWhatsOnOpen] = useState<string | null>(null);
+  const [liveGroup, setLiveGroup] = useState<HTMLDivElement | null>(null);
+  const nearLive = useComesNear(liveGroup);
   const [liveSheetTime, setLiveSheetTime] = useState<"tonight" | "week">("tonight");
   const [liveSheetSort, setLiveSheetSort] = useState<"for_you" | "by_time">("for_you");
   const [liveSheetScope, setLiveSheetScope] = useState<LiveEventScope>("around_place");
@@ -2578,14 +2587,14 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     (sheetBuckets.thisWeek.length > 0 || sheetBrowseBuckets.thisWeek.length > 0)
   );
   useEffect(() => {
-    if (!liveSheetOpen || !liveSheetPeriodAutomaticRef.current ||
+    if (!liveSheetOpen || whatsOnOpen || !liveSheetPeriodAutomaticRef.current ||
         liveSheetScope !== "around_place" || liveSheetTime !== "tonight" || !preferFollowingWeek) return;
     setLiveSheetTime("week");
     if (liveQueryEvents) requestLiveSheetScope("around_place", "week", true).catch(() => {});
-  }, [liveSheetOpen, liveSheetScope, liveSheetTime, preferFollowingWeek, liveQueryEvents]);
+  }, [liveSheetOpen, whatsOnOpen, liveSheetScope, liveSheetTime, preferFollowingWeek, liveQueryEvents]);
 
   const liveFallback = useLiveFallback({
-    enabled: liveSheetOpen && liveSheetScope === "around_place" && liveSheetTime === "tonight" &&
+    enabled: liveSheetOpen && !whatsOnOpen && liveSheetScope === "around_place" && liveSheetTime === "tonight" &&
       !liveQueryPending && !liveQueryError && !dayIsStale && phase !== "loading" && split.woven.length === 0 &&
       !(liveSheetPeriodAutomaticRef.current && preferFollowingWeek),
     response: safeResponse, localEvents: sheetLiveEvents, preferences: selected, lang,
@@ -3462,6 +3471,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     const reopening = liveSheetOpenedRef.current;
     const nextScope = reopening ? liveSheetScope : "around_place";
     liveSheetOpenedRef.current = true;
+    setWhatsOnOpen(null);
     setLiveSheetTime(liveSheetEntryTime);
     setLiveSheetOpen(true);
     // "Couldn't verify" + an available anchor: opening the sheet IS
@@ -3732,6 +3742,29 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   );
   const tripDates = inTrip?.days.map((day) => day.dateIso) ?? [];
   const tripName = (dateIso: string) => tripDayName(dateIso, tripDates, lang);
+  // What the city's own calendars have for these days. Without an answer, or
+  // with an empty one, Live is what the day itself brought.
+  const whatsOnClock = () => {
+    const now = street.placeNow();
+    return { now, todayIso: now?.date ?? freezeComposeDateIso() };
+  };
+  // Today at the place or on the device, whichever came last to its midnight:
+  // a day still going on in one of them is asked for. An open guide keeps the
+  // date it was opened on, so midnight does not close it.
+  const whatsOnToday = (liveSheetOpen && whatsOnOpen) || [whatsOnClock().todayIso, freezeComposeDateIso()].sort()[0];
+  const whatsOnDay = typeof displayedDate === "string" ? displayedDate : null;
+  // A saved day around the reader's position does not carry the right to ask from there again.
+  const { answer: whatsOn, searching: whatsOnSearching } = useWhatsOn(nearLive && !(anchorIsPosition && !nearMeCoords)
+    ? whatsOnAsk({ response: safeResponse, dayIso: whatsOnDay, tripDates, todayIso: whatsOnToday }) : null);
+  const whatsOnWords = whatsOn && whatsOnDay ? {
+    t, lang, answer: whatsOn, searching: whatsOnSearching, dayIso: whatsOnDay, clock: whatsOnClock,
+    where: anchorIsPosition ? t("nära dig", "near you") : t(`i ${anchorLabel}`, `in ${anchorLabel}`),
+  } : null;
+  // The guide leaves with its answer: an open modal always has something in it.
+  useEffect(() => { if (whatsOnOpen && !whatsOnWords) setLiveSheetOpen(false); }, [whatsOnOpen, !whatsOnWords]);
+  const plannableLive = livePlanningAvailable && [...pulseBuckets.tonight, ...pulseBrowseBuckets(cardLiveEvents, wovenEventIds(routeStops)).tonight]
+    .some((event) => selectableLiveOccurrenceId(event, lastComposeDateIsoRef.current));
+  const showExplore = pulseBuckets.tonight.length > 0 || pulseBuckets.thisWeek.length > 0 || aroundPlaceScopeAvailable;
   // The trip's other days that are built and still to come: where a place can go.
   const moveDays = inTrip && !dayIsStale && !restoredPast ? inTrip.days
     .filter((day) => day.entryId && day.dateIso !== tripEntry?.dateIso && !trip.isPast(day.dateIso))
@@ -4314,7 +4347,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
 
       {/* Now: what is on around the day, and a day of its own in a hurry.
           One group, so the two read as a pair after the route. */}
-      <div className="flex flex-col gap-4 empty:hidden">
+      <div ref={setLiveGroup} className="flex flex-col gap-4 empty:hidden">
         {phase === "done" &&
           ((liveEvents && ["covered", "uncovered", "unavailable"].includes(liveEvents.coverage ?? "")) ||
             (showDay && dayflow?.weather?.headline) ||
@@ -4336,7 +4369,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
             liveFailureSentence={liveFailureSentence}
             pulseBuckets={pulseBuckets}
             wovenIds={wovenEventIds(routeStops)}
-            showExplore={pulseBuckets.tonight.length > 0 || pulseBuckets.thisWeek.length > 0 || aroundPlaceScopeAvailable}
+            showExplore={showExplore}
             startsWithWeek={!liveSheetOpenedRef.current && liveSheetEntryTime === "week"}
             pulseSources={pulseSources}
             liveSheetTriggerRef={liveSheetTriggerRef}
@@ -4349,6 +4382,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               commitments,
               onPlan: planWithLiveOccurrence,
             } : undefined}
+            searching={whatsOnSearching && !whatsOnWords}
+            whatsOn={whatsOnWords && { ...whatsOnWords, interests: shownInterests, openRef: liveSheetTriggerRef,
+              onOpen: () => { setWhatsOnOpen(whatsOnToday); setLiveSheetOpen(true); } }}
           />
         )}
 
@@ -4406,7 +4442,21 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
 
       {/* Live navigation reads source data; explicit occurrence choice reuses
           the day's bounded commitment/recomposition path. */}
-      {liveSheetOpen && (
+      {liveSheetOpen && whatsOnOpen && whatsOnWords && (
+        <WhatsOnSheet
+          {...whatsOnWords}
+          from={anchorIsPosition ? t("din position", "your position") : placeName}
+          plannable={plannableLive}
+          onLive={plannableLive || showExplore ? () => {
+            openLiveSheet();
+            requestAnimationFrame(() => liveSheetCloseRef.current?.focus());
+          } : undefined}
+          dialogRef={liveSheetDialogRef}
+          closeRef={liveSheetCloseRef}
+          onClose={() => setLiveSheetOpen(false)}
+        />
+      )}
+      {liveSheetOpen && !whatsOnOpen && (
         <LiveSheet
           lang={lang}
           t={t}

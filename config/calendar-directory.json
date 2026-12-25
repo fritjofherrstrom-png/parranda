@@ -1,0 +1,2330 @@
+{
+  "version": 1,
+  "places": [
+    {
+      "name": "Stockholm",
+      "country": "SE",
+      "lat": 59.3293,
+      "lng": 18.0686,
+      "radius_km": 18,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.visitstockholm.com/events/", "label": "Visit Stockholm", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://stockholmlive.com/evenemang/", "label": "Stockholm Live", "checked": "2026-12-25", "events": 92 },
+        { "url": "https://www.konserthuset.se/program-och-biljetter/kalender/", "label": "Konserthuset Stockholm", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.berwaldhallen.se/kalender", "label": "Berwaldhallen", "checked": "2026-12-25", "events": 44 },
+        { "url": "https://www.modernamuseet.se/stockholm/sv/kalender/", "label": "Moderna Museet", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://debaser.se/kalender/", "label": "Debaser", "checked": "2026-12-25", "events": 83 }
+      ]
+    },
+    {
+      "name": "Ystad",
+      "country": "SE",
+      "lat": 55.4297,
+      "lng": 13.8204,
+      "radius_km": 30,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.osterlen.se/evenemang/", "label": "Österlen.se", "checked": "2026-12-25", "events": 25 },
+        { "url": "https://www.simrishamn.se/evenemang", "label": "Simrishamns kommun", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://ystadsteater.se/ystads-teater/program-och-biljetter", "label": "Ystads Teater", "checked": "2026-12-25", "events": 47 }
+      ]
+    },
+    {
+      "name": "Lisbon",
+      "country": "PT",
+      "lat": 38.7223,
+      "lng": -9.1393,
+      "radius_km": 15,
+      "language": "pt",
+      "calendars": [
+        { "url": "https://www.agendalx.pt/", "label": "Agenda Cultural de Lisboa", "checked": "2026-12-25", "events": 36 },
+        { "url": "https://www.visitlisboa.com/pt-pt/eventos", "label": "Visit Lisboa", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://www.ccb.pt/eventos/", "label": "Centro Cultural de Belém", "checked": "2026-12-25", "events": 92 },
+        { "url": "https://www.saocarlos.pt/", "label": "Teatro Nacional de São Carlos", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://www.teatrosaoluiz.pt/programacao/", "label": "Teatro São Luiz", "checked": "2026-12-25", "events": 45 },
+        { "url": "https://www.tndm.pt/", "label": "Teatro Nacional D. Maria II", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Kyoto",
+      "country": "JP",
+      "lat": 35.0116,
+      "lng": 135.7681,
+      "radius_km": 15,
+      "language": "ja",
+      "calendars": [
+        { "url": "https://ja.kyoto.travel/search-area01.php?area_id=1&tab=4", "label": "Kyoto City Tourism Association", "checked": "2026-12-25", "events": 99 },
+        { "url": "https://www.kyotoconcerthall.org/calendar/", "label": "Kyoto Concert Hall", "checked": "2026-12-25", "events": 4 },
+        { "url": "https://www.kyohaku.go.jp/jp/exhibitions/", "label": "Kyoto National Museum", "checked": "2026-12-25", "events": 27 },
+        { "url": "https://kyoto.travel/en/events", "label": "Kyoto City Official Travel Guide", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://www.bunpaku.or.jp/", "label": "京都文化博物館", "checked": "2026-12-25", "events": 40 },
+        { "url": "https://kyotocity-kyocera.museum/exhibition/", "label": "京都市京セラ美術館", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Buenos Aires",
+      "country": "AR",
+      "lat": -34.6037,
+      "lng": -58.3816,
+      "radius_km": 15,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.bebopclub.com.ar/", "label": "Bebop Club", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://indiehoy.com/eventos/buenos-aires/", "label": "Indie Hoy", "checked": "2026-12-25", "events": 62 },
+        { "url": "https://www.elcamarindelasmusas.com/", "label": "El Camarín de las Musas", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://museomoderno.org/exposiciones/", "label": "Museo Moderno", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://livepass.com.ar/", "label": "Livepass", "checked": "2026-12-25", "events": 60 },
+        { "url": "https://complejoteatral.gob.ar/", "label": "Complejo Teatral de Buenos Aires", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Lyon",
+      "country": "FR",
+      "lat": 45.764,
+      "lng": 4.8357,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.lyon.fr/agenda", "label": "Ville de Lyon", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.visiterlyon.com/sortir/l-agenda/tous-les-evenements", "label": "Visiter Lyon", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.agenda-des-sorties.com/sortir-a.php?id=40701&ville=LYON", "label": "Agenda des sorties", "checked": "2026-12-25", "events": 50 },
+        { "url": "https://www.auditorium-lyon.com/fr/programmation", "label": "Auditorium de Lyon", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.opera-lyon.com/fr/programmation/saison-2026-2027", "label": "Opéra de Lyon", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Berlin",
+      "country": "DE",
+      "lat": 52.52,
+      "lng": 13.405,
+      "radius_km": 20,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.visitberlin.de/de/veranstaltungskalender-berlin", "label": "visitBerlin", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.mvp.de/berlin/veranstaltungen/", "label": "mvp Berlin", "checked": "2026-12-25", "events": 40 },
+        { "url": "https://www.museumsportal-berlin.de/de/programm/", "label": "Museumsportal Berlin", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://www.konzerthaus.de/de/programm", "label": "Konzerthaus Berlin", "checked": "2026-12-25", "events": 36 },
+        { "url": "https://www.staatsoper-berlin.de/de/spielplan/", "label": "Staatsoper Unter den Linden", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Chicago",
+      "country": "US",
+      "lat": 41.8781,
+      "lng": -87.6298,
+      "radius_km": 20,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.choosechicago.com/events/", "label": "Choose Chicago", "checked": "2026-12-25", "events": 26 },
+        { "url": "https://www.broadwayinchicago.com/shows/", "label": "Broadway in Chicago", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://cso.org/performances/", "label": "Chicago Symphony Orchestra", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.harristheaterchicago.org/", "label": "Harris Theater", "checked": "2026-12-25", "events": 30 },
+        { "url": "https://www.msg.com/the-chicago-theatre", "label": "The Chicago Theatre", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.steppenwolf.org/", "label": "Steppenwolf Theatre", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Cape Town",
+      "country": "ZA",
+      "lat": -33.9249,
+      "lng": 18.4241,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.capetown.travel/events/", "label": "Cape Town Tourism", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.capetownetc.com/whats-on/", "label": "Cape Town Etc", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.artscape.co.za/events/", "label": "Artscape", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://zeitzmocaa.museum/", "label": "Zeitz MOCAA", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.norvalfoundation.org/", "label": "Norval Foundation", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://cpo.org.za/", "label": "Cape Town Philharmonic Orchestra", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Ljubljana",
+      "country": "SI",
+      "lat": 46.0569,
+      "lng": 14.5058,
+      "radius_km": 12,
+      "language": "sl",
+      "calendars": [
+        { "url": "https://www.visitljubljana.com/en/visitors/events/", "label": "Visit Ljubljana", "checked": "2026-12-25", "events": 78 },
+        { "url": "https://dogodki.kulturnik.si/", "label": "Kulturnik", "checked": "2026-12-25", "events": 157 },
+        { "url": "https://www.ng-slo.si/si/dogodki", "label": "Narodna galerija", "checked": "2026-12-25", "events": 35 },
+        { "url": "https://www.cd-cc.si/", "label": "Cankarjev dom", "checked": "2026-12-25", "events": 30 },
+        { "url": "https://filharmonija.si/koncerti/program/", "label": "Slovenska filharmonija", "checked": "2026-12-25", "events": 24 }
+      ]
+    },
+    {
+      "name": "Göteborg",
+      "country": "SE",
+      "lat": 57.7089,
+      "lng": 11.9746,
+      "radius_km": 18,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.goteborg.com/evenemang", "label": "Göteborg & Co", "checked": "2026-12-25", "events": 46 },
+        { "url": "https://www.gso.se/program/konserter/", "label": "Göteborgs Konserthus", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://stadsteatern.goteborg.se/", "label": "Göteborgs Stadsteater", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://nefertiti.se/", "label": "Nefertiti", "checked": "2026-12-25", "events": 44 }
+      ]
+    },
+    {
+      "name": "Malmö",
+      "country": "SE",
+      "lat": 55.605,
+      "lng": 13.0038,
+      "radius_km": 12,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.visitmalmo.se/evenemang", "label": "Visit Malmö", "checked": "2026-12-25", "events": 107 },
+        { "url": "https://malmolive.se/program", "label": "Malmö Live", "checked": "2026-12-25", "events": 88 },
+        { "url": "https://www.malmoarena.com/evenemang", "label": "Malmö Arena", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://www.malmoopera.se/", "label": "Malmö Opera", "checked": "2026-12-25", "events": 18 }
+      ]
+    },
+    {
+      "name": "Lund",
+      "country": "SE",
+      "lat": 55.7047,
+      "lng": 13.191,
+      "radius_km": 8,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.skissernasmuseum.se/kalender/", "label": "Skissernas museum", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://kulturmejeriet.se/", "label": "Mejeriet", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://lund.se/uppleva-och-gora/vad-hander-i-lunds-kommun/evenemangskalender", "label": "Lunds kommun", "checked": "2026-12-25", "events": 100 }
+      ]
+    },
+    {
+      "name": "Uppsala",
+      "country": "SE",
+      "lat": 59.8586,
+      "lng": 17.6389,
+      "radius_km": 15,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.uppsalastadsteater.se/kalender/", "label": "Uppsala stadsteater", "checked": "2026-12-25", "events": 31 },
+        { "url": "https://destinationuppsala.se/event/", "label": "Destination Uppsala", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://ukk.se/", "label": "Uppsala Konsert & Kongress", "checked": "2026-12-25", "events": 31 }
+      ]
+    },
+    {
+      "name": "Visby",
+      "country": "SE",
+      "lat": 57.6348,
+      "lng": 18.2948,
+      "radius_km": 50,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.gotland.se/evenemang", "label": "Region Gotland", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.gotlandsmuseum.se/kalender/", "label": "Gotlands Museum", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.wisbystrand.se/evenemang/", "label": "Wisby Strand", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Kalmar",
+      "country": "SE",
+      "lat": 56.6634,
+      "lng": 16.3568,
+      "radius_km": 20,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://kalmarlansmuseum.se/evenemang/", "label": "Kalmar läns museum", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://www.kalmarkonstmuseum.se/", "label": "Kalmar konstmuseum", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Helsingborg",
+      "country": "SE",
+      "lat": 56.0465,
+      "lng": 12.6945,
+      "radius_km": 12,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://visithelsingborg.com/evenemang/", "label": "Visit Helsingborg", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://dunkerskulturhus.se/evenemang-dunkers/", "label": "Dunkers kulturhus", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://helsingborgskonserthus.se/", "label": "Helsingborgs Konserthus", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://helsingborgsstadsteater.se/", "label": "Helsingborgs stadsteater", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Umeå",
+      "country": "SE",
+      "lat": 63.8258,
+      "lng": 20.263,
+      "radius_km": 20,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.umea.se/evenemang", "label": "Umeå kommun", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://norrlandsoperan.se/kalender/", "label": "Norrlandsoperan", "checked": "2026-12-25", "events": 41 },
+        { "url": "https://www.umeafolketshus.se/evenemang/", "label": "Umeå Folkets Hus", "checked": "2026-12-25", "events": 38 },
+        { "url": "https://www.bildmuseet.umu.se/kalender/", "label": "Bildmuseet", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Linköping",
+      "country": "SE",
+      "lat": 58.4108,
+      "lng": 15.6214,
+      "radius_km": 15,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://visitlinkoping.se/evenemang/", "label": "Visit Linköping", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.konsertkongress.se/evenemang/", "label": "Linköping Konsert & Kongress", "checked": "2026-12-25", "events": 4 },
+        { "url": "https://ostergotlandsmuseum.se/kalender/", "label": "Östergötlands museum", "checked": "2026-12-25", "events": 20 }
+      ]
+    },
+    {
+      "name": "Örebro",
+      "country": "SE",
+      "lat": 59.2753,
+      "lng": 15.2134,
+      "radius_km": 15,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.conventum.se/", "label": "Conventum", "checked": "2026-12-25", "events": 61 },
+        { "url": "https://www.orebroteater.se/", "label": "Örebro Teater", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Copenhagen",
+      "country": "DK",
+      "lat": 55.6761,
+      "lng": 12.5683,
+      "radius_km": 15,
+      "language": "da",
+      "calendars": [
+        { "url": "https://drkoncerthuset.dk/kalender/", "label": "DR Koncerthuset", "checked": "2026-12-25", "events": 193 },
+        { "url": "https://www.tivoli.dk/da/program", "label": "Tivoli", "checked": "2026-12-25", "events": 58 },
+        { "url": "https://vega.dk/", "label": "VEGA", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://kglteater.dk/", "label": "Det Kongelige Teater", "checked": "2026-12-25", "events": 21 }
+      ]
+    },
+    {
+      "name": "Aarhus",
+      "country": "DK",
+      "lat": 56.1629,
+      "lng": 10.2039,
+      "radius_km": 15,
+      "language": "da",
+      "calendars": [
+        { "url": "https://www.aakb.dk/arrangementer", "label": "Dokk1 og Aarhus Bibliotekerne", "checked": "2026-12-25", "events": 69 },
+        { "url": "https://www.musikhuset.dk/kalender", "label": "Musikhuset Aarhus", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://voxhall.dk/", "label": "VoxHall", "checked": "2026-12-25", "events": 39 },
+        { "url": "https://train.dk/", "label": "Train", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Oslo",
+      "country": "NO",
+      "lat": 59.9139,
+      "lng": 10.7522,
+      "radius_km": 15,
+      "language": "no",
+      "calendars": [
+        { "url": "https://www.visitoslo.com/no/hva-skjer/", "label": "VisitOSLO", "checked": "2026-12-25", "events": 118 },
+        { "url": "https://deichman.no/hva-skjer", "label": "Deichman", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.nationaltheatret.no/kalender/", "label": "Nationaltheatret", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.oslospektrum.no/arrangementer/", "label": "Oslo Spektrum", "checked": "2026-12-25", "events": 21 }
+      ]
+    },
+    {
+      "name": "Bergen",
+      "country": "NO",
+      "lat": 60.3913,
+      "lng": 5.3221,
+      "radius_km": 15,
+      "language": "no",
+      "calendars": [
+        { "url": "https://www.visitbergen.com/hva-skjer/konserter", "label": "Visit Bergen", "checked": "2026-12-25", "events": 49 },
+        { "url": "https://www.grieghallen.no/", "label": "Grieghallen", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://www.olebullhuset.no/", "label": "Ole Bull Huset", "checked": "2026-12-25", "events": 56 },
+        { "url": "https://www.kodebergen.no/hva-skjer", "label": "KODE", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Helsinki",
+      "country": "FI",
+      "lat": 60.1699,
+      "lng": 24.9384,
+      "radius_km": 18,
+      "language": "fi",
+      "calendars": [
+        { "url": "https://www.finlandiatalo.fi/tapahtumat/", "label": "Finlandia-talo", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.helsinginjaahalli.fi/tapahtumat/", "label": "Helsingin jäähalli", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://www.stadissa.fi/", "label": "Stadissa.fi", "checked": "2026-12-25", "events": 117 },
+        { "url": "https://tavastiaklubi.fi/", "label": "Tavastia", "checked": "2026-12-25", "events": 75 }
+      ]
+    },
+    {
+      "name": "Reykjavik",
+      "country": "IS",
+      "lat": 64.1466,
+      "lng": -21.9426,
+      "radius_km": 15,
+      "language": "is",
+      "calendars": [
+        { "url": "https://www.harpa.is/en/whats-on", "label": "Harpa", "checked": "2026-12-25", "events": 116 },
+        { "url": "https://events.grapevine.is/", "label": "The Reykjavík Grapevine", "checked": "2026-12-25", "events": 120 }
+      ]
+    },
+    {
+      "name": "Tallinn",
+      "country": "EE",
+      "lat": 59.437,
+      "lng": 24.7536,
+      "radius_km": 15,
+      "language": "et",
+      "calendars": [
+        { "url": "https://kunstimuuseum.ekm.ee/", "label": "Eesti Kunstimuuseum", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://tallinn.fotografiska.com/", "label": "Fotografiska Tallinn", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Riga",
+      "country": "LV",
+      "lat": 56.9496,
+      "lng": 24.1052,
+      "radius_km": 15,
+      "language": "lv",
+      "calendars": [
+        { "url": "https://www.lnmm.lv/", "label": "Latvijas Nacionālais mākslas muzejs", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.hanzasperons.lv/", "label": "Hanzas Perons", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.lnb.lv/", "label": "Latvijas Nacionālā bibliotēka", "checked": "2026-12-25", "events": 4 },
+        { "url": "https://www.opera.lv/lv/", "label": "Latvijas Nacionālā opera un balets", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Paris",
+      "country": "FR",
+      "lat": 48.8566,
+      "lng": 2.3522,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.chatelet.com/programmation/", "label": "Théâtre du Châtelet", "checked": "2026-12-25", "events": 38 },
+        { "url": "https://www.offi.fr/expositions-musees/programme.html", "label": "L'Officiel des spectacles", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.centrepompidou.fr/fr/programme/agenda", "label": "Centre Pompidou", "checked": "2026-12-25", "events": 59 },
+        { "url": "https://www.newmorning.com/", "label": "New Morning", "checked": "2026-12-25", "events": 70 }
+      ]
+    },
+    {
+      "name": "Nice",
+      "country": "FR",
+      "lat": 43.7102,
+      "lng": 7.262,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.nice.fr/agenda/", "label": "Ville de Nice", "checked": "2026-12-25", "events": 18 },
+        { "url": "https://www.nikaia.fr/", "label": "Palais Nikaïa", "checked": "2026-12-25", "events": 13 }
+      ]
+    },
+    {
+      "name": "Marseille",
+      "country": "FR",
+      "lat": 43.2965,
+      "lng": 5.3698,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://theatre-lacriee.com/programmation", "label": "La Criée", "checked": "2026-12-25", "events": 30 },
+        { "url": "https://mucem.org/expositions/", "label": "Mucem", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.cepacsilo-marseille.fr/", "label": "Cepac Silo", "checked": "2026-12-25", "events": 52 },
+        { "url": "https://www.lafriche.org/agenda/", "label": "Friche la Belle de Mai", "checked": "2026-12-25", "events": 13 }
+      ]
+    },
+    {
+      "name": "Bordeaux",
+      "country": "FR",
+      "lat": 44.8378,
+      "lng": -0.5792,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.bordeaux-tourisme.com/agenda", "label": "Bordeaux Tourisme", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://www.opera-bordeaux.com/programmation", "label": "Opéra National de Bordeaux", "checked": "2026-12-25", "events": 3 },
+        { "url": "https://www.tnba.org/programmation", "label": "TnBA", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://lerocherdepalmer.fr/agenda/", "label": "Le Rocher de Palmer", "checked": "2026-12-25", "events": 25 }
+      ]
+    },
+    {
+      "name": "Rome",
+      "country": "IT",
+      "lat": 41.9028,
+      "lng": 12.4964,
+      "radius_km": 18,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.turismoroma.it/", "label": "Turismo Roma", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://www.auditorium.com/it/eventi/", "label": "Auditorium Parco della Musica", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.operaroma.it/", "label": "Teatro dell'Opera di Roma", "checked": "2026-12-25", "events": 53 },
+        { "url": "https://santacecilia.it/calendario/", "label": "Accademia di Santa Cecilia", "checked": "2026-12-25", "events": 17 }
+      ]
+    },
+    {
+      "name": "Florence",
+      "country": "IT",
+      "lat": 43.7696,
+      "lng": 11.2558,
+      "radius_km": 12,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.palazzostrozzi.org/calendario/", "label": "Palazzo Strozzi", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://www.teatrodellatoscana.it/", "label": "Teatro della Pergola", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://www.teatroverdifirenze.it/", "label": "Teatro Verdi", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://www.mandelaforum.it/", "label": "Mandela Forum", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Venice",
+      "country": "IT",
+      "lat": 45.4408,
+      "lng": 12.3155,
+      "radius_km": 12,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.teatrolafenice.it/calendario/", "label": "La Fenice", "checked": "2026-12-25", "events": 98 },
+        { "url": "https://www.pinaultcollection.com/", "label": "Palazzo Grassi – Punta della Dogana", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.teatrostabileveneto.it/venezia/", "label": "Teatro Stabile del Veneto", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Milan",
+      "country": "IT",
+      "lat": 45.4642,
+      "lng": 9.19,
+      "radius_km": 15,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.teatroallascala.org/it/calendario.html", "label": "Teatro alla Scala", "checked": "2026-12-25", "events": 118 },
+        { "url": "https://www.piccoloteatro.org/it/calendar", "label": "Piccolo Teatro di Milano", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.unipolforum.it/", "label": "Unipol Forum", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://www.palazzorealemilano.it/mostre", "label": "Palazzo Reale", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Naples",
+      "country": "IT",
+      "lat": 40.8518,
+      "lng": 14.2681,
+      "radius_km": 12,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.comune.napoli.it/", "label": "Comune di Napoli", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://www.teatrobellini.it/spettacoli/", "label": "Teatro Bellini", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Bologna",
+      "country": "IT",
+      "lat": 44.4949,
+      "lng": 11.3426,
+      "radius_km": 12,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.bolognawelcome.com/it/eventi", "label": "Bologna Welcome", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.tcbo.it/", "label": "Teatro Comunale di Bologna", "checked": "2026-12-25", "events": 38 },
+        { "url": "https://bologna.emiliaromagnateatro.com/", "label": "Arena del Sole", "checked": "2026-12-25", "events": 22 },
+        { "url": "https://www.unipolarena.it/", "label": "Unipol Arena", "checked": "2026-12-25", "events": 19 }
+      ]
+    },
+    {
+      "name": "Palermo",
+      "country": "IT",
+      "lat": 38.1157,
+      "lng": 13.3615,
+      "radius_km": 15,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.teatromassimo.it/", "label": "Teatro Massimo", "checked": "2026-12-25", "events": 138 },
+        { "url": "https://turismo.comune.palermo.it/", "label": "Comune di Palermo", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.teatrobiondo.it/", "label": "Teatro Biondo", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://www.orchestrasinfonicasiciliana.it/", "label": "Orchestra Sinfonica Siciliana", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Madrid",
+      "country": "ES",
+      "lat": 40.4168,
+      "lng": -3.7038,
+      "radius_km": 15,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.esmadrid.com/agenda-madrid", "label": "esMadrid", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.circulobellasartes.com/agenda/", "label": "Círculo de Bellas Artes", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.condeduquemadrid.es/programacion", "label": "Conde Duque", "checked": "2026-12-25", "events": 57 },
+        { "url": "https://www.teatroreal.es/es/temporada-actual", "label": "Teatro Real", "checked": "2026-12-25", "events": 72 }
+      ]
+    },
+    {
+      "name": "Barcelona",
+      "country": "ES",
+      "lat": 41.3851,
+      "lng": 2.1734,
+      "radius_km": 12,
+      "language": "ca",
+      "calendars": [
+        { "url": "https://www.teatrebarcelona.com/cartellera", "label": "Teatre Barcelona", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.palaumusica.cat/", "label": "Palau de la Música Catalana", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.barcelona.cat/", "label": "Ajuntament de Barcelona", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.cccb.org/", "label": "CCCB", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Seville",
+      "country": "ES",
+      "lat": 37.3891,
+      "lng": -5.9845,
+      "radius_km": 12,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.teatrodelamaestranza.es/es/programacion/", "label": "Teatro de la Maestranza", "checked": "2026-12-25", "events": 48 },
+        { "url": "https://cartujacenter.com/programacion/", "label": "Cartuja Center", "checked": "2026-12-25", "events": 80 },
+        { "url": "https://www.caac.es/", "label": "Centro Andaluz de Arte Contemporáneo", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.juntadeandalucia.es/cultura/teatros/teatro-central/", "label": "Teatro Central", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Valencia",
+      "country": "ES",
+      "lat": 39.4699,
+      "lng": -0.3763,
+      "radius_km": 12,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.visitvalencia.com/agenda-valencia", "label": "Visit València", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://roigarena.com/", "label": "Roig Arena", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.lesarts.com/", "label": "Les Arts", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://ivam.es/es/actividades/", "label": "IVAM", "checked": "2026-12-25", "events": 16 }
+      ]
+    },
+    {
+      "name": "Málaga",
+      "country": "ES",
+      "lat": 36.7213,
+      "lng": -4.4214,
+      "radius_km": 12,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.teatrodelsoho.com/", "label": "Teatro del Soho", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.museopicassomalaga.org/exposiciones", "label": "Museo Picasso Málaga", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Bilbao",
+      "country": "ES",
+      "lat": 43.263,
+      "lng": -2.935,
+      "radius_km": 12,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.guggenheim-bilbao.eus/exposiciones", "label": "Guggenheim Bilbao", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://salabbk.bbk.eus/agenda/", "label": "Sala BBK", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "San Sebastián",
+      "country": "ES",
+      "lat": 43.3183,
+      "lng": -1.9812,
+      "radius_km": 12,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.donostiakultura.eus/es/agenda", "label": "Donostia Kultura", "checked": "2026-12-25", "events": 196 },
+        { "url": "https://www.kursaal.eus/es/agenda/", "label": "Kursaal", "checked": "2026-12-25", "events": 81 }
+      ]
+    },
+    {
+      "name": "Porto",
+      "country": "PT",
+      "lat": 41.1579,
+      "lng": -8.6291,
+      "radius_km": 15,
+      "language": "pt",
+      "calendars": [
+        { "url": "https://www.serralves.pt/", "label": "Serralves", "checked": "2026-12-25", "events": 41 },
+        { "url": "https://www.casadamusica.com/agenda/", "label": "Casa da Música", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.tnsj.pt/pt/agenda/", "label": "Teatro Nacional São João", "checked": "2026-12-25", "events": 40 },
+        { "url": "https://www.superbockarena.pt/agenda/", "label": "Super Bock Arena", "checked": "2026-12-25", "events": 28 }
+      ]
+    },
+    {
+      "name": "Amsterdam",
+      "country": "NL",
+      "lat": 52.3676,
+      "lng": 4.9041,
+      "radius_km": 12,
+      "language": "nl",
+      "calendars": [
+        { "url": "https://www.iamsterdam.com/uit/agenda", "label": "I amsterdam", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://www.paradiso.nl/", "label": "Paradiso", "checked": "2026-12-25", "events": 45 },
+        { "url": "https://www.melkweg.nl/nl/agenda/", "label": "Melkweg", "checked": "2026-12-25", "events": 251 },
+        { "url": "https://www.concertgebouw.nl/concerten", "label": "Concertgebouw", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Rotterdam",
+      "country": "NL",
+      "lat": 51.9244,
+      "lng": 4.4777,
+      "radius_km": 12,
+      "language": "nl",
+      "calendars": [
+        { "url": "https://www.uitagendarotterdam.nl/", "label": "Uitagenda Rotterdam", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.ahoy.nl/agenda", "label": "Rotterdam Ahoy", "checked": "2026-12-25", "events": 98 },
+        { "url": "https://www.luxortheater.nl/agenda/", "label": "Luxor Theater", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.lantarenvenster.nl/", "label": "LantarenVenster", "checked": "2026-12-25", "events": 186 }
+      ]
+    },
+    {
+      "name": "Brussels",
+      "country": "BE",
+      "lat": 50.8503,
+      "lng": 4.3517,
+      "radius_km": 12,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.abconcerts.be/en/agenda", "label": "Ancienne Belgique", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.bozar.be/fr/calendrier", "label": "Bozar", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.lamonnaiedemunt.be/fr/program", "label": "La Monnaie", "checked": "2026-12-25", "events": 42 }
+      ]
+    },
+    {
+      "name": "Antwerp",
+      "country": "BE",
+      "lat": 51.2194,
+      "lng": 4.4025,
+      "radius_km": 12,
+      "language": "nl",
+      "calendars": [
+        { "url": "https://desingel.be/nl/programma", "label": "deSingel", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.trixonline.be/nl/programma/", "label": "Trix", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.arenberg.be/", "label": "Arenberg", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://www.koninginelisabethzaal.be/", "label": "Koningin Elisabethzaal", "checked": "2026-12-25", "events": 16 }
+      ]
+    },
+    {
+      "name": "Ghent",
+      "country": "BE",
+      "lat": 51.0543,
+      "lng": 3.7174,
+      "radius_km": 12,
+      "language": "nl",
+      "calendars": [
+        { "url": "https://visit.gent.be/nl/agenda", "label": "Visit Gent", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.ntgent.be/", "label": "NTGent", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://stad.gent/nl/uit-in-gent", "label": "Stad Gent", "checked": "2026-12-25", "events": 4 }
+      ]
+    },
+    {
+      "name": "London",
+      "country": "GB",
+      "lat": 51.5074,
+      "lng": -0.1278,
+      "radius_km": 20,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.londontheatre.co.uk/whats-on", "label": "London Theatre", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://www.vam.ac.uk/whatson", "label": "V&A", "checked": "2026-12-25", "events": 58 },
+        { "url": "https://www.rbo.org.uk/tickets-and-events", "label": "Royal Ballet and Opera", "checked": "2026-12-25", "events": 67 },
+        { "url": "https://www.theo2.co.uk/events", "label": "The O2", "checked": "2026-12-25", "events": 24 }
+      ]
+    },
+    {
+      "name": "Edinburgh",
+      "country": "GB",
+      "lat": 55.9533,
+      "lng": -3.1883,
+      "radius_km": 12,
+      "language": "en",
+      "calendars": [
+        { "url": "https://edinburgh.org/event/", "label": "Edinburgh Forever", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://www.thequeenshall.net/whats-on", "label": "The Queen's Hall", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.capitaltheatres.com/", "label": "Capital Theatres", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.traverse.co.uk/whats-on", "label": "Traverse Theatre", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Dublin",
+      "country": "IE",
+      "lat": 53.3498,
+      "lng": -6.2603,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.visitdublin.com/", "label": "Visit Dublin", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.nch.ie/events", "label": "National Concert Hall", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.vicarstreet.com/", "label": "Vicar Street", "checked": "2026-12-25", "events": 78 },
+        { "url": "https://www.gatetheatre.ie/whats-on/", "label": "Gate Theatre", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Vienna",
+      "country": "AT",
+      "lat": 48.2082,
+      "lng": 16.3738,
+      "radius_km": 15,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.wiener-staatsoper.at/kalender/", "label": "Wiener Staatsoper", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.falter.at/events", "label": "Falter", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.stadthalle.com/de/events/alle-events", "label": "Wiener Stadthalle", "checked": "2026-12-25", "events": 169 }
+      ]
+    },
+    {
+      "name": "Salzburg",
+      "country": "AT",
+      "lat": 47.8095,
+      "lng": 13.055,
+      "radius_km": 12,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.salzburg.info/de/veranstaltungen/veranstaltungskalender", "label": "Salzburg Info", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://mozarteum.at/konzerte/", "label": "Stiftung Mozarteum", "checked": "2026-12-25", "events": 191 },
+        { "url": "https://www.argekultur.at/events", "label": "ARGEkultur", "checked": "2026-12-25", "events": 73 },
+        { "url": "https://www.jazzit.at/", "label": "Jazzit", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Prague",
+      "country": "CZ",
+      "lat": 50.0755,
+      "lng": 14.4378,
+      "radius_km": 15,
+      "language": "cs",
+      "calendars": [
+        { "url": "https://prague.eu/cs/akce/", "label": "Prague City Tourism", "checked": "2026-12-25", "events": 25 },
+        { "url": "https://www.obecnidum.cz/", "label": "Obecní dům", "checked": "2026-12-25", "events": 33 }
+      ]
+    },
+    {
+      "name": "Budapest",
+      "country": "HU",
+      "lat": 47.4979,
+      "lng": 19.0402,
+      "radius_km": 15,
+      "language": "hu",
+      "calendars": [
+        { "url": "https://welovebudapest.com/program/", "label": "We Love Budapest", "checked": "2026-12-25", "events": 36 },
+        { "url": "https://www.a38.hu/hu/programok", "label": "A38", "checked": "2026-12-25", "events": 55 },
+        { "url": "https://akvariumklub.hu/programok/", "label": "Akvárium Klub", "checked": "2026-12-25", "events": 49 },
+        { "url": "https://mvmdome.hu/esemenyek", "label": "MVM Dome", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://mupa.hu/", "label": "Müpa", "checked": "2026-12-25", "events": 59 }
+      ]
+    },
+    {
+      "name": "Krakow",
+      "country": "PL",
+      "lat": 50.0647,
+      "lng": 19.945,
+      "radius_km": 12,
+      "language": "pl",
+      "calendars": [
+        { "url": "https://karnet.krakowculture.pl/wydarzenia", "label": "Karnet", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://teatrwkrakowie.pl/repertuar", "label": "Teatr im. Słowackiego", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://icekrakow.pl/", "label": "ICE Kraków", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Warsaw",
+      "country": "PL",
+      "lat": 52.2297,
+      "lng": 21.0122,
+      "radius_km": 15,
+      "language": "pl",
+      "calendars": [
+        { "url": "https://filharmonia.pl/repertuar", "label": "Filharmonia Narodowa", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://go2warsaw.pl/", "label": "Go2Warsaw", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://artmuseum.pl/program", "label": "Muzeum Sztuki Nowoczesnej", "checked": "2026-12-25", "events": 30 },
+        { "url": "https://www.teatrroma.pl/", "label": "Teatr Muzyczny Roma", "checked": "2026-12-25", "events": 24 }
+      ]
+    },
+    {
+      "name": "Hamburg",
+      "country": "DE",
+      "lat": 53.5511,
+      "lng": 9.9937,
+      "radius_km": 18,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.elbphilharmonie.de/de/programm/", "label": "Elbphilharmonie", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.hamburg-tourism.de/sehen-erleben/veranstaltungen/veranstaltungskalender/", "label": "Hamburg Tourismus", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://fabrik.de/programm/", "label": "Fabrik", "checked": "2026-12-25", "events": 124 },
+        { "url": "https://www.thalia-theater.de/de/termine", "label": "Thalia Theater", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Munich",
+      "country": "DE",
+      "lat": 48.1351,
+      "lng": 11.582,
+      "radius_km": 15,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.muenchen.de/veranstaltungen/event", "label": "muenchen.de", "checked": "2026-12-25", "events": 52 },
+        { "url": "https://www.muffatwerk.de/de/events", "label": "Muffatwerk", "checked": "2026-12-25", "events": 228 },
+        { "url": "https://www.residenztheater.de/spielplan", "label": "Residenztheater", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://www.gasteig.de/veranstaltungen/", "label": "Gasteig", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Cologne",
+      "country": "DE",
+      "lat": 50.9375,
+      "lng": 6.9603,
+      "radius_km": 15,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.koelntourismus.de/erlebnisse-lifestyle/veranstaltungen/veranstaltungskalender", "label": "KölnTourismus", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.koelner-philharmonie.de/de/programm/", "label": "Kölner Philharmonie", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.stadtgarten.de/programm", "label": "Stadtgarten", "checked": "2026-12-25", "events": 3 }
+      ]
+    },
+    {
+      "name": "Zurich",
+      "country": "CH",
+      "lat": 47.3769,
+      "lng": 8.5417,
+      "radius_km": 12,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.opernhaus.ch/spielplan/kalendarium/", "label": "Opernhaus Zürich", "checked": "2026-12-25", "events": 31 },
+        { "url": "https://kaufleuten.ch/events/", "label": "Kaufleuten", "checked": "2026-12-25", "events": 120 },
+        { "url": "https://www.zuerich.com/en/events-nightlife/event-highlights", "label": "Zürich Tourismus", "checked": "2026-12-25", "events": 31 }
+      ]
+    },
+    {
+      "name": "Athens",
+      "country": "GR",
+      "lat": 37.9838,
+      "lng": 23.7275,
+      "radius_km": 15,
+      "language": "el",
+      "calendars": [
+        { "url": "https://www.snfcc.org/ekdiloseis", "label": "SNFCC", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.nationalopera.gr/", "label": "Εθνική Λυρική Σκηνή", "checked": "2026-12-25", "events": 56 },
+        { "url": "https://www.culturenow.gr/", "label": "Culture Now", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Thessaloniki",
+      "country": "GR",
+      "lat": 40.6401,
+      "lng": 22.9444,
+      "radius_km": 12,
+      "language": "el",
+      "calendars": [
+        { "url": "https://www.tch.gr/", "label": "Μέγαρο Μουσικής Θεσσαλονίκης", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://www.momus.gr/", "label": "MOMus", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Istanbul",
+      "country": "TR",
+      "lat": 41.0082,
+      "lng": 28.9784,
+      "radius_km": 25,
+      "language": "tr",
+      "calendars": [
+        { "url": "https://www.zorlupsm.com/etkinlikler", "label": "Zorlu PSM", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://babylon.com.tr/", "label": "Babylon", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.istanbulmodern.org/", "label": "İstanbul Modern", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.akbanksanat.com/", "label": "Akbank Sanat", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Zagreb",
+      "country": "HR",
+      "lat": 45.815,
+      "lng": 15.9819,
+      "radius_km": 12,
+      "language": "hr",
+      "calendars": [
+        { "url": "https://www.lisinski.hr/hr/dogadanja/", "label": "Koncertna dvorana Vatroslava Lisinskog", "checked": "2026-12-25", "events": 47 },
+        { "url": "https://www.hnk.hr/", "label": "HNK u Zagrebu", "checked": "2026-12-25", "events": 52 },
+        { "url": "https://www.tvornicakulture.com/", "label": "Tvornica kulture", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://mochvara.hr/program/", "label": "Močvara", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Split",
+      "country": "HR",
+      "lat": 43.5081,
+      "lng": 16.4402,
+      "radius_km": 12,
+      "language": "hr",
+      "calendars": [
+        { "url": "https://www.gkl-split.hr/", "label": "Gradsko kazalište lutaka", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://visitsplit.com/hr/434/dogadanja", "label": "Visit Split", "checked": "2026-12-25", "events": 3 },
+        { "url": "https://zlatnavrata.hr/", "label": "Kinoteka Zlatna vrata", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "New York",
+      "country": "US",
+      "lat": 40.7308,
+      "lng": -73.9973,
+      "radius_km": 20,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.nyctourism.com/events/", "label": "NYC Tourism", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.msg.com/madison-square-garden", "label": "Madison Square Garden", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.bluenotejazz.com/nyc/", "label": "Blue Note", "checked": "2026-12-25", "events": 38 },
+        { "url": "https://www.lincolncenter.org/series/whats-on", "label": "Lincoln Center", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "San Francisco",
+      "country": "US",
+      "lat": 37.7749,
+      "lng": -122.4194,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://sf.funcheap.com/", "label": "Funcheap", "checked": "2026-12-25", "events": 33 },
+        { "url": "https://www.sfstation.com/calendar", "label": "SF Station", "checked": "2026-12-25", "events": 18 },
+        { "url": "https://www.sfmoma.org/events/", "label": "SFMOMA", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://gamh.com/calendar/", "label": "Great American Music Hall", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Los Angeles",
+      "country": "US",
+      "lat": 34.0522,
+      "lng": -118.2437,
+      "radius_km": 30,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.discoverlosangeles.com/events", "label": "Discover Los Angeles", "checked": "2026-12-25", "events": 71 },
+        { "url": "https://www.cryptoarena.com/events", "label": "Crypto.com Arena", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.lacma.org/events", "label": "LACMA", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.getty.edu/whats-on/", "label": "Getty", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "New Orleans",
+      "country": "US",
+      "lat": 29.9511,
+      "lng": -90.0715,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.neworleans.com/events/", "label": "New Orleans & Company", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://www.preservationhall.com/calendar/", "label": "Preservation Hall", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://tipitinas.com/calendar/", "label": "Tipitina's", "checked": "2026-12-25", "events": 27 },
+        { "url": "https://lpomusic.com/", "label": "Louisiana Philharmonic", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Boston",
+      "country": "US",
+      "lat": 42.3601,
+      "lng": -71.0589,
+      "radius_km": 12,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.thebostoncalendar.com/", "label": "The Boston Calendar", "checked": "2026-12-25", "events": 630 },
+        { "url": "https://www.meetboston.com/", "label": "Meet Boston", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.tdgarden.com/events", "label": "TD Garden", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.bochcenter.org/events", "label": "Boch Center", "checked": "2026-12-25", "events": 31 }
+      ]
+    },
+    {
+      "name": "Seattle",
+      "country": "US",
+      "lat": 47.6062,
+      "lng": -122.3321,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://visitseattle.org/events/", "label": "Visit Seattle", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.stgpresents.org/events/", "label": "Seattle Theatre Group", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://climatepledgearena.com/events/", "label": "Climate Pledge Arena", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.seattlesymphony.org/", "label": "Seattle Symphony", "checked": "2026-12-25", "events": 16 }
+      ]
+    },
+    {
+      "name": "Montreal",
+      "country": "CA",
+      "lat": 45.5019,
+      "lng": -73.5674,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://placedesarts.com/", "label": "Place des Arts", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://montreal.ca/calendrier", "label": "Ville de Montréal", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.mbam.qc.ca/fr/calendrier/", "label": "Musée des beaux-arts", "checked": "2026-12-25", "events": 19 }
+      ]
+    },
+    {
+      "name": "Toronto",
+      "country": "CA",
+      "lat": 43.6532,
+      "lng": -79.3832,
+      "radius_km": 18,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.destinationtoronto.com/events/", "label": "Destination Toronto", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://www.toronto.ca/", "label": "City of Toronto", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.scotiabankarena.com/events", "label": "Scotiabank Arena", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://harbourfrontcentre.com/whats-on/", "label": "Harbourfront Centre", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Vancouver",
+      "country": "CA",
+      "lat": 49.2827,
+      "lng": -123.1207,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.destinationvancouver.com/events/events-calendar", "label": "Destination Vancouver", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://vancouvercivictheatres.com/", "label": "Vancouver Civic Theatres", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://thecultch.com/whats-on/", "label": "The Cultch", "checked": "2026-12-25", "events": 25 },
+        { "url": "https://rickshawtheatre.com/", "label": "Rickshaw Theatre", "checked": "2026-12-25", "events": 43 }
+      ]
+    },
+    {
+      "name": "Mexico City",
+      "country": "MX",
+      "lat": 19.4326,
+      "lng": -99.1332,
+      "radius_km": 20,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.museotamayo.org/agenda", "label": "Museo Tamayo", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.chilango.com/agenda/", "label": "Chilango", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://www.fundacionjumex.org/es/exposiciones", "label": "Museo Jumex", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://helenico.gob.mx/cartelera/", "label": "Centro Cultural Helénico", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Bogotá",
+      "country": "CO",
+      "lat": 4.711,
+      "lng": -74.0721,
+      "radius_km": 18,
+      "language": "es",
+      "calendars": [
+        { "url": "https://bogota.gov.co/que-hacer/agenda-cultural", "label": "Bogotá.gov.co", "checked": "2026-12-25", "events": 25 },
+        { "url": "https://visitbogota.co/", "label": "Visit Bogotá", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://movistararena.co/eventos/", "label": "Movistar Arena", "checked": "2026-12-25", "events": 13 }
+      ]
+    },
+    {
+      "name": "Lima",
+      "country": "PE",
+      "lat": -12.0464,
+      "lng": -77.0428,
+      "radius_km": 18,
+      "language": "es",
+      "calendars": [
+        { "url": "https://enlima.pe/", "label": "Enlima", "checked": "2026-12-25", "events": 18 },
+        { "url": "https://www.conciertosperu.com.pe/", "label": "Conciertos Perú", "checked": "2026-12-25", "events": 23 }
+      ]
+    },
+    {
+      "name": "Rio de Janeiro",
+      "country": "BR",
+      "lat": -22.9068,
+      "lng": -43.1729,
+      "radius_km": 20,
+      "language": "pt",
+      "calendars": [
+        { "url": "https://visit.rio/eventos/", "label": "Visit Rio", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://riotur.rio/", "label": "Riotur", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://ccbb.com.br/rio-de-janeiro/programacao/", "label": "CCBB Rio de Janeiro", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "São Paulo",
+      "country": "BR",
+      "lat": -23.5505,
+      "lng": -46.6333,
+      "radius_km": 20,
+      "language": "pt",
+      "calendars": [
+        { "url": "https://masp.org.br/exposicoes", "label": "MASP", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://osesp.art.br/osesp/pt/concertos-ingressos", "label": "Osesp", "checked": "2026-12-25", "events": 33 },
+        { "url": "https://bluenotesp.com/", "label": "Blue Note São Paulo", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://casanaturamusical.com.br/", "label": "Casa Natura Musical", "checked": "2026-12-25", "events": 21 }
+      ]
+    },
+    {
+      "name": "Santiago",
+      "country": "CL",
+      "lat": -33.4489,
+      "lng": -70.6693,
+      "radius_km": 18,
+      "language": "es",
+      "calendars": [
+        { "url": "https://municipal.cl/", "label": "Teatro Municipal de Santiago", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.m100.cl/", "label": "Matucana 100", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://gam.cl/es/que-hacer-en-gam/actividades/", "label": "GAM", "checked": "2026-12-25", "events": 3 },
+        { "url": "https://www.cclm.cl/exposiciones/", "label": "Centro Cultural La Moneda", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Tokyo",
+      "country": "JP",
+      "lat": 35.6812,
+      "lng": 139.7671,
+      "radius_km": 20,
+      "language": "ja",
+      "calendars": [
+        { "url": "https://www.bluenote.co.jp/", "label": "Blue Note Tokyo", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.walkerplus.com/event_list/ar0313/", "label": "Walkerplus", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://www.geigeki.jp/performance/", "label": "東京芸術劇場", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.t-i-forum.co.jp/visitors/event/", "label": "東京国際フォーラム", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Osaka",
+      "country": "JP",
+      "lat": 34.6937,
+      "lng": 135.5023,
+      "radius_km": 15,
+      "language": "ja",
+      "calendars": [
+        { "url": "https://www.osaka-johall.com/", "label": "大阪城ホール", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.izumihall.jp/schedule-oc", "label": "住友生命いずみホール", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.festivalhall.jp/", "label": "フェスティバルホール", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.symphonyhall.jp/", "label": "ザ・シンフォニーホール", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Seoul",
+      "country": "KR",
+      "lat": 37.5665,
+      "lng": 126.978,
+      "radius_km": 18,
+      "language": "ko",
+      "calendars": [
+        { "url": "https://korean.visitseoul.net/events", "label": "Visit Seoul", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.sejongpac.or.kr/", "label": "세종문화회관", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Taipei",
+      "country": "TW",
+      "lat": 25.033,
+      "lng": 121.5654,
+      "radius_km": 15,
+      "language": "zh",
+      "calendars": [
+        { "url": "https://www.travel.taipei/zh-tw/activity", "label": "臺北旅遊網", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.tpac-taipei.org/program", "label": "臺北表演藝術中心", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.songshanculturalpark.org/exhibition", "label": "松山文創園區", "checked": "2026-12-25", "events": 18 },
+        { "url": "https://www.huashan1914.com/w/huashan1914/exhibition", "label": "華山1914文化創意產業園區", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Hong Kong",
+      "country": "HK",
+      "lat": 22.3193,
+      "lng": 114.1694,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://zolimacitymag.com/event-category/exhibition/", "label": "Zolima CityMag", "checked": "2026-12-25", "events": 40 },
+        { "url": "https://www.hkphil.org/", "label": "Hong Kong Philharmonic", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.hkcec.com/", "label": "HKCEC", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.asiaworld-expo.com/", "label": "AsiaWorld-Expo", "checked": "2026-12-25", "events": 16 }
+      ]
+    },
+    {
+      "name": "Singapore",
+      "country": "SG",
+      "lat": 1.3521,
+      "lng": 103.8198,
+      "radius_km": 18,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.gardensbythebay.com.sg/", "label": "Gardens by the Bay", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.sso.org.sg/", "label": "Singapore Symphony Orchestra", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://thehoneycombers.com/singapore/events/", "label": "The Honeycombers", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://www.singaporeartmuseum.sg/art-events", "label": "Singapore Art Museum", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Bangkok",
+      "country": "TH",
+      "lat": 13.7563,
+      "lng": 100.5018,
+      "radius_km": 20,
+      "language": "en",
+      "calendars": [
+        { "url": "https://bangkokartcity.org/", "label": "Bangkok Art City", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.qsncc.com/en/whats-on/event-calendar/", "label": "QSNCC", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.impact.co.th/", "label": "IMPACT", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://www.rivercitybangkok.com/", "label": "River City Bangkok", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Sydney",
+      "country": "AU",
+      "lat": -33.8688,
+      "lng": 151.2093,
+      "radius_km": 18,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.artgallery.nsw.gov.au/whats-on/", "label": "Art Gallery of New South Wales", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://www.sydneysymphony.com/", "label": "Sydney Symphony", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.darlingharbour.com/whats-on", "label": "Darling Harbour", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://www.sydneytheatre.com.au/whats-on", "label": "Sydney Theatre Company", "checked": "2026-12-25", "events": 28 }
+      ]
+    },
+    {
+      "name": "Melbourne",
+      "country": "AU",
+      "lat": -37.8136,
+      "lng": 144.9631,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://whatson.melbourne.vic.gov.au/", "label": "What's On Melbourne", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.acmi.net.au/whats-on/", "label": "ACMI", "checked": "2026-12-25", "events": 27 },
+        { "url": "https://www.ngv.vic.gov.au/", "label": "NGV", "checked": "2026-12-25", "events": 27 },
+        { "url": "https://forummelbourne.com.au/", "label": "Forum Melbourne", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Auckland",
+      "country": "NZ",
+      "lat": -36.8485,
+      "lng": 174.7633,
+      "radius_km": 18,
+      "language": "en",
+      "calendars": [
+        { "url": "https://heartofthecity.co.nz/auckland-events", "label": "Heart of the City", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.aucklandmuseum.com/visit/whats-on", "label": "Auckland Museum", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.aucklandnz.com/events-hub", "label": "Auckland NZ", "checked": "2026-12-25", "events": 33 },
+        { "url": "https://www.aucklandartgallery.com/", "label": "Auckland Art Gallery", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Marrakech",
+      "country": "MA",
+      "lat": 31.6295,
+      "lng": -7.9811,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://visitmarrakech.com/", "label": "Visit Marrakech", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://madein.city/marrakech/fr/agenda/", "label": "Made in Marrakech", "checked": "2026-12-25", "events": 43 },
+        { "url": "https://theatromarrakech.com/", "label": "Theatro", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Växjö",
+      "country": "SE",
+      "lat": 56.8777,
+      "lng": 14.8091,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://vaxjoco.se/evenemangssida/kommande-evenemang/", "label": "Växjö & Co", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.vaxjokonserthus.se/", "label": "Växjö Konserthus", "checked": "2026-12-25", "events": 32 },
+        { "url": "https://upplev.vaxjo.se/", "label": "Upplev Växjö", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Jönköping",
+      "country": "SE",
+      "lat": 57.7826,
+      "lng": 14.1618,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://jonkopingslansmuseum.se/se-och-gora/kalender/evenemang/", "label": "Jönköpings läns museum", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Karlstad",
+      "country": "SE",
+      "lat": 59.4022,
+      "lng": 13.5115,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.visitvarmland.com/karlstad/evenemang/", "label": "Visit Karlstad", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.karlstadccc.se/17/38/program-biljetter/", "label": "Karlstad CCC", "checked": "2026-12-25", "events": 17 }
+      ]
+    },
+    {
+      "name": "Västerås",
+      "country": "SE",
+      "lat": 59.6099,
+      "lng": 16.5448,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.vastmanlandsteater.se/", "label": "Västmanlands Teater", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://vastmanlandsmusiken.se/vasteras-sinfonietta/evenemang/", "label": "Västerås Sinfonietta", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Norrköping",
+      "country": "SE",
+      "lat": 58.5877,
+      "lng": 16.1924,
+      "radius_km": 20,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://visit.norrkoping.se/se-och-gora/evenemangskalender", "label": "Upplev Norrköping", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.norrkopingssymfoniorkester.se/konserter", "label": "Norrköpings Symfoniorkester", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://www.louisdegeer.se/", "label": "Louis De Geer", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Halmstad",
+      "country": "SE",
+      "lat": 56.6745,
+      "lng": 12.8578,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.destinationhalmstad.se/evenemang", "label": "Destination Halmstad", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://www.destinationhalmstad.se/halmstads-teater/evenemang/evenemangskalender", "label": "Halmstads Teater", "checked": "2026-12-25", "events": 14 }
+      ]
+    },
+    {
+      "name": "Gävle",
+      "country": "SE",
+      "lat": 60.6749,
+      "lng": 17.1413,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.gavlekonserthus.se/", "label": "Gävle Konserthus", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Sundsvall",
+      "country": "SE",
+      "lat": 62.3908,
+      "lng": 17.3069,
+      "radius_km": 30,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://destinationsundsvall.se/evenemang/", "label": "Destination Sundsvall", "checked": "2026-12-25", "events": 13 }
+      ]
+    },
+    {
+      "name": "Östersund",
+      "country": "SE",
+      "lat": 63.1767,
+      "lng": 14.6361,
+      "radius_km": 30,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://visitostersund.se/stora-evenemang-ostersund/", "label": "Visit Östersund", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.storsjoteatern.se/evenemang", "label": "Storsjöteatern", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Luleå",
+      "country": "SE",
+      "lat": 65.5848,
+      "lng": 22.1567,
+      "radius_km": 30,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://norrbottensteatern.se/forestallningar/kalendarium-tillganglig", "label": "Norrbottensteatern", "checked": "2026-12-25", "events": 31 }
+      ]
+    },
+    {
+      "name": "Karlskrona",
+      "country": "SE",
+      "lat": 56.1612,
+      "lng": 15.5869,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.marinmuseum.se/besok/kalender", "label": "Marinmuseum", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Kristianstad",
+      "country": "SE",
+      "lat": 56.0294,
+      "lng": 14.1567,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.visitkristianstad.se/evenemang", "label": "Visit Kristianstad", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://regionmuseet.se/kalender/", "label": "Regionmuseet Kristianstad", "checked": "2026-12-25", "events": 16 }
+      ]
+    },
+    {
+      "name": "Borås",
+      "country": "SE",
+      "lat": 57.721,
+      "lng": 12.9401,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://borasstadsteater.se/kalender", "label": "Borås Stadsteater", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://ahaga.se/evenemang/", "label": "Åhaga", "checked": "2026-12-25", "events": 24 }
+      ]
+    },
+    {
+      "name": "Falun",
+      "country": "SE",
+      "lat": 60.6065,
+      "lng": 15.6355,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.falun.se/", "label": "Falu kommun", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.dalateatern.se/kalendarium/", "label": "Dalateatern", "checked": "2026-12-25", "events": 20 }
+      ]
+    },
+    {
+      "name": "Kiruna",
+      "country": "SE",
+      "lat": 67.8558,
+      "lng": 20.2253,
+      "radius_km": 40,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://kirunalapland.se/evenemang/", "label": "Kiruna Lapland", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://aurorakiruna.se/evenemang", "label": "Aurora kulturhus", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Åre",
+      "country": "SE",
+      "lat": 63.399,
+      "lng": 13.0815,
+      "radius_km": 35,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://aresweden.com/se-och-gora/evenemang-i-are/", "label": "Åre Destination", "checked": "2026-12-25", "events": 42 },
+        { "url": "https://www.skistar.com/sv/vara-skidorter/are/vinter-i-are/evenemang/", "label": "SkiStar Åre", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Varberg",
+      "country": "SE",
+      "lat": 57.1056,
+      "lng": 12.2508,
+      "radius_km": 20,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.visitvarberg.se/evenemang.html", "label": "Visit Varberg", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://varberg.se/kalender", "label": "Varbergs kommun", "checked": "2026-12-25", "events": 60 }
+      ]
+    },
+    {
+      "name": "Trollhättan",
+      "country": "SE",
+      "lat": 58.2837,
+      "lng": 12.2886,
+      "radius_km": 20,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.trollhattan.se/evenemang", "label": "Trollhättans Stad", "checked": "2026-12-25", "events": 18 }
+      ]
+    },
+    {
+      "name": "Skövde",
+      "country": "SE",
+      "lat": 58.3912,
+      "lng": 13.8451,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.skovde.se/", "label": "Skövde kommun", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Nyköping",
+      "country": "SE",
+      "lat": 58.753,
+      "lng": 17.0086,
+      "radius_km": 25,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.nykopingsguiden.se/evenemang", "label": "Nyköpingsguiden", "checked": "2026-12-25", "events": 53 },
+        { "url": "https://sormlandsmuseum.se/program/", "label": "Sörmlands museum", "checked": "2026-12-25", "events": 41 }
+      ]
+    },
+    {
+      "name": "Öland/Borgholm",
+      "country": "SE",
+      "lat": 56.8793,
+      "lng": 16.6563,
+      "radius_km": 40,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.borgholmsslott.se/evenemang", "label": "Borgholms Slott", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Sigtuna",
+      "country": "SE",
+      "lat": 59.6173,
+      "lng": 17.7236,
+      "radius_km": 15,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://www.destinationsigtuna.se/sv/evenemangskalender/", "label": "Destination Sigtuna", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.sigtuna.se/evenemang", "label": "Sigtuna kommun", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Trondheim",
+      "country": "NO",
+      "lat": 63.4305,
+      "lng": 10.3951,
+      "radius_km": 20,
+      "language": "no",
+      "calendars": [
+        { "url": "https://olavshallen.no/", "label": "Olavshallen", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.trondelag-teater.no/", "label": "Trøndelag Teater", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.byscenen.no/", "label": "Byscenen", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://rockheim.no/det-skjer", "label": "Rockheim", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Stavanger",
+      "country": "NO",
+      "lat": 58.97,
+      "lng": 5.7331,
+      "radius_km": 20,
+      "language": "no",
+      "calendars": [
+        { "url": "https://www.stavanger-konserthus.no/program/", "label": "Stavanger Konserthus", "checked": "2026-12-25", "events": 99 },
+        { "url": "https://www.folken.no/", "label": "Folken", "checked": "2026-12-25", "events": 35 },
+        { "url": "https://rogaland-teater.no/program/", "label": "Rogaland Teater", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.stavangermuseum.no/kalender", "label": "Stavanger Museum", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Tromsø",
+      "country": "NO",
+      "lat": 69.6492,
+      "lng": 18.9553,
+      "radius_km": 25,
+      "language": "no",
+      "calendars": [
+        { "url": "https://kulturhuset.tr.no/", "label": "Kulturhuset i Tromsø", "checked": "2026-12-25", "events": 62 },
+        { "url": "https://halogalandteater.no/", "label": "Hålogaland Teater", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.nordlysfestivalen.no/program", "label": "Nordlysfestivalen", "checked": "2026-12-25", "events": 35 }
+      ]
+    },
+    {
+      "name": "Odense",
+      "country": "DK",
+      "lat": 55.4038,
+      "lng": 10.4024,
+      "radius_km": 20,
+      "language": "da",
+      "calendars": [
+        { "url": "https://www.opdagdanmark.dk/odense/begivenheder/", "label": "OpdagDanmark Odense", "checked": "2026-12-25", "events": 31 },
+        { "url": "https://odeonodense.dk/kalender", "label": "Odeon", "checked": "2026-12-25", "events": 53 },
+        { "url": "https://www.odenseteater.dk/forestillinger/", "label": "Odense Teater", "checked": "2026-12-25", "events": 17 }
+      ]
+    },
+    {
+      "name": "Aalborg",
+      "country": "DK",
+      "lat": 57.0488,
+      "lng": 9.9217,
+      "radius_km": 20,
+      "language": "da",
+      "calendars": [
+        { "url": "https://www.opdagdanmark.dk/aalborg/begivenheder/", "label": "OpdagDanmark Aalborg", "checked": "2026-12-25", "events": 30 },
+        { "url": "https://akkc.dk/det-sker/", "label": "Aalborg Kongres & Kultur Center", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://skraaen.dk/", "label": "Skråen", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://studenterhuset.dk/", "label": "Studenterhuset", "checked": "2026-12-25", "events": 26 }
+      ]
+    },
+    {
+      "name": "Turku",
+      "country": "FI",
+      "lat": 60.4518,
+      "lng": 22.2666,
+      "radius_km": 20,
+      "language": "fi",
+      "calendars": [
+        { "url": "https://tfo.fi/tapahtumat/", "label": "Turun filharmoninen orkesteri", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://turunmusiikkijuhlat.fi/ohjelma", "label": "Turun musiikkijuhlat", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Tampere",
+      "country": "FI",
+      "lat": 61.4978,
+      "lng": 23.761,
+      "radius_km": 20,
+      "language": "fi",
+      "calendars": [
+        { "url": "https://visittampere.fi/", "label": "Visit Tampere", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.tampere-talo.fi/tapahtumat/", "label": "Tampere-talo", "checked": "2026-12-25", "events": 18 },
+        { "url": "https://tampereenteatteri.fi/", "label": "Tampereen Teatteri", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://tavara-asema.fi/ohjelma/", "label": "Tavara-asema", "checked": "2026-12-25", "events": 46 }
+      ]
+    },
+    {
+      "name": "Rovaniemi",
+      "country": "FI",
+      "lat": 66.5039,
+      "lng": 25.7294,
+      "radius_km": 30,
+      "language": "fi",
+      "calendars": [
+        { "url": "https://www.visitrovaniemi.fi/fi/nae-koe/tapahtumat/", "label": "Visit Rovaniemi", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.rovaniementeatteri.fi/ohjelmisto", "label": "Rovaniemen Teatteri", "checked": "2026-12-25", "events": 17 }
+      ]
+    },
+    {
+      "name": "Vilnius",
+      "country": "LT",
+      "lat": 54.6872,
+      "lng": 25.2797,
+      "radius_km": 18,
+      "language": "lt",
+      "calendars": [
+        { "url": "https://www.vilnius-events.lt/en/", "label": "Vilnius Events", "checked": "2026-12-25", "events": 50 },
+        { "url": "https://www.compensakoncertusale.lt/renginiai", "label": "Compensa", "checked": "2026-12-25", "events": 45 },
+        { "url": "https://cac.lt/", "label": "Šiuolaikinio meno centras", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Palma de Mallorca",
+      "country": "ES",
+      "lat": 39.5696,
+      "lng": 2.6502,
+      "radius_km": 20,
+      "language": "es",
+      "calendars": [
+        { "url": "https://visitpalma.com/es/eventos/", "label": "Visit Palma", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://truiteatre.es/", "label": "Trui Teatre", "checked": "2026-12-25", "events": 35 },
+        { "url": "https://esgremi.com/agenda/", "label": "Es Gremi", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Las Palmas",
+      "country": "ES",
+      "lat": 28.1235,
+      "lng": -15.4363,
+      "radius_km": 20,
+      "language": "es",
+      "calendars": [
+        { "url": "https://auditorioteatrolaspalmasgc.es/programacion/", "label": "Teatro Pérez Galdós y Auditorio Alfredo Kraus", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.teatrocuyas.com/programacion/", "label": "Teatro Cuyás", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.caam.net/", "label": "CAAM", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Granada",
+      "country": "ES",
+      "lat": 37.1773,
+      "lng": -3.5986,
+      "radius_km": 15,
+      "language": "es",
+      "calendars": [
+        { "url": "https://www.yuzin.com/granada/", "label": "Yuzin Granada", "checked": "2026-12-25", "events": 154 },
+        { "url": "https://www.manueldefalla.org/programacion.php", "label": "Auditorio Manuel de Falla", "checked": "2026-12-25", "events": 33 },
+        { "url": "https://www.ugr.es/", "label": "Universidad de Granada", "checked": "2026-12-25", "events": 4 }
+      ]
+    },
+    {
+      "name": "Girona",
+      "country": "ES",
+      "lat": 41.9794,
+      "lng": 2.8214,
+      "radius_km": 15,
+      "language": "ca",
+      "calendars": [
+        { "url": "https://auditori.girona.cat/", "label": "Auditori de Girona", "checked": "2026-12-25", "events": 3 },
+        { "url": "https://www.firagirona.com/ca/calendari/", "label": "Fira de Girona", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://museuart.cat/agenda/", "label": "Museu d'Art de Girona", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Turin",
+      "country": "IT",
+      "lat": 45.0703,
+      "lng": 7.6869,
+      "radius_km": 18,
+      "language": "it",
+      "calendars": [
+        { "url": "https://turismotorino.org/it/visita/eventi/agenda", "label": "Turismo Torino e Provincia", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.guidatorino.com/eventi-torino/", "label": "GuidaTorino", "checked": "2026-12-25", "events": 132 },
+        { "url": "https://www.teatroregio.torino.it/", "label": "Teatro Regio Torino", "checked": "2026-12-25", "events": 21 }
+      ]
+    },
+    {
+      "name": "Verona",
+      "country": "IT",
+      "lat": 45.4384,
+      "lng": 10.9916,
+      "radius_km": 15,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.mentelocale.it/verona/eventi/", "label": "Mentelocale Verona", "checked": "2026-12-25", "events": 127 },
+        { "url": "https://www.arena.it/it/calendario/", "label": "Arena di Verona", "checked": "2026-12-25", "events": 41 },
+        { "url": "https://www.teatroristori.org/calendario/", "label": "Teatro Ristori", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.teatronuovoverona.it/stagione/", "label": "Teatro Nuovo Verona", "checked": "2026-12-25", "events": 18 }
+      ]
+    },
+    {
+      "name": "Genoa",
+      "country": "IT",
+      "lat": 44.4056,
+      "lng": 8.9463,
+      "radius_km": 18,
+      "language": "it",
+      "calendars": [
+        { "url": "https://www.visitgenoa.it/it/eventi", "label": "Visit Genoa", "checked": "2026-12-25", "events": 50 },
+        { "url": "https://www.mentelocale.it/genova/eventi/settimana", "label": "Mentelocale Genova", "checked": "2026-12-25", "events": 99 },
+        { "url": "https://palazzoducale.genova.it/calendario-eventi/", "label": "Palazzo Ducale Genova", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://operacarlofelicegenova.it/", "label": "Teatro Carlo Felice", "checked": "2026-12-25", "events": 18 }
+      ]
+    },
+    {
+      "name": "Nantes",
+      "country": "FR",
+      "lat": 47.2184,
+      "lng": -1.5536,
+      "radius_km": 18,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://metropole.nantes.fr/que-faire-a-nantes/agenda", "label": "Nantes Métropole, agenda", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://lacite-nantes.fr/agenda-spectacles-concerts-salons.html", "label": "La Cité des Congrès", "checked": "2026-12-25", "events": 94 },
+        { "url": "https://www.lelieuunique.com/", "label": "Le Lieu Unique", "checked": "2026-12-25", "events": 33 }
+      ]
+    },
+    {
+      "name": "Toulouse",
+      "country": "FR",
+      "lat": 43.6047,
+      "lng": 1.4442,
+      "radius_km": 18,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://metropole.toulouse.fr/agenda", "label": "Toulouse Métropole, agenda", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.toulouse-tourisme.com/", "label": "Toulouse Tourisme", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://theatre-cite.com/programmation/", "label": "Théâtre de la Cité", "checked": "2026-12-25", "events": 45 },
+        { "url": "https://lemetronum.fr/", "label": "Le Metronum", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Strasbourg",
+      "country": "FR",
+      "lat": 48.5734,
+      "lng": 7.7521,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.strasbourg.eu/agenda", "label": "Strasbourg, agenda", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.visitstrasbourg.fr/agenda/", "label": "Visit Strasbourg", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://tns.fr/agenda", "label": "Théâtre national de Strasbourg", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://philharmonique.strasbourg.eu/agenda", "label": "Orchestre philharmonique de Strasbourg", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Lille",
+      "country": "FR",
+      "lat": 50.6292,
+      "lng": 3.0573,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://aeronef.fr/agenda", "label": "L'Aéronef", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.opera-lille.fr/calendrier/", "label": "Opéra de Lille", "checked": "2026-12-25", "events": 37 },
+        { "url": "https://www.theatredunord.fr/agenda", "label": "Théâtre du Nord", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.lilletourism.com/", "label": "Lille Tourisme", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Leeds",
+      "country": "GB",
+      "lat": 53.8008,
+      "lng": -1.5491,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.leedsinspired.co.uk/", "label": "Leeds Inspired", "checked": "2026-12-25", "events": 52 },
+        { "url": "https://leedsheritagetheatres.com/", "label": "Leeds Heritage Theatres", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.leedsplayhouse.org.uk/whats-on/", "label": "Leeds Playhouse", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.firstdirectarena.com/", "label": "First Direct Arena", "checked": "2026-12-25", "events": 33 }
+      ]
+    },
+    {
+      "name": "Manchester",
+      "country": "GB",
+      "lat": 53.4808,
+      "lng": -2.2426,
+      "radius_km": 18,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.visitmanchester.com/whats-on/", "label": "Visit Manchester", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://www.bridgewater-hall.co.uk/whats-on/", "label": "The Bridgewater Hall", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://bandonthewall.org/", "label": "Band on the Wall", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.manchestersfinest.com/events/", "label": "Manchester's Finest", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Liverpool",
+      "country": "GB",
+      "lat": 53.4084,
+      "lng": -2.9916,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.cultureliverpool.co.uk/events/", "label": "Culture Liverpool", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.everymanplayhouse.com/whats-on", "label": "Everyman & Playhouse", "checked": "2026-12-25", "events": 43 },
+        { "url": "https://www.mandsbankarena.com/whats-on/", "label": "M&S Bank Arena", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://liverpoolsroyalcourt.com/whats-on/", "label": "Liverpool's Royal Court", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Glasgow",
+      "country": "GB",
+      "lat": 55.8642,
+      "lng": -4.2518,
+      "radius_km": 18,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.whatsonglasgow.co.uk/events/", "label": "What's On Glasgow", "checked": "2026-12-25", "events": 65 },
+        { "url": "https://www.glasgowlife.org.uk/whats-on", "label": "Glasgow Life", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://www.sec.co.uk/events", "label": "OVO Hydro and SEC", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.tramway.org/whats-on", "label": "Tramway", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Bristol",
+      "country": "GB",
+      "lat": 51.4545,
+      "lng": -2.5879,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://visitbristol.co.uk/whats-on/", "label": "Visit Bristol", "checked": "2026-12-25", "events": 33 },
+        { "url": "https://bristolbeacon.org/whats-on/", "label": "Bristol Beacon", "checked": "2026-12-25", "events": 85 },
+        { "url": "https://bristololdvic.org.uk/whats-on", "label": "Bristol Old Vic", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.watershed.co.uk/whatson", "label": "Watershed", "checked": "2026-12-25", "events": 26 }
+      ]
+    },
+    {
+      "name": "Frankfurt",
+      "country": "DE",
+      "lat": 50.1109,
+      "lng": 8.6821,
+      "radius_km": 18,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.visitfrankfurt.travel/erleben/veranstaltungskalender", "label": "Visit Frankfurt", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://oper-frankfurt.de/de/spielplan/", "label": "Oper Frankfurt", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.alteoper.de/", "label": "Alte Oper Frankfurt", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.mousonturm.de/en/programm/spielplan", "label": "Mousonturm", "checked": "2026-12-25", "events": 50 }
+      ]
+    },
+    {
+      "name": "Leipzig",
+      "country": "DE",
+      "lat": 51.3397,
+      "lng": 12.3731,
+      "radius_km": 18,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.leipzig.de/veranstaltungen", "label": "Stadt Leipzig, Veranstaltungen", "checked": "2026-12-25", "events": 114 },
+        { "url": "https://www.leipzig.travel/veranstaltungen", "label": "Leipzig Travel", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.gewandhausorchester.de/spielplan/", "label": "Gewandhaus zu Leipzig", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://www.werk-2.de/programm", "label": "Werk 2", "checked": "2026-12-25", "events": 96 }
+      ]
+    },
+    {
+      "name": "Dresden",
+      "country": "DE",
+      "lat": 51.0504,
+      "lng": 13.7373,
+      "radius_km": 18,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.kulturkalender-dresden.de/konzerte", "label": "Kulturkalender Dresden", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://www.semperoper.de/spielplan.html", "label": "Semperoper Dresden", "checked": "2026-12-25", "events": 19 },
+        { "url": "https://www.hellerau.org/", "label": "Hellerau", "checked": "2026-12-25", "events": 23 },
+        { "url": "https://www.staatsschauspiel-dresden.de/spielplan/", "label": "Staatsschauspiel Dresden", "checked": "2026-12-25", "events": 76 },
+        { "url": "https://www.staatsoperette.de/spielplan/", "label": "Staatsoperette", "checked": "2026-12-25", "events": 17 }
+      ]
+    },
+    {
+      "name": "Stuttgart",
+      "country": "DE",
+      "lat": 48.7758,
+      "lng": 9.1829,
+      "radius_km": 18,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.stuttgart.de/service/veranstaltungen.php", "label": "Stadt Stuttgart, Veranstaltungskalender", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.staatstheater-stuttgart.de/spielplan/", "label": "Staatstheater Stuttgart", "checked": "2026-12-25", "events": 74 },
+        { "url": "https://www.theaterhaus.com/de/programm-tickets", "label": "Theaterhaus Stuttgart", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://www.imwizemann.de/veranstaltungen", "label": "Im Wizemann", "checked": "2026-12-25", "events": 47 }
+      ]
+    },
+    {
+      "name": "Basel",
+      "country": "CH",
+      "lat": 47.5596,
+      "lng": 7.5886,
+      "radius_km": 15,
+      "language": "de",
+      "calendars": [
+        { "url": "https://www.stadtcasino-basel.ch/de/programm/veranstaltungen/", "label": "Stadtcasino Basel", "checked": "2026-12-25", "events": 79 },
+        { "url": "https://www.theater-basel.ch/", "label": "Theater Basel", "checked": "2026-12-25", "events": 11 },
+        { "url": "https://kunstmuseumbasel.ch/de/veranstaltungen/kalender", "label": "Kunstmuseum Basel", "checked": "2026-12-25", "events": 16 },
+        { "url": "https://www.garedunord.ch/", "label": "Gare du Nord", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Geneva",
+      "country": "CH",
+      "lat": 46.2044,
+      "lng": 6.1432,
+      "radius_km": 15,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.ladecadanse.ch/", "label": "La Décadanse", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://www.comedie.ch/fr/programme", "label": "Comédie de Genève", "checked": "2026-12-25", "events": 42 },
+        { "url": "https://www.geneva-arena.ch/fr/programme", "label": "Arena de Genève", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.gtg.ch/", "label": "Grand Théâtre de Genève", "checked": "2026-12-25", "events": 7 }
+      ]
+    },
+    {
+      "name": "Luxembourg",
+      "country": "LU",
+      "lat": 49.6116,
+      "lng": 6.1319,
+      "radius_km": 18,
+      "language": "fr",
+      "calendars": [
+        { "url": "https://www.luxembourg-city.com/fr/agenda", "label": "Luxembourg City Tourist Office", "checked": "2026-12-25", "events": 105 },
+        { "url": "https://www.philharmonie.lu/fr/programme", "label": "Philharmonie Luxembourg", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.mudam.com/events", "label": "Mudam", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://rockhal.lu/agenda/", "label": "Rockhal", "checked": "2026-12-25", "events": 89 }
+      ]
+    },
+    {
+      "name": "Gdansk",
+      "country": "PL",
+      "lat": 54.352,
+      "lng": 18.6466,
+      "radius_km": 22,
+      "language": "pl",
+      "calendars": [
+        { "url": "https://imprezy.trojmiasto.pl/", "label": "Trójmiasto.pl, imprezy", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://www.gdansk.pl/wydarzenia", "label": "Gdańsk, kalendarz wydarzeń", "checked": "2026-12-25", "events": 36 },
+        { "url": "https://filharmonia.gda.pl/repertuar", "label": "Polska Filharmonia Bałtycka", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://ecs.gda.pl/", "label": "Europejskie Centrum Solidarności", "checked": "2026-12-25", "events": 27 }
+      ]
+    },
+    {
+      "name": "Wroclaw",
+      "country": "PL",
+      "lat": 51.1079,
+      "lng": 17.0385,
+      "radius_km": 18,
+      "language": "pl",
+      "calendars": [
+        { "url": "https://www.wroclaw.pl/go/wydarzenia", "label": "Wrocław.pl, kalendarz wydarzeń", "checked": "2026-12-25", "events": 83 },
+        { "url": "https://www.nfm.wroclaw.pl/repertuar", "label": "Narodowe Forum Muzyki", "checked": "2026-12-25", "events": 156 },
+        { "url": "https://www.opera.wroclaw.pl/1/repertuar.php", "label": "Opera Wrocławska", "checked": "2026-12-25", "events": 60 },
+        { "url": "https://halastulecia.pl/", "label": "Hala Stulecia", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Bucharest",
+      "country": "RO",
+      "lat": 44.4268,
+      "lng": 26.1025,
+      "radius_km": 20,
+      "language": "ro",
+      "calendars": [
+        { "url": "https://www.iabilet.ro/bilete-in-bucuresti/", "label": "iaBilet, București", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://www.control-club.ro/events/", "label": "Control Club", "checked": "2026-12-25", "events": 59 },
+        { "url": "https://salaradio.ro/evenimente/", "label": "Orchestrele Radio", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Sofia",
+      "country": "BG",
+      "lat": 42.6977,
+      "lng": 23.3219,
+      "radius_km": 18,
+      "language": "bg",
+      "calendars": [
+        { "url": "https://ndk.bg/", "label": "НДК", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://salzaismyah.bg/", "label": "Театър „Сълза и смях“", "checked": "2026-12-25", "events": 31 },
+        { "url": "https://www.operasofia.bg/", "label": "Софийска опера и балет", "checked": "2026-12-25", "events": 13 },
+        { "url": "https://sofiaphilharmonic.com/", "label": "Софийска филхармония", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://nationaltheatre.bg/bg/programa", "label": "Народен театър „Иван Вазов“", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Belgrade",
+      "country": "RS",
+      "lat": 44.7866,
+      "lng": 20.4489,
+      "radius_km": 18,
+      "language": "sr",
+      "calendars": [
+        { "url": "https://www.narodnopozoriste.rs/lat/repertoar", "label": "Narodno pozorište u Beogradu", "checked": "2026-12-25", "events": 101 },
+        { "url": "https://savacentar.rs/dogadjaji/", "label": "Sava Centar", "checked": "2026-12-25", "events": 34 },
+        { "url": "https://www.bgf.rs/kalendar-dogadjaja/", "label": "Beogradska filharmonija", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://domomladine.org/kalendar/", "label": "Dom omladine Beograda", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.kolarac.rs/kalendar/", "label": "Kolarac", "checked": "2026-12-25", "events": 11 }
+      ]
+    },
+    {
+      "name": "Valletta",
+      "country": "MT",
+      "lat": 35.8989,
+      "lng": 14.5146,
+      "radius_km": 15,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.festivals.mt/events", "label": "Festivals Malta", "checked": "2026-12-25", "events": 47 },
+        { "url": "https://teatrumanoel.mt/", "label": "Teatru Manoel", "checked": "2026-12-25", "events": 28 },
+        { "url": "https://www.showshappening.com/", "label": "Showshappening", "checked": "2026-12-25", "events": 78 },
+        { "url": "https://micas.art/whats-on/", "label": "MICAS", "checked": "2026-12-25", "events": 4 }
+      ]
+    },
+    {
+      "name": "Nashville",
+      "country": "US",
+      "lat": 36.1627,
+      "lng": -86.7816,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.ryman.com/events", "label": "Ryman Auditorium", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.tpac.org/events", "label": "Tennessee Performing Arts Center", "checked": "2026-12-25", "events": 6 },
+        { "url": "https://www.bridgestonearena.com/events", "label": "Bridgestone Arena", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://exitin.com/calendar/", "label": "Exit/In", "checked": "2026-12-25", "events": 34 }
+      ]
+    },
+    {
+      "name": "Austin",
+      "country": "US",
+      "lat": 30.2672,
+      "lng": -97.7431,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.austintexas.org/", "label": "Visit Austin", "checked": "2026-12-25", "events": 15 },
+        { "url": "https://www.acllive.com/calendar", "label": "ACL Live", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://thelongcenter.org/upcoming-calendar/", "label": "The Long Center", "checked": "2026-12-25", "events": 34 },
+        { "url": "https://moodycenteratx.com/events/", "label": "Moody Center", "checked": "2026-12-25", "events": 39 }
+      ]
+    },
+    {
+      "name": "Washington",
+      "country": "US",
+      "lat": 38.9072,
+      "lng": -77.0369,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://washington.org/calendar", "label": "Destination DC", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.930.com/", "label": "9:30 Club", "checked": "2026-12-25", "events": 70 },
+        { "url": "https://www.theanthemdc.com/calendar/", "label": "The Anthem", "checked": "2026-12-25", "events": 47 },
+        { "url": "https://www.capitalonearena.com/events", "label": "Capital One Arena", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Philadelphia",
+      "country": "US",
+      "lat": 39.9526,
+      "lng": -75.1652,
+      "radius_km": 22,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.visitphilly.com/articles/philadelphia/upcoming-concerts/", "label": "Visit Philadelphia", "checked": "2026-12-25", "events": 29 },
+        { "url": "https://www.ensembleartsphilly.org/tickets-and-events", "label": "Ensemble Arts Philly", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://www.philamuseum.org/exhibitions", "label": "Philadelphia Museum of Art", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://pennlivearts.org/events/", "label": "Penn Live Arts", "checked": "2026-12-25", "events": 29 }
+      ]
+    },
+    {
+      "name": "Miami",
+      "country": "US",
+      "lat": 25.7617,
+      "lng": -80.1918,
+      "radius_km": 30,
+      "language": "en",
+      "calendars": [
+        { "url": "https://events.miamibeachfl.gov/all-events/", "label": "Miami Beach events", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://www.kaseyacenter.com/events", "label": "Kaseya Center", "checked": "2026-12-25", "events": 21 },
+        { "url": "https://www.nws.edu/", "label": "New World Symphony", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://vizcaya.org/events/", "label": "Vizcaya Museum and Gardens", "checked": "2026-12-25", "events": 8 }
+      ]
+    },
+    {
+      "name": "Las Vegas",
+      "country": "US",
+      "lat": 36.1699,
+      "lng": -115.1398,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.visitlasvegas.com/shows-events/", "label": "Visit Las Vegas", "checked": "2026-12-25", "events": 42 },
+        { "url": "https://lasvegasweekly.com/events/", "label": "Las Vegas Weekly", "checked": "2026-12-25", "events": 49 },
+        { "url": "https://www.t-mobilearena.com/events", "label": "T-Mobile Arena", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.allegiantstadium.com/events", "label": "Allegiant Stadium", "checked": "2026-12-25", "events": 9 }
+      ]
+    },
+    {
+      "name": "Portland",
+      "country": "US",
+      "lat": 45.5152,
+      "lng": -122.6784,
+      "radius_km": 22,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.portland5.com/events", "label": "Portland'5 Centers for the Arts", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://mississippistudios.com/", "label": "Mississippi Studios", "checked": "2026-12-25", "events": 123 },
+        { "url": "https://www.revolutionhall.com/", "label": "Revolution Hall", "checked": "2026-12-25", "events": 33 },
+        { "url": "https://www.orsymphony.org/concerts-tickets/calendar/", "label": "Oregon Symphony", "checked": "2026-12-25", "events": 32 }
+      ]
+    },
+    {
+      "name": "Denver",
+      "country": "US",
+      "lat": 39.7392,
+      "lng": -104.9903,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.westword.com/eventsearch", "label": "Westword", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://www.artscomplex.com/events", "label": "Denver Arts & Venues", "checked": "2026-12-25", "events": 24 },
+        { "url": "https://www.redrocksonline.com/events/", "label": "Red Rocks", "checked": "2026-12-25", "events": 141 },
+        { "url": "https://www.denverartmuseum.org/en/calendar?date_from=2026-12-25&date_to=2027-03-25", "label": "Denver Art Museum", "checked": "2026-12-25", "events": 15 }
+      ]
+    },
+    {
+      "name": "Kuala Lumpur",
+      "country": "MY",
+      "lat": 3.139,
+      "lng": 101.6869,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://klpac.org/whats-on/", "label": "KLPAC", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.mpo.com.my/season-2027", "label": "Malaysian Philharmonic Orchestra", "checked": "2026-12-25", "events": 31 }
+      ]
+    },
+    {
+      "name": "Dubai",
+      "country": "AE",
+      "lat": 25.2048,
+      "lng": 55.2708,
+      "radius_km": 35,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.coca-cola-arena.com/events", "label": "Coca-Cola Arena", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://alserkal.online/events", "label": "Alserkal Avenue", "checked": "2026-12-25", "events": 18 },
+        { "url": "https://www.dubaiopera.com/", "label": "Dubai Opera", "checked": "2026-12-25", "events": 8 },
+        { "url": "https://www.dwtc.com/en/", "label": "Dubai World Trade Centre", "checked": "2026-12-25", "events": 12 }
+      ]
+    },
+    {
+      "name": "Perth",
+      "country": "AU",
+      "lat": -31.9523,
+      "lng": 115.8613,
+      "radius_km": 30,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.artsculturetrust.wa.gov.au/whats-on/", "label": "Arts and Culture Trust WA", "checked": "2026-12-25", "events": 39 },
+        { "url": "https://visit.museum.wa.gov.au/boolabardip/whats-on", "label": "WA Museum Boola Bardip", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://www.visitfremantle.com.au/whats-on", "label": "Visit Fremantle", "checked": "2026-12-25", "events": 20 },
+        { "url": "https://artgallery.wa.gov.au/whats-on", "label": "Art Gallery of Western Australia", "checked": "2026-12-25", "events": 10 }
+      ]
+    },
+    {
+      "name": "Brisbane",
+      "country": "AU",
+      "lat": -27.4698,
+      "lng": 153.0251,
+      "radius_km": 25,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.visitsouthbank.com.au/whats-on", "label": "South Bank Brisbane", "checked": "2026-12-25", "events": 44 },
+        { "url": "https://www.qpac.com.au/whats-on", "label": "QPAC", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://thetivoli.com.au/events", "label": "The Tivoli", "checked": "2026-12-25", "events": 60 },
+        { "url": "https://brisbanepowerhouse.org/whats-on/", "label": "Brisbane Powerhouse", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Wellington",
+      "country": "NZ",
+      "lat": -41.2866,
+      "lng": 174.7756,
+      "radius_km": 20,
+      "language": "en",
+      "calendars": [
+        { "url": "https://www.wellingtonnz.com/visit/events", "label": "WellingtonNZ", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://www.tepapa.govt.nz/visit/events", "label": "Te Papa", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://bats.co.nz/whats-on/", "label": "BATS Theatre", "checked": "2026-12-25", "events": 35 },
+        { "url": "https://www.sanfran.co.nz/", "label": "San Fran", "checked": "2026-12-25", "events": 21 }
+      ]
+    },
+    {
+      "name": "Medellín",
+      "country": "CO",
+      "lat": 6.2442,
+      "lng": -75.5812,
+      "radius_km": 18,
+      "language": "es",
+      "calendars": [
+        { "url": "https://medellin.travel/eventos/", "label": "Medellín Travel", "checked": "2026-12-25", "events": 14 },
+        { "url": "https://casateatroelpoblado.com/", "label": "Casa Teatro El Poblado", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://daviarena.com/", "label": "DAVIarena", "checked": "2026-12-25", "events": 12 },
+        { "url": "https://www.elmamm.org/programacion/", "label": "Museo de Arte Moderno de Medellín", "checked": "2026-12-25", "events": 5 }
+      ]
+    },
+    {
+      "name": "Johannesburg",
+      "country": "ZA",
+      "lat": -26.2041,
+      "lng": 28.0473,
+      "radius_km": 35,
+      "language": "en",
+      "calendars": [
+        { "url": "https://whatsoninjoburg.com/live-events/", "label": "What's on in Joburg", "checked": "2026-12-25", "events": 94 },
+        { "url": "https://www.inyourpocket.com/johannesburg/events", "label": "Johannesburg In Your Pocket", "checked": "2026-12-25", "events": 7 },
+        { "url": "https://markettheatre.co.za/", "label": "Market Theatre", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://theatreonthesquare.co.za/upcoming-shows/", "label": "Theatre on the Square", "checked": "2026-12-25", "events": 6 }
+      ]
+    },
+    {
+      "name": "Eskilstuna",
+      "country": "SE",
+      "lat": 59.3713,
+      "lng": 16.5098,
+      "radius_km": 15,
+      "language": "sv",
+      "calendars": [
+        { "url": "https://evenemang.eskilstuna.se/evenemangsguiden/evenemangsguiden", "label": "Evenemang Eskilstuna", "checked": "2026-12-25", "events": 49 }
+      ]
+    },
+    {
+      "name": "Bratislava",
+      "country": "SK",
+      "lat": 48.1486,
+      "lng": 17.1077,
+      "radius_km": 15,
+      "language": "sk",
+      "calendars": [
+        { "url": "https://snd.sk/program", "label": "Slovenské národné divadlo", "checked": "2026-12-25", "events": 9 }
+      ]
+    }
+  ]
+}

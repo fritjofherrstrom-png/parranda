@@ -1,0 +1,264 @@
+"use strict";
+
+/**
+ * One event from many listings.
+ *
+ * First the sessions of one title at one venue in one source become one entry.
+ * Then entries of different sources are the same event when they share a day,
+ * their titles say the same, and nothing about place or time speaks against it.
+ * A fact missing in one listing is filled from another; the page linked is the
+ * venue's own when there is one.
+ */
+
+const { createHash } = require("node:crypto");
+const { haversineKm } = require("../candidates/area-intelligence");
+const { categoryOf, isLowInterest } = require("./categories");
+const { dateContext, findDates } = require("./event-dates");
+const { nameKey } = require("./venues");
+const { addDays, daysBetween } = require("./raw-event");
+
+const SAME_PLACE_KM = 0.4;
+// Two sources seldom put one house on the very same spot.
+const SAME_HOUSE_KM = 1.5;
+const TITLE_LIKENESS = 0.75;
+const LONG_RUN_SESSIONS = 14;
+// "1 January to 31 December" is said of a market held some Sundays. Without its
+// days it says nothing about today; what hangs or plays that long does.
+const VAGUE_RUN_DAYS = 180;
+const DAILY_FOR_LONG = new Set(["exhibition", "stage"]);
+// A stamp for the end of the day, not a time to be there.
+const END_OF_DAY = "23:30";
+// Whose page a visitor should land on: the house itself, then the listings.
+const LINK_RANK = { venue: 0, directory: 1, place: 1, tourism: 1, feed: 2, tickets: 3 };
+
+// "Sex 25 dez" and "31.12.2026" repeat a day the listing has as a fact.
+function isOnlyDate(text, reading) {
+  const [only, second] = findDates(text, reading);
+  return Boolean(only) && !second && only.at <= 5 && only.stop >= text.trim().length - 1;
+}
+
+// "Hamlet - Théâtre des Célestins - Lyon" at that theatre is "Hamlet": the
+// venue and the town have fields of their own.
+function shortTitle(title, venue, { towns, reading }) {
+  const venueName = nameKey(venue);
+  const isTail = (key) => towns.has(key) || (venueName.length > 4 && key.length > 4 && (venueName.includes(key) || key.includes(venueName)));
+  let text = title;
+  for (;;) {
+    const cut = /^(.*\S)(?:\s*[|,@·]\s*|\s+[–—-]\s+)([^|,@·]+?)$/u.exec(text);
+    if (!cut || !nameKey(cut[1]) || !(isTail(nameKey(cut[2])) || isOnlyDate(cut[2], reading))) return text;
+    text = cut[1];
+  }
+}
+
+function titleKey(title, venue) {
+  const venueName = nameKey(venue);
+  const key = nameKey(title);
+  return venueName.length > 4 ? key.replace(new RegExp(` (at|pa|i|im|in der|in|au|a la|a|en|no|na|v) ${venueName}$`, "u"), "") : key;
+}
+
+// Languages without spaces are compared by pairs of signs.
+function titleTokens(key) {
+  if (/[a-zа-яα-ω]/.test(key)) return new Set(key.split(" ").filter(Boolean));
+  const signs = [...key.replace(/ /g, "")];
+  return new Set(signs.length < 2 ? signs : signs.slice(1).map((sign, index) => signs[index] + sign));
+}
+
+function similarTitles(a, b) {
+  if (a.key === b.key) return true;
+  const smaller = Math.min(a.tokens.size, b.tokens.size);
+  const oneBegins = a.key.startsWith(b.key) || b.key.startsWith(a.key);
+  if (!oneBegins && smaller < TITLE_LIKENESS * Math.max(a.tokens.size, b.tokens.size)) return false;
+  let shared = 0;
+  for (const token of a.tokens) if (b.tokens.has(token)) shared += 1;
+  // "Malik Mike" and "Malik Mike - No Comment" are one show.
+  if (oneBegins && smaller >= 2 && shared === smaller) return true;
+  return shared >= 2 && shared / (a.tokens.size + b.tokens.size - shared) >= TITLE_LIKENESS;
+}
+
+// Words many houses share: "Sankt Johannes kyrka" and "Sankt Matteus kyrka" are
+// two churches.
+const COMMON_IN_VENUES = new Set(("the des les del della det den der die das and und och city sankt sankta saint sainte santa santo church chapel cathedral kyrka kyrkan kapell kirche kapelle kirke kirken kerk eglise chapelle iglesia igreja chiesa kirkko " +
+  "library bibliothek bibliotek biblioteket biblioteca bibliotheque bibliotheek kirjasto municipal municipale public opera national nacional nazionale " +
+  "theatre theater teater teatern teatro teatre auditorium auditorio concert konzerthaus konserthus konserthuset hall halle sala salle salen saal salong salon " +
+  "museum museu museo musee museet gallery galerie galleria galeria galleri centre center centro zentrum cultural culturel culturelle culturale kulturhus kulturhuset kulturhaus " +
+  "house park parken parque parc arena stadium club escola school ecole").split(" "));
+
+// One house under two names: every word of the shorter is in the longer, or
+// every word of it that tells one house from another.
+function similarVenues(a, b) {
+  if (a.venueKey.includes(b.venueKey) || b.venueKey.includes(a.venueKey)) return true;
+  const [left, right] = [a, b].map(({ venueKey }) => venueKey.split(" ").filter((word) => word.length > 2));
+  const isIn = (one, other) => one.length > 0 && one.every((word) => other.includes(word));
+  const telling = (words) => words.filter((word) => !COMMON_IN_VENUES.has(word) && !a.townWords.has(word));
+  return [[left, right], [telling(left), telling(right)]].some(([one, other]) => isIn(one, other) || isIn(other, one));
+}
+
+function occurrenceDays(event, from, to) {
+  if (event.dates) return event.dates.filter((date) => date >= from && date <= to);
+  const start = event.starts_on > from ? event.starts_on : from;
+  const last = event.ends_on || event.starts_on;
+  const end = last < to ? last : to;
+  const days = [];
+  for (let date = start; date <= end; date = addDays(date, 1)) days.push(date);
+  return days;
+}
+
+const tellingWords = ({ tokens }) => [...tokens].filter((word) => word.length > 3 || !/[a-zа-яα-ω]/.test(word)).length;
+
+function sameEvent(a, b) {
+  if (!a.days.some((date) => b.daySet.has(date)) || !similarTitles(a, b)) return false;
+  const km = a.point && b.point ? haversineKm(a.point, b.point) : null;
+  if (a.venueKey && b.venueKey) {
+    if (similarVenues(a, b)) return km === null || km <= SAME_HOUSE_KM;
+    if (km !== null) return km <= SAME_PLACE_KM;
+    // Midnight mass is at eleven in every church of the town.
+    return Boolean(a.time) && a.time === b.time && Math.min(tellingWords(a), tellingWords(b)) >= 3;
+  }
+  return !(km > SAME_PLACE_KM) && (!a.time || !b.time || a.time === b.time);
+}
+
+// Days with their clock times; an entry for a run without days has one of null.
+function entryOf({ event, source, point }, { from, to, ...names }) {
+  const title = shortTitle(event.title, event.venue, names);
+  const key = titleKey(title, event.venue) || event.title;
+  const days = occurrenceDays(event, from, to);
+  const severalDays = Boolean(event.dates || event.ends_on);
+  const time = severalDays && !event.end_time && event.time >= END_OF_DAY ? null : event.time;
+  return {
+    key, tokens: titleTokens(key), title, venue: event.venue, venueKey: nameKey(event.venue), townWords: names.townWords, address: event.address,
+    point, time, days, daySet: new Set(days), running: !event.dates && Boolean(event.ends_on),
+    times: days.map((date) => ({ date, time, end_time: event.end_time })),
+    sessions: event.dates || [event.starts_on], starts_on: event.starts_on, ends_on: event.dates?.at(-1) || event.ends_on,
+    shows: source.shows || null, url: event.url, price: event.price, categories: event.categories, year_inferred: event.year_inferred,
+    rank: LINK_RANK[source.kind] ?? 2, sources: [{ label: source.label, url: event.url, key: source.key, page: pageOf(event.url), host: new URL(event.url).hostname }],
+  };
+}
+
+function join(a, b) {
+  const [first, second] = b.rank < a.rank ? [b, a] : [a, b];
+  // Named sessions say more than a run from one day to another.
+  const dated = first.running === second.running ? [first, second] : [first, second].filter((entry) => !entry.running);
+  const sources = [...first.sources];
+  for (const source of second.sources) if (!sources.some((known) => known.key === source.key)) sources.push(source);
+  const days = [...new Set(dated.flatMap((entry) => entry.days))].sort();
+  const ends = dated.map((entry) => entry.ends_on || entry.sessions.at(-1)).sort();
+  // One page, two cards: the shorter name is the one without the dates in it.
+  const { title, key, tokens } = pageOf(first.url) === pageOf(second.url) && first.key.startsWith(second.key) ? second : first;
+  return {
+    ...first, title, key, tokens, venue: first.venue || second.venue, venueKey: first.venueKey || second.venueKey, address: first.address || second.address,
+    point: first.point || second.point, shows: first.shows || second.shows, time: first.time || second.time, price: first.price || second.price,
+    days, daySet: new Set(days), times: [first, second].flatMap((entry) => entry.times).filter(({ date }) => days.includes(date)),
+    running: dated.every((entry) => entry.running), sessions: [...new Set(dated.flatMap((entry) => entry.sessions))].sort(),
+    starts_on: dated.map((entry) => entry.starts_on).sort()[0], ends_on: ends.at(-1),
+    categories: [...new Set([...first.categories, ...second.categories])], year_inferred: first.year_inferred && second.year_inferred, sources,
+  };
+}
+
+/**
+ * The clock time to print: the earliest of the day. When the days in view do
+ * not share one, `times` says it for each day that has one.
+ */
+function clockTimes(times, days) {
+  const byDay = new Map(days.map((date) => [date, new Map()]));
+  for (const { date, time, end_time: end } of times) {
+    if (time) byDay.get(date).set(time, byDay.get(date).get(time) || end || null);
+  }
+  const first = [...byDay].map(([date, clocks]) => [date, [...clocks].sort(([a], [b]) => a.localeCompare(b))[0]]).filter(([, clock]) => clock);
+  if (!first.length) return { time: null, end_time: null, times: null };
+  const [, [time, end]] = first[0];
+  if (first.some(([, clock]) => clock[0] !== time)) {
+    return { time: null, end_time: null, times: Object.fromEntries(first.map(([date, clock]) => [date, { time: clock[0], end_time: clock[1] }])) };
+  }
+  return { time, end_time: first.every(([, clock]) => clock[1] === end) ? end : null, times: null };
+}
+
+function groupEntries(entries) {
+  const sameSource = new Map();
+  for (const entry of entries) {
+    const id = JSON.stringify([entry.sources[0].key, entry.key, entry.venueKey]);
+    sameSource.set(id, sameSource.has(id) ? join(sameSource.get(id), entry) : entry);
+  }
+  // Titles are alike when one begins with the other, or when they share three
+  // words in four: then one of the few rarest is shared too. Only those are
+  // compared, for "de" is in half of them.
+  const spread = new Map();
+  for (const { tokens } of sameSource.values()) for (const token of tokens) spread.set(token, (spread.get(token) || 0) + 1);
+  const groups = [];
+  const byWord = new Map(); // a word, "^beginning" or "=whole title" -> the groups that have it
+  for (const entry of [...sameSource.values()].sort((a, b) => a.rank - b.rank)) {
+    const words = [...entry.tokens];
+    const rarest = [...words].sort((a, b) => spread.get(a) - spread.get(b)).slice(0, words.length - Math.ceil(words.length * TITLE_LIKENESS) + 1);
+    const beginnings = words.map((_, index) => words.slice(0, index + 1).join(" "));
+    const whole = beginnings.at(-1);
+    const nearby = new Set([`^${whole}`, ...beginnings.map((text) => `=${text}`), ...rarest].flatMap((word) => [...(byWord.get(word) || [])]));
+    const match = [...nearby].find((group) => !sameList(group.entry, entry) && sameEvent(group.entry, entry));
+    const group = match || { entry };
+    if (match) match.entry = join(match.entry, entry);
+    else groups.push(group);
+    for (const word of [`=${whole}`, ...beginnings.map((text) => `^${text}`), ...words]) {
+      if (!byWord.has(word)) byWord.set(word, new Set());
+      byWord.get(word).add(group);
+    }
+  }
+  return groups.map((group) => group.entry);
+}
+
+// Two lists behind one source (ticket sellers in one agenda service) may hold
+// the same event; one site does not list it twice under two names, unless both
+// lead to the one page and one name begins with the other.
+const pageOf = (url) => url.split("#")[0];
+const sameList = (a, b) => {
+  const ownPage = (left, right) => left.page === right.page && (a.key.startsWith(b.key) || b.key.startsWith(a.key));
+  return a.sources.some((left) => b.sources.some((right) => left.key === right.key && !ownPage(left, right) && left.host === right.host));
+};
+
+const stableId = (text) => createHash("sha1").update(text).digest("hex").slice(0, 16);
+
+function toAnswer(entry, origin) {
+  const span = entry.running ? daysBetween(entry.starts_on, entry.ends_on) + 1 : entry.sessions.length;
+  const event = { title: entry.title, categories: entry.categories, venue: entry.venue, running: span > LONG_RUN_SESSIONS };
+  const category = categoryOf(event, entry.shows);
+  // Months of single days at a museum read as a run, though the days are known.
+  const running = entry.running || (entry.sessions.length > LONG_RUN_SESSIONS && (category === "exhibition" || !entry.time));
+  const distance = entry.point ? Math.round(haversineKm(origin, entry.point) * 10) / 10 : null;
+  return {
+    span,
+    vague: entry.running && span > VAGUE_RUN_DAYS && !DAILY_FOR_LONG.has(category),
+    low: isLowInterest(event),
+    event: {
+      id: stableId(`${entry.key}|${entry.venueKey}`), title: entry.title, category, kind: running ? "running" : "dated", days_named: !entry.running,
+      days: entry.days, starts_on: entry.starts_on, ends_on: entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(entry.times, entry.days),
+      venue: entry.venue, address: entry.address, lat: entry.point?.lat ?? null, lng: entry.point?.lng ?? null, distance_km: distance,
+      price: entry.price, url: entry.url, link_host: new URL(entry.url).hostname.replace(/^www\./, ""),
+      source_label: entry.sources[0].label, sources: entry.sources.map(({ label, url }) => ({ label, url })), year_inferred: entry.year_inferred,
+    },
+  };
+}
+
+// Few days before long runs, known kind before unknown, more sources, on the
+// map, and nearer. Story hours and courses come after everything else.
+function score({ event, span, low }) {
+  return (low ? -20 : 0) + (span <= 4 ? 4 : span <= 14 ? 2.5 : span <= 60 ? 1 : 0) + (event.category === "other" ? 0 : 3) +
+    Math.min(event.sources.length - 1, 3) + (event.distance_km === null ? 0 : 1.5 - Math.min(event.distance_km, 25) / 25);
+}
+
+/**
+ * listings: [{ event: RawEvent, source: { key, label, kind }, point }], all of
+ * them taking place between from and to. Returns ranked WhatsOnEvents.
+ */
+function mergeListings(listings, { from, to, origin, cityNames = [], language = null, today = from }) {
+  const reading = dateContext({ language, today });
+  const towns = new Set(cityNames.map(nameKey));
+  const townWords = new Set([...towns].flatMap((name) => name.split(" ")));
+  const entries = listings.map((listing) => entryOf(listing, { from, to, towns, townWords, reading })).filter((entry) => entry.days.length);
+  const answers = groupEntries(entries).map((entry) => toAnswer(entry, origin)).filter(({ vague }) => !vague);
+  answers.sort((a, b) => score(b) - score(a) || a.event.days[0].localeCompare(b.event.days[0]) || a.event.title.localeCompare(b.event.title));
+  const seen = new Map();
+  return answers.map(({ event }) => {
+    const count = seen.get(event.id) || 0;
+    seen.set(event.id, count + 1);
+    return count ? { ...event, id: `${event.id}-${count}` } : event;
+  });
+}
+
+module.exports = { mergeListings };
