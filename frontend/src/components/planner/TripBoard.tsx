@@ -163,8 +163,8 @@ export default function TripBoard({ t, lang, trip, entries, others, currentDate,
             {t("Använd samma val för de andra dagarna", "Use the same choices for the other days")}
           </button>
           {offer.keep.length > 0 && <p className="text-13 leading-snug text-parranda-ink-muted">
-            {t(`${capital(listed(offer.keep.map(name), "och"))} har dina egna ändringar och lämnas som ${offer.keep.length === 1 ? "den" : "de"} är.`,
-              `${capital(listed(offer.keep.map(name), "and"))} ${offer.keep.length === 1 ? "has" : "have"} your own changes and ${offer.keep.length === 1 ? "is left as it is" : "are left as they are"}.`)}
+            {t(`${capital(listed(offer.keep.map(name), "och"))} har du själv sparat eller ändrat och lämnas som ${offer.keep.length === 1 ? "den" : "de"} är.`,
+              `${capital(listed(offer.keep.map(name), "and"))} ${offer.keep.length === 1 ? "is a day you saved or changed yourself, and is left as it is" : "are days you saved or changed yourself, and are left as they are"}.`)}
           </p>}
         </div>
       )}

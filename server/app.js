@@ -38,6 +38,7 @@ const { normalizeUserIntents } = require("./candidates/intent-vocabulary");
 const {
   excludedCandidateSummary,
   parseExcludedCandidateIds,
+  DISMISSED_RECORDS,
   withoutExcludedCandidates,
 } = require("./planner/excluded-candidates");
 const { correctRecords, createOwnerCorrectionStore, withOwnerCorrections } = require("./planner/owner-corrections");
@@ -50,7 +51,7 @@ const {
 } = require("./planner/pinned-candidates");
 const { allocateTripSights } = require("./planner/trip-allocation");
 const { fromNow, isPlanned, localNow, parseTripDays, planOf } = require("./planner/trip-days");
-const { holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut } = require("./planner/visited-candidates");
+const { holding, parseVisitedCandidateIds, preferringUnvisited, samePlace, visitedToLeaveOut } = require("./planner/visited-candidates");
 const withoutVisited = (records, ids, heldIds) => { const out = visitedToLeaveOut(records, ids, heldIds); return records.filter(record => !out.has(String(record.id))); };
 const { parseRequestedDates } = require("./planner/requested-dates");
 const { normalizeDayEdit, normalizePreferencePriority } = require('../shared/planner-intent.mjs');
@@ -2547,8 +2548,10 @@ function buildApp({
       const nearbyCurated = requestedRhythm && isAgnosticEngineComposeRequested(request)
         ? nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds })
         : [];
+      // The catalog's names for places, also those it says are closed today.
+      const catalog = nearbyCurated.length && (tripDays || visitedCandidateIds.length) ? nearbyCuratedSupply({ configs: cityConfigs, anchor }) : [];
       // The same place in the map's records goes with the catalog's own.
-      visitedInCatalog.push(...nearbyCurated.filter(record => visitedCandidateIds.includes(String(record.id))));
+      visitedInCatalog.push(...catalog.filter(record => visitedCandidateIds.includes(String(record.id))));
       let curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
       if (lifecycle && curatedCandidates.length) {
         wholeSupplyLoader = withoutExcludedCandidates(
@@ -2573,19 +2576,27 @@ function buildApp({
       let tripSightIds = [];
       if (tripDays && isExternalCandidatesRequested(request) && typeof wholeSupplyLoader === "function") {
         try {
-          // The catalog's names for places, also those it says are closed today.
-          const catalog = nearbyCurated.length ? nearbyCuratedSupply({ configs: cityConfigs, anchor }) : [];
+          const supply = catalog.length || !isPlanned(tripDays) ? await wholeSupplyLoader(supplyRequest) : [];
+          // What has a day already, or was dismissed, also under the catalog's name for it.
+          const gone = new Set([...heldIds, ...visitedCandidateIds, ...excludedCandidateIds]);
+          if (catalog.length && Array.isArray(supply)) {
+            const twinsOf = records => catalog.filter(own => records.some(record => samePlace(record, own))).map(own => String(own.id));
+            const dismissed = new Set(twinsOf(supply[DISMISSED_RECORDS] || []));
+            const visitedTwins = twinsOf(supply.filter(record => visitedCandidateIds.includes(String(record?.id))));
+            for (const id of [...dismissed, ...visitedTwins, ...twinsOf(supply.filter(record => heldIds.has(String(record?.id))))]) gone.add(id);
+            curatedCandidates = withoutVisited(curatedCandidates.filter(record => !dismissed.has(String(record.id))), visitedTwins, heldIds);
+          }
           if (isPlanned(tripDays)) tripPlan = planOf(tripDays);
           else {
             const now = localNow(clock && typeof clock.now === "function" ? clock.now() : new Date().toISOString(),
               snapshotTimezone || (typeof timezoneOfCoordinates === "function" ? timezoneOfCoordinates(anchor.lat, anchor.lng) : null));
             const openInCatalog = new Map(catalog.length ? tripDays.map(({ date }) => [date, new Set(nearbyCuratedSupply({ configs: cityConfigs, anchor, date }).map(record => String(record.id)))]) : []);
             const reach = resolveAgnosticCandidateReachPolicy({ anchorMode: intake.mode, spatialScope, dayRhythm: requestedRhythm, preferences });
-            tripPlan = allocateTripSights({ records: await wholeSupplyLoader(supplyRequest), anchor, days: fromNow(tripDays, now),
+            tripPlan = allocateTripSights({ records: supply, anchor, days: fromNow(tripDays, now),
               preferences, dayRhythm: requestedRhythm, ...(reach ? { reachKm: reach.max_origin_distance_km } : {}),
-              excludedIds: excludedCandidateIds, heldIds: [...heldIds, ...visitedCandidateIds], catalog, catalogClosed: (id, date) => openInCatalog.get(date)?.has(id) === false });
+              excludedIds: excludedCandidateIds, heldIds: [...gone], catalog, catalogClosed: (id, date) => openInCatalog.get(date)?.has(id) === false });
           }
-          const free = id => !heldIds.has(id) && !visitedCandidateIds.includes(id) && !excludedCandidateIds.includes(id);
+          const free = id => !gone.has(id);
           tripSightIds = tripPlan.find(day => day.date === payload.dates[0]).sight_ids.filter(free);
           const othersSights = tripPlan.filter(day => day.date !== payload.dates[0]).flatMap(day => day.sight_ids)
             .filter(id => free(id) && !tripSightIds.includes(id));

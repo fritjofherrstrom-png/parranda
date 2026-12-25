@@ -1180,14 +1180,19 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           const plan = tripDays ? body?.trip_plan ?? null : null;
           const own = silent ? null : trip.ownDay(entry, plan);
           if (own) {
+            const baseline = undoBaselineRef.current;
             restoreEntry(own);
+            // Changed into a day the reader had planned before: the one it was comes back with Undo.
+            if (baseline && baseline.anchorKey !== null && baseline.anchorKey === anchorKey(anchor)) {
+              setDayChange({ previous: baseline.entry, previousShare: baseline.share, summary: describeDayChange(baseline.entry, own, { trigger: baseline.trigger ?? null }) });
+            }
             writeLS(LAST_KEY, own);
             trip.run();
             return;
           }
           rememberDay(entry, plan);
           trip.run();
-        } else trip.missed(effectiveDateIso, resolvedInterestAttempt);
+        } else trip.missed(effectiveDateIso, resolvedInterestAttempt, anchor.coords ? {} : anchor);
         if (!silent) {
           setRestoredAt(null);
           setNavigationCapturedAt(null);
@@ -2940,7 +2945,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   function openTripDay(dateIso: string) {
     const entry = trip.entryOf(dateIso);
     if (!entry) return;
-    if (entry.id !== lastEntryRef.current?.id || dayIsStale || publicReference) {
+    if (entry.id !== lastEntryRef.current?.id || entry.savedAt !== lastEntryRef.current.savedAt || dayIsStale || publicReference) {
       restoreEntry(entry, false, trip.isFresh(entry) && !trip.isPast(dateIso) ? "trip" : "saved");
       writeLS(LAST_KEY, entry);
       setExpandedStopKey(null);
@@ -3868,7 +3873,10 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           onOpen={openTripDay}
           onRetry={trip.retry}
           isPast={trip.isPast}
-          onRemove={(id) => trip.makeRoom(id, isUndoableDay(lastEntryRef.current) ? lastEntryRef.current : null)}
+          onRemove={(id) => {
+            const own = trip.makeRoom(id, isUndoableDay(lastEntryRef.current) ? lastEntryRef.current : null);
+            if (own) { restoreEntry(own); writeLS(LAST_KEY, own); }
+          }}
           onApply={(dates) => { if (lastEntryRef.current) trip.applyToOthers(lastEntryRef.current, dates); }}
         />
       )}

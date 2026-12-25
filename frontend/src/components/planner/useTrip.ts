@@ -49,6 +49,7 @@ export function useTrip({ lang, busy, onStored, onLive }: {
     now.current.onStored(saved);
   };
   const fresh = (entry: SavedEntry) => `${entry.id} ${entry.savedAt}`;
+  const stored = (id: string | null | undefined) => readSavedDays(store()).find((entry) => entry?.id === id) ?? null;
   const stop = () => { runRef.current?.abort(); runRef.current = null; setBuilding(null); setRunning(false); };
   const current = () => (idRef.current ? readTrip(store(), idRef.current) : null);
   const asked = () => current() ?? waitingRef.current ?? unplacedRef.current;
@@ -129,15 +130,21 @@ export function useTrip({ lang, busy, onStored, onLive }: {
       refresh();
       return readTrip(store(), trip.id) ?? trip;
     },
-    /** There is room now: the trip that waited, with the day already on screen. */
-    makeRoom(id: string, onScreen: SavedEntry | null) {
+    /** There is room now: the trip that waited, with the day already on screen, or the reader's own day to show instead of it. */
+    makeRoom(id: string, onScreen: SavedEntry | null): SavedEntry | null {
       const waiting = waitingRef.current;
-      if (!removeTrip(store(), id)) { setProblem("unsaved"); return; }
+      if (!removeTrip(store(), id)) { setProblem("unsaved"); return null; }
+      let stands: SavedEntry | null = null;
       if (waiting && start(waiting)) {
-        setProblem(onScreen && current()?.days.some((day) => day.dateIso === onScreen.dateIso && !day.entryId) && !putTripDay(store(), waiting.id, onScreen) ? "unsaved" : null);
+        const slot = onScreen && current()?.days.find((day) => day.dateIso === onScreen.dateIso);
+        if (onScreen && slot) {
+          stands = slot.entryId ? stored(slot.entryId) : putTripDay(store(), waiting.id, onScreen);
+          setProblem(stands ? null : "unsaved");
+        }
         run();
       }
       refresh();
+      return stands && onScreen && fresh(stands) !== fresh(onScreen) ? stands : null;
     },
     /** The trip the day now on screen belongs to, if any. */
     follow(entry: SavedEntry | null) {
@@ -172,14 +179,22 @@ export function useTrip({ lang, busy, onStored, onLive }: {
       settle(entry);
       const trip = current();
       const slot = trip?.days.find((day) => day.dateIso === entry.dateIso);
-      if (!trip || !slot || slot.entryId) return null;
-      adoptSavedDays(store(), trip.id, entry);
-      if (plan) putTripPlan(store(), trip.id, plan);
-      const id = current()?.days.find((day) => day.dateIso === entry.dateIso)?.entryId;
-      return readSavedDays(store()).find((stored) => stored?.id === id) ?? null;
+      if (!trip || !slot || slot.entryId === entry.id) return null;
+      if (!slot.entryId) adoptSavedDays(store(), trip.id);
+      const adopted = slot.entryId ? null : stored(current()?.days.find((day) => day.dateIso === entry.dateIso)?.entryId);
+      const own = adopted ?? (stored(entry.id) && putTripDay(store(), trip.id, entry));
+      if (own && plan) putTripPlan(store(), trip.id, plan);
+      return own;
     },
     /** The day on screen could not be built. A trip without a place, or a single day, is no trip. */
-    missed(dateIso: string, resolved: boolean) {
+    missed(dateIso: string, resolved: boolean, at: { place?: string; placeRef?: string | null; selectionLabel?: string } = {}) {
+      const unplaced = unplacedRef.current;
+      if (resolved && at.place && unplaced?.days.some((day) => day.dateIso === dateIso)) {
+        // The place is known now, only this day of it is not.
+        start({ ...unplaced, place: at.place, placeRef: at.placeRef ?? null, placeLabel: at.selectionLabel ?? null });
+        refresh();
+        if (current()?.days.some((day) => day.dateIso === dateIso && day.entryId)) run();
+      }
       const trip = current();
       const day = trip?.days.find((candidate) => candidate.dateIso === dateIso);
       if (!trip || !day || day.entryId) return;

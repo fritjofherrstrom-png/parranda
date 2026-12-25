@@ -86,27 +86,42 @@ export const markTripDay = (storage, id, dateIso, marks) =>
 
 const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const lower = (text) => String(text || "").trim().toLowerCase();
-const sameTown = (trip, entry) => Boolean(trip.placeRef && trip.placeRef === entry.inputs?.placeRef) || lower(entry.place) === lower(trip.place) ||
-  savedEntryAnchorKey(entry) === savedEntryAnchorKey({ inputs: { mode: "typed", place: trip.place, placeLabel: trip.placeLabel } });
+/** Two towns can share a typed name: the place found for each decides where it is known. */
+function sameTown(trip, entry) {
+  const own = validPlaceRef(entry.inputs?.placeRef);
+  if (trip.placeRef && trip.placeRef === own) return true;
+  const sameAnchor = savedEntryAnchorKey(entry) === savedEntryAnchorKey({ inputs: { mode: "typed", place: trip.place, placeLabel: trip.placeLabel } });
+  if (trip.placeLabel && entry.inputs?.placeLabel) return sameAnchor;
+  return !(trip.placeRef && own) && (sameAnchor || lower(entry.place) === lower(trip.place));
+}
+
+/** Was this stored day the reader's before any trip pointed at it? */
+const isOwn = (trips, entryId) => {
+  const slots = trips.flatMap((trip) => trip.days).filter((day) => day.entryId === entryId);
+  return !slots.length || slots.some((day) => day.own);
+};
+const slotOf = ({ dateIso, dayWindow, sightIds }, entryId, own) => ({ dateIso, dayWindow, ...(sightIds ? { sightIds } : {}), entryId, ...(own ? { own: true } : {}) });
 
 /**
- * A day the reader had already planned here, for the same date, hours and
- * choices, is the trip's day of that date. It stays the reader's own: it goes
- * back to the saved days when the trip is removed. `made` is a new day about to
- * be stored: the one under its id would be lost.
+ * A day already planned here, for the same date, hours and choices, is the
+ * trip's day of that date. The reader's own stays theirs: it goes back to the
+ * saved days when the trip is removed. A day of another trip is shared.
  */
-export function adoptSavedDays(storage, id, made = null) {
+export function adoptSavedDays(storage, id) {
   const trips = readTrips(storage), saved = readSavedDays(storage);
   const trip = trips.find((candidate) => candidate.id === id);
   if (!trip) return false;
-  const held = pointed(trips);
-  const days = trip.days.map((day) => {
-    const own = day.entryId ? null : saved.find((entry) => entry?.dateIso === day.dateIso && !held.has(entry.id) && isComposedEntry(entry) && entry.inputs?.mode !== "near_me" &&
-      (sameTown(trip, entry) || entry.id === made?.id) && sameAsk(entry.inputs, trip.ask) && sameJson(normalizeDayWindow(entry.inputs?.dayWindow), day.dayWindow));
-    return own ? { dateIso: day.dateIso, dayWindow: day.dayWindow, entryId: own.id, own: true } : day;
-  });
-  return !days.some((day, index) => day !== trip.days[index]) || write(storage, TRIPS_KEY, trips.map((candidate) => candidate === trip ? { ...trip, days } : candidate));
+  let next = trip;
+  for (const [index, day] of trip.days.entries()) {
+    const found = day.entryId ? null : saved.find((entry) => entry?.dateIso === day.dateIso && isComposedEntry(entry) && entry.inputs?.mode !== "near_me" &&
+      sameTown(next, entry) && sameAsk(entry.inputs, trip.ask) && sameJson(normalizeDayWindow(entry.inputs?.dayWindow), day.dayWindow));
+    // Its place is the trip's from here on, for the days still to be built.
+    if (found) next = { ...placedBy(next, found), days: next.days.map((other, at) => at === index ? slotOf(day, found.id, isOwn(trips, found.id)) : other) };
+  }
+  return next === trip || write(storage, TRIPS_KEY, trips.map((candidate) => candidate === trip ? next : candidate));
 }
+
+const placedBy = (trip, entry) => ({ ...trip, placeLabel: trip.placeLabel ?? entry.inputs?.placeLabel ?? null, placeRef: trip.placeRef ?? validPlaceRef(entry.inputs?.placeRef) });
 
 /** The same trip asked for on a later day: the one here, with its days that have passed. */
 export function resumedTrip(storage, asked, now = new Date()) {
@@ -120,31 +135,38 @@ export function resumedTrip(storage, asked, now = new Date()) {
 }
 
 /**
- * Put a finished day in the trip. The day first, then what points at it: if the
- * device runs out of room in between, the trip still names the day it had.
+ * Put a finished day in the trip, and say which day now stands there (null when
+ * it could not be written). A stored day the trip does not point at is the
+ * reader's own or another trip's: it is never written over, and stands instead.
+ * The day first, then what points at it: if the device runs out of room in
+ * between, the trip still names the day it had.
  */
 export function putTripDay(storage, id, entry) {
   const trips = readTrips(storage);
   const trip = trips.find((candidate) => candidate.id === id);
   const slot = trip?.days.find((day) => day.dateIso === entry?.dateIso);
-  if (!slot || !(isComposedEntry(entry) || isEditedEmptyEntry(entry))) return false;
+  if (!slot || !(isComposedEntry(entry) || isEditedEmptyEntry(entry))) return null;
   const saved = readSavedDays(storage);
   const known = saved.find((other) => other?.id === entry.id);
+  const mine = slot.entryId === entry.id;
+  const stands = known && !mine ? known : entry;
   // The day it was, with its Live answer added: what it still waits for stands.
-  const sameDay = known && slot.entryId === entry.id && known.savedAt === entry.savedAt && sameJson(known.commitments, entry.commitments);
+  const sameDay = known && mine && known.savedAt === entry.savedAt && sameJson(known.commitments, entry.commitments);
+  const waits = sameDay ? { ...(slot.miss ? { miss: slot.miss } : {}), ...(slot.again ? { again: true } : {}) } : {};
+  const own = mine ? slot.own : Boolean(known) && isOwn(trips, entry.id);
   // In its old place in the list, or first when new.
-  const placed = known ? saved.map((other) => other?.id === entry.id ? entry : other) : [entry, ...saved];
-  const nextTrips = trips.map((candidate) => candidate.id !== id ? candidate : {
-    ...changeDay(candidate, entry.dateIso, ({ miss, again, ...day }) => ({ ...day, ...(sameDay && miss ? { miss } : {}), ...(sameDay && again ? { again } : {}), entryId: entry.id, dayWindow: normalizeDayWindow(entry.inputs?.dayWindow) })),
-    placeLabel: candidate.placeLabel ?? entry.inputs?.placeLabel ?? null, placeRef: candidate.placeRef ?? validPlaceRef(entry.inputs?.placeRef),
-  });
+  const placed = known ? saved.map((other) => other?.id === entry.id ? stands : other) : [entry, ...saved];
+  const nextTrips = trips.map((candidate) => candidate !== trip ? candidate : placedBy(
+    changeDay(candidate, entry.dateIso, (day) => ({ ...slotOf(day, stands.id, own), ...waits, dayWindow: normalizeDayWindow(stands.inputs?.dayWindow) })), stands));
   const held = pointed(nextTrips);
-  // Choices are part of a day's identity: a changed day is a new one, and the one it replaced goes.
-  const kept = placed.filter((other) => other && (other.id !== slot.entryId || held.has(other.id)));
-  if (!write(storage, SAVED_KEY, capSaved(kept, nextTrips))) return false;
-  if (write(storage, TRIPS_KEY, nextTrips)) return true;
-  write(storage, SAVED_KEY, saved);
-  return false;
+  // Choices are part of a day's identity: a changed day is a new one, and the
+  // one it replaced goes, unless the reader had saved it before the trip.
+  const kept = placed.filter((other) => other && (other.id !== slot.entryId || slot.own || held.has(other.id)));
+  if (!write(storage, SAVED_KEY, capSaved(kept, nextTrips))) return null;
+  if (!write(storage, TRIPS_KEY, nextTrips)) { write(storage, SAVED_KEY, saved); return null; }
+  // Only now is it known which place this is: other days may be planned there already.
+  if (!trip.placeLabel && stands.inputs?.placeLabel) adoptSavedDays(storage, id);
+  return stands;
 }
 
 /** The sights the server gave each day still to be built. */
@@ -200,7 +222,8 @@ export const hasOwnChoices = (entry) => Boolean(entry && (entry.inputs?.dayEdit 
 export function daysToChange(trip, savedDays, entry, now = new Date()) {
   const rows = trip.days.map((day, index) => ({ day, entry: tripEntries(trip, savedDays)[index] }))
     .filter((row) => row.day.dateIso !== entry.dateIso && comes(row.day, now) && !(row.entry && sameAsk(row.entry.inputs, entry.inputs)));
-  return { change: rows.filter((row) => !hasOwnChoices(row.entry)).map((row) => row.day.dateIso), keep: rows.filter((row) => hasOwnChoices(row.entry)).map((row) => row.day.dateIso) };
+  const stays = (row) => Boolean(row.day.own) || hasOwnChoices(row.entry);
+  return { change: rows.filter((row) => !stays(row)).map((row) => row.day.dateIso), keep: rows.filter(stays).map((row) => row.day.dateIso) };
 }
 
 /** The same choices for the other days: they are built again, and stay as they are until then. */

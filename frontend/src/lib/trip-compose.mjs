@@ -7,7 +7,7 @@
  * trip (trip-store) and says when something changed.
  */
 import { buildAnywherePayload } from "./anywhere-payload.mjs";
-import { buildSavedEntry, savedEntryId } from "./anywhere-storage.mjs";
+import { buildSavedEntry, savedEntryAnchorKey, savedEntryId } from "./anywhere-storage.mjs";
 import { buildCommitmentSnapshot, readCommitmentSnapshot } from "./commitment-snapshot.mjs";
 import { scopeLiveChoices } from "./live-stop-choice.mjs";
 import { composeServiceRefusal } from "./compose-service-refusal.mjs";
@@ -24,6 +24,14 @@ const BUSY_TRIES = 8;
 
 export const stopsOf = (entry) => entry?.safeResponse?.days?.[0]?.primary_route?.main_stops ?? [];
 
+/** The other days here. The trip's own day of a date counts before any other version of it. */
+function daysBeside(trip, savedDays, { anchorKey: key, dateIso }) {
+  const own = tripEntries(trip, savedDays).filter((entry) => entry && entry.dateIso !== dateIso);
+  const dates = new Set(own.map((entry) => entry.dateIso));
+  return [...own.filter((entry) => stopsOf(entry).length), ...otherDaysHere(savedDays, { anchorKey: key, dateIso }).filter((entry) => !dates.has(entry.dateIso))]
+    .sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+}
+
 /**
  * One day of the trip, asked for as the day on screen is.
  * `pin` adds a place the reader moves here; `from` is the day it joins.
@@ -37,9 +45,10 @@ export async function composeTripDay({ trip, dateIso, savedDays, lang, decision,
   const ask = from?.inputs ?? trip.ask;
   const place = trip.placeLabel || trip.place;
   const anchor = anchorKey({ place: trip.place, selectionLabel: trip.placeLabel });
-  const held = from ? readCommitmentSnapshot(from.commitments, { anchorKey: anchor, dayKey: from.id }) : null;
+  const held = from ? readCommitmentSnapshot(from.commitments, { anchorKey: savedEntryAnchorKey(from), dayKey: from.id }) : null;
   const ledger = { ...(held?.applies ? held.entries : {}), ...(pin ? { [pin.id]: { kind: "pin", label: pin.label } } : {}) };
   const choices = scopeLiveChoices(ledger, dateIso);
+  const otherDays = daysBeside(trip, others, { anchorKey: anchor, dateIso });
   const dayEdit = from?.inputs?.dayEdit ? normalizeDayEdit(pin ? dayEditWithPlace(from.inputs.dayEdit, pin.id) : from.inputs.dayEdit) : null;
   const dayWindow = from ? from.inputs?.dayWindow ?? null : slot.dayWindow;
   const payload = buildAnywherePayload({
@@ -48,7 +57,7 @@ export async function composeTripDay({ trip, dateIso, savedDays, lang, decision,
     excludedCandidateIds: [...new Set([...choices.excludedIds, ...(dayEdit ? [dayEdit.candidate_id, ...dayEdit.removed_candidate_ids] : [])])].filter((id) => !id.startsWith("live:")),
     pinnedCandidateIds: choices.pinnedIds.filter((id) => !id.startsWith("live:")),
     liveEventChoices: choices.liveEventChoices,
-    visitedCandidateIds: plannedPlaceIds(otherDaysHere(others, { anchorKey: anchor, dateIso })),
+    visitedCandidateIds: plannedPlaceIds(otherDays),
   });
   const tripDays = dayEdit || !sameAsk(ask, trip.ask) ? null : tripDaysField(trip, dateIso, now());
   let response, body;
@@ -70,7 +79,7 @@ export async function composeTripDay({ trip, dateIso, savedDays, lang, decision,
   const safeResponse = decision.safeResponseFor(taken.body, classification);
   const ids = stopsOf({ safeResponse }).map((stop) => String(stop?.id ?? ""));
   const persistedEdit = dayEdit ? normalizeDayEdit({ ...dayEdit, action: "remove", retained_candidate_ids: ids, target_stop_count: ids.length, replacement_preference: null }) : null;
-  const avoided = otherDaysHere(others, { anchorKey: anchor, dateIso }).map((day) => day.dateIso);
+  const avoided = otherDays.map((day) => day.dateIso);
   const inputs = { city: null, place: trip.place, placeRef: trip.placeRef, placeLabel: trip.placeLabel ?? undefined, mode: "typed", walkKey: ask.walkKey,
     selected: [...ask.selected], preferencePriority: ask.preferencePriority, dayEdit: persistedEdit, intentMode: null,
     ...(dayWindow ? { dayWindow } : {}), ...(avoided.length ? { avoidedDates: avoided } : {}) };
@@ -140,7 +149,10 @@ export async function buildTrip({ storage, tripId, lang, decision, foodNeeds, si
     // A change to the day ends its wait, also one its id does not show, such as a kept place.
     if (!slot || slot.entryId !== (before?.id ?? next.entryId) || Boolean(slot.again) !== Boolean(next.again) || !sameAsk(now_.ask, trip.ask)) { onChange({}); continue; }
     if (answer.plan) putTripPlan(storage, tripId, answer.plan);
-    if (!putTripDay(storage, tripId, answer.entry)) return "unsaved";
+    const stands = putTripDay(storage, tripId, answer.entry);
+    if (!stands) return "unsaved";
+    // Already planned there by the reader: that day it is.
+    if (stands !== answer.entry) { onChange({}); continue; }
     onChange({ built: answer.entry });
     if (answer.live && answer.entry.safeResponse?.live_events?.pending === true) {
       followTripLive({ storage, tripId, entry: answer.entry, capability: answer.live, signal, onChange, ...(follow ? { follow } : {}) });

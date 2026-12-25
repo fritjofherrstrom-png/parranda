@@ -83,12 +83,13 @@ function knownSights({ records, anchor, days, preferences, reachKm, excludedIds,
   for (const record of records.filter(record => record && record.id != null && significanceRank(record.significance)).sort(byWeight)) {
     if (excluded.has(String(record.id)) || taken.has(String(record.id)) || !(distanceKm(anchor, record) <= reachKm)) continue;
     if (evaluateOperationalViability({ candidate: record }).route_eligible === false || !matchesPreferenceFocus(record, preferences)) continue;
-    if (sights.some(sight => samePlace(sight.record, record)) || elsewhere.some(other => samePlace(other, record))) continue;
     // Named as the day will name it: the catalog's record stands for the map's.
     const own = catalog.find(other => samePlace(other, record));
+    const id = String((own || record).id);
+    if (sights.some(sight => sight.id === id || samePlace(sight.record, record)) || elsewhere.some(other => samePlace(other, record))) continue;
     const closed = days.map(day => closedOn(record, day) || Boolean(own && catalogClosed(String(own.id), day.date)));
     if (closed.every(Boolean)) continue;
-    sights.push({ record, id: String((own || record).id), rank: significanceRank(record.significance), closed, lat: record.lat, lng: record.lng });
+    sights.push({ record, id, rank: significanceRank(record.significance), closed, lat: record.lat, lng: record.lng });
   }
   return sights;
 }

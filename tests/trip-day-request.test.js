@@ -188,3 +188,28 @@ test("where a city has its own catalog, the share-out speaks of its places by th
   const closed = plan.flatMap(day => { const open = new Set(nearbyCuratedSupply({ configs: cityConfigs, anchor: at, date: day.date }).map(row => row.id)); return day.sight_ids.filter(id => !open.has(id)); });
   assert.deepEqual(closed, [], 'none on a weekday the catalog says it is closed');
 });
+
+test("one place is one place, under the map's name and the catalog's", async t => {
+  const { cityConfigs } = require('../server/cities');
+  const { nearbyCuratedSupply } = require('../server/planner/nearby-curated-supply');
+  const at = { lat: 41.8986, lng: 12.4769 };
+  const all = nearbyCuratedSupply({ configs: cityConfigs, anchor: at });
+  const twin = (row, extra = {}) => record(`osm-${row.id}`, row.type, 0, { name: row.name || row.label, lat: row.lat, lng: row.lng, ...extra });
+  const catalog = all.filter(row => row.type === 'museum' || row.type === 'church').slice(0, 14);
+  const others = Array.from({ length: 6 }, (_, i) => record(`museum-${i}`, 'museum', 0, { lat: at.lat + i * 0.0008, lng: at.lng + 0.001 }));
+  const { ask } = await app(t, [...catalog.map((row, i) => twin(row, { significance: { languages: 60 - i, source: 'wikipedia' } })), ...others], at);
+  const names = id => [id, `osm-${id}`];
+  const holds = (reply, id) => idsOf(reply).filter(other => names(id).includes(other));
+  // Seen on Sunday, and closed on Monday: not offered as the map's museum instead.
+  const open = date => new Set(nearbyCuratedSupply({ configs: cityConfigs, anchor: at, date }).map(row => row.id));
+  const shut = catalog.filter(row => row.type === 'museum' && !open(DATES[2]).has(row.id));
+  assert.ok(shut.length);
+  for (const { id } of shut) for (const extra of [{}, { trip_days: DATES.slice(2).map(date => ({ date })) }]) {
+    assert.deepEqual(holds(await ask(DATES[2], { ...extra, visited_candidate_ids: [id] }), id), [], `${id} ${Object.keys(extra)}`);
+  }
+  // Used or dismissed as the map's place, and still in the plan as the catalog's.
+  for (const { id } of catalog.filter(row => open(DATES[1]).has(row.id)).slice(0, 6)) for (const field of ['visited_candidate_ids', 'excluded_candidate_ids']) {
+    const trip_days = [{ date: DATES[1], sight_ids: [id] }, { date: DATES[2], sight_ids: [] }];
+    assert.deepEqual(holds(await ask(DATES[1], { trip_days, [field]: [`osm-${id}`] }), id), [], `${id} ${field}`);
+  }
+});

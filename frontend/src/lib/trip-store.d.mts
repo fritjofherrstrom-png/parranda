@@ -31,11 +31,11 @@ export declare function tripOfEntry(trips: Trip[], entryId: string | null | unde
 export declare function tripEntries(trip: Trip, savedDays: SavedEntry[]): (SavedEntry | null)[];
 export declare function capSaved(list: SavedEntry[], trips: Trip[]): SavedEntry[];
 export declare function addTrip(storage: Store, trip: Trip): "saved" | "full" | "failed";
-export declare function adoptSavedDays(storage: Store, id: string, made?: SavedEntry | null): boolean;
+export declare function adoptSavedDays(storage: Store, id: string): boolean;
 export declare function resumedTrip(storage: Store, asked: Trip, now?: Date): Trip | null;
 export declare function updateTrip(storage: Store, id: string, change: (trip: Trip) => Trip): boolean;
 export declare function markTripDay(storage: Store, id: string, dateIso: string, marks: Partial<TripDay>): boolean;
-export declare function putTripDay(storage: Store, id: string, entry: SavedEntry): boolean;
+export declare function putTripDay(storage: Store, id: string, entry: SavedEntry): SavedEntry | null;
 export declare function putTripPlan(storage: Store, id: string, plan: any): boolean;
 export declare function removeTrip(storage: Store, id: string): boolean;
 export declare function forgetTripEntry(storage: Store, entryId: string): boolean;

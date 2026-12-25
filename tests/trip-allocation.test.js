@@ -85,3 +85,11 @@ test('an evening is not given a museum that states no hours, and what was dismis
   assert.ok(named.includes('c1') && !named.includes('w1'));
   assert.ok(!share([...west, ...east], { catalog, excludedIds: ['c1'] }).flatMap(day => day.sight_ids).some(id => id === 'c1' || id === 'w1'));
 });
+
+test('two records that are one place in the catalog are one sight', () => {
+  const named = (id, north) => ({ ...west[0], id, name: 'Saint Cecilia', lat: west[0].lat + north });
+  const catalog = [{ ...named('cecilia', 0) }];
+  const ids = share([named('north', 0.0012), named('south', -0.0012), ...west.slice(1), ...east], { catalog }).flatMap(day => day.sight_ids);
+  assert.equal(ids.filter(id => id === 'cecilia').length, 1);
+  assert.equal(new Set(ids).size, ids.length);
+});
