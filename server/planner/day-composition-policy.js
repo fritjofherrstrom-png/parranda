@@ -100,17 +100,21 @@ function missedFoodNeeds(entries, pool) {
 
 function selectBalancedDay({ rankedCandidates = [], selected = [], preferences = [],
   preferencePriority = [], pinnedIds = [], mealContext = null, mealSpacing = false,
-  preferFirstChoice = false, ...context } = {}) {
+  preferFirstChoice = false, tripSightIds = [], ...context } = {}) {
   const requested = normalizeUserIntents(preferences).intents;
   context = { ...context, openSpineRoles: spineRolesHeldByFame(rankedCandidates) };
   const priority = canonicalPriority(preferencePriority, preferences);
   const timedFood = priority[0] === 'food' && createMealOrderPolicy(rankedCandidates.map(({ item }) => item), mealContext);
-  if ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food') && !requested.includes('coffee'))) return selected;
+  if (!tripSightIds.length && ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food') && !requested.includes('coffee')))) return selected;
   // Exhaustive set evaluation is deliberately bounded to the same 12-place
   // reservoir as the existing chooser, not factorial route-order search.
   const unique = new Map();
   for (const entry of rankedCandidates) if (!unique.has(entry.item.id)) unique.set(entry.item.id, entry);
   const pool = buildAgnosticEvaluationPool({ rankedCandidates, requestedPreferences: preferences });
+  // The sights a trip shared out to this day (trip-allocation.js) are weighed
+  // even when the day's own ranking left them out of the bounded pool.
+  for (const id of tripSightIds) if (unique.has(id) && !pool.some(({ item }) => item.id === id)) pool.push(unique.get(id));
+  const tripSights = new Set(tripSightIds.filter(id => pool.some(({ item }) => item.id === id)));
   const count = Math.min(selected.length, pool.length, 6);
   if (!count) return selected;
   const meals = priority[0] === 'food' ? createMealOrderPolicy(pool.map(({ item }) => item), mealContext) : null;
@@ -185,7 +189,11 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // hours nobody states most likely is not. After coverage, before the rest.
     const shut = lateSights ? [-lateSights(entries.map(({ item }) => item))] : [];
     const needs = [-missedFoodNeeds(entries, pool)];
-    return { entries, diagnostics, lead, needs, shut, tail, key: entries.map(({ item }) => item.id).sort().join('|') };
+    // On a trip: after what was asked for, and a table where food was, the
+    // sights that belong to this day; then the shorter of two like days.
+    const trip = tripSights.size ? [-misfed, entries.filter(({ item }) => tripSights.has(item.id)).length] : [];
+    if (tripSights.size) tail.unshift(-Math.round(diagnostics.estimated_km * 2));
+    return { entries, diagnostics, lead, needs, trip, shut, tail, key: entries.map(({ item }) => item.id).sort().join('|') };
   };
   const evaluated = Array.from(subsets(pool, count), evaluate).filter(Boolean);
   const bestOf = (scoreOf, candidates) => candidates.reduce((best, entry) => {
@@ -205,9 +213,9 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // Two stops at one address never buy that spine either; coverage, also
   // partial, and avoiding a third meal are still worth them. A chosen walking
   // distance also comes first: there the pair keeps its later place in lead.
-  const neutral = ({ lead, needs, shut, tail, entries, diagnostics }) => [
-    ...(context.targetKm > 0 ? [lead[0], ...needs, ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
-      : [lead[0], ...needs, lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
+  const neutral = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [
+    ...(context.targetKm > 0 ? [lead[0], ...trip, ...needs, ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
+      : [lead[0], ...trip, ...needs, lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
     utilityOf(entries, () => 1), ...tail];
   if (!priority.length) return pick(neutral)?.entries.map(({ item }) => item) ?? selected;
   // Within this bounded pool, protect the first-ranked interest's exact count
@@ -217,7 +225,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   const unranked = requested.includes('food') ? pick(neutral)?.entries
     : selected.map(item => unique.get(item.id) || { item, score: 0 });
   const floor = unranked && ranked.length ? hitsOf(ranked[0], unranked) : 0;
-  const score = ({ lead, needs, shut, tail, entries, diagnostics }) => [lead[0], ...needs,
+  const score = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [lead[0], ...trip, ...needs,
     !ranked.length || hitsOf(ranked[0], entries) >= floor ? 1 : 0, lead[1], ...shut, ...lead.slice(2),
     ...(meals ? meals.scoreSet(entries.map(({ item }) => item)) : []),
     utilityOf(entries, intent => weights.get(intent)), diagnostics.spine_role_count, ...tail];

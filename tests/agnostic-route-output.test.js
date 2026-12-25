@@ -317,7 +317,7 @@ test("the capacity reservoir is built with the same commitments as the base one"
   for (const site of capacitySites) {
     assert.match(
       site.slice(0, 400),
-      /pinnedIds: Array\.isArray\(pinnedStopIds\) \? pinnedStopIds : \[\],/,
+      /pinnedIds: Array\.isArray\(pinnedStopIds\) \? \[\.\.\.pinnedStopIds, \.\.\.tripSightIds\] : tripSightIds,/,
     );
   }
   // The repair decision must see the SAME pin set the finalisation ran with,

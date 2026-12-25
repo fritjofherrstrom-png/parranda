@@ -97,6 +97,8 @@ function buildAgnosticEngineCityConfig({
   preferFirstChoice = false,
   dayEdit = null,
   reservedLiveStopCount = 0,
+  // Known sights this day of a trip should hold when it can (trip-allocation.js).
+  tripSightIds = [],
   mealContext = null,
   // Only for the meal-spacing recomposition, judged on its final route.
   mealSpacing = false,
@@ -150,6 +152,7 @@ function buildAgnosticEngineCityConfig({
     // not the public request payload, so callers cannot promote their own route.
     __agnosticDayProfile: ["light", "variation", "peak"].includes(dayProfile) ? dayProfile : null,
     __preferencePriority: Array.isArray(preferencePriority) ? [...preferencePriority] : [],
+    __tripSightIds: Array.isArray(tripSightIds) ? [...tripSightIds] : [],
     __preferFirstChoice: preferFirstChoice === true,
     __dayEdit: dayEdit ? structuredClone(dayEdit) : null,
     // Trusted server-local date/time only; the public request cannot set it.

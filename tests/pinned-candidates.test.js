@@ -161,7 +161,7 @@ test("a role shorter than the cut is returned untouched", () => {
 test("the agnostic role payload carries the pins", () => {
   const fs = require("node:fs");
   const source = fs.readFileSync(require.resolve("../server/planner/agnostic-route-output.js"), "utf8");
-  assert.match(source, /pinnedIds: Array\.isArray\(pinnedStopIds\) \? pinnedStopIds : \[\],/);
+  assert.match(source, /pinnedIds: Array\.isArray\(pinnedStopIds\) \? \[\.\.\.pinnedStopIds, \.\.\.tripSightIds\] : tripSightIds,/);
   const roleSource = fs.readFileSync(require.resolve("../server/planner/role-selector.js"), "utf8");
   assert.match(roleSource, /keepPinnedEntriesInRole\(entries, limitPerRole, pinnedIds\)/);
 });

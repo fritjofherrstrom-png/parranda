@@ -102,4 +102,4 @@ function holding(loader, heldIds) {
   return wrapped;
 }
 
-module.exports = { MIN_OTHERS, holding, parseVisitedCandidateIds, preferringUnvisited, visitedToLeaveOut };
+module.exports = { MIN_OTHERS, holding, parseVisitedCandidateIds, preferringUnvisited, samePlace, visitedToLeaveOut };
