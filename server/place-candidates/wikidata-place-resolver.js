@@ -19,7 +19,7 @@ const { createSourceCache } = require("./source-cache");
 const { fromProviderResult } = require("./place-resolver-status");
 
 const DEFAULT_ENDPOINT = "https://www.wikidata.org/w/api.php";
-const DEFAULT_USER_AGENT = "Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)";
+const DEFAULT_USER_AGENT = "Parranda/1.0";
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 8;
