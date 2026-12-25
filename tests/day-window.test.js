@@ -78,9 +78,19 @@ test('an end alone shortens a later day, and nobody is said to start at a time t
   for (const stop of stops) assert.equal(stop.arrival_hours, undefined, 'no arrival is judged from a guessed start');
 });
 
+test('a bar that opens too late for the train leaves, and the lunch and the museums stay', async () => {
+  const evening = { opening_hours: 'Mo-Su 16:00-01:00' };
+  const bars = [...rows('table', 'restaurant', 5, 1), ...rows('museum', 'museum', 5, 2).map(row => ({ ...row, opening_hours: 'Mo-Su 10:00-18:00' })),
+    ...rows('bar', 'bar', 4, 5).map(row => ({ ...row, ...evening }))];
+  const { stops } = await plan({ date: LATER, window: { start: '10:00', end: '17:00' }, rhythm: 'balanced',
+    app: { openDataLoader: async () => structuredClone(bars) }, extra: { preferences: ['food', 'culture', 'bars'] } });
+  assert.ok(stops.length >= 3, stops.map(stop => stop.id).join(' > '));
+  assert.deepEqual(['restaurant', 'museum', 'bar'].map(type => stops.some(stop => stop.type === type)), [true, true, false], stops.map(stop => stop.id).join(' > '));
+});
+
 test('the day the server ends in time also ends in time on the page', async () => {
   const { dayClock } = await import('../frontend/src/lib/day-clock.mjs');
-  for (const window of [{ start: '10:00', end: '14:00' }, { start: '12:00', end: '18:00' }, { start: null, end: '15:00' }]) {
+  for (const window of [{ start: '10:00', end: '14:00' }, { start: '12:00', end: '18:00' }, { start: null, end: '15:00' }, { start: null, end: '13:00' }, { start: null, end: '12:00' }]) {
     const { stops, time, body } = await plan({ date: LATER, window });
     const route = body.days[0].primary_route;
     const legs = route.legs.slice(-(stops.length - 1)).map(leg => leg.estimated_walk_minutes);

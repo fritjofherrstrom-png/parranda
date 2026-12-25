@@ -2177,6 +2177,7 @@ function buildApp({
         ...requestedRefs.map(candidateIdForPlaceRef), ...(dayEdit ? dayEdit.retained_candidate_ids : [])]);
       const visitedCandidateIds = parseVisitedCandidateIds(request.body?.visited_candidate_ids)
         .filter(id => !heldIds.has(id) && !excludedCandidateIds.includes(id));
+      const visitedInCatalog = [];
       let snapshotTimezone = null;
       const scopedWeatherProvider = lifecycle && requestedRhythm
         ? memoizePlannerWeather(weatherProvider || defaultWeatherProvider) : weatherProvider;
@@ -2190,7 +2191,7 @@ function buildApp({
       let scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
         holding(publicationLoader(lifecycle ? lifecycleLoader(dayLoader, lifecycle, snapshotOptions) : dayLoader), heldIds),
         excludedCandidateIds,
-      ), visitedCandidateIds, heldIds);
+      ), visitedCandidateIds, heldIds, visitedInCatalog);
       // Ledger v2: "keep this one". Selection-only — a pin can name a candidate
       // the server already loaded and gated, never introduce one.
       const pinnedCandidateIds = parsePinnedCandidateIds([
@@ -2532,14 +2533,17 @@ function buildApp({
       // mutates the route or the experiment verdict, and the promotion gate is
       // untouched (structure surfaces even while the synthesized route stays in the
       // diagnostic block, so the intelligence is visible before any deploy flip).
-      const curatedCandidates = requestedRhythm && isAgnosticEngineComposeRequested(request)
-        ? withoutVisited(nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds }), visitedCandidateIds, heldIds)
+      const nearbyCurated = requestedRhythm && isAgnosticEngineComposeRequested(request)
+        ? nearbyCuratedSupply({ configs: cityConfigs, anchor, date: payload.dates[0], excludedIds: excludedCandidateIds })
         : [];
+      // The same place in the map's records goes with the catalog's own.
+      visitedInCatalog.push(...nearbyCurated.filter(record => visitedCandidateIds.includes(String(record.id))));
+      const curatedCandidates = withoutVisited(nearbyCurated, visitedCandidateIds, heldIds);
       if (lifecycle && curatedCandidates.length) {
         scopedOpenDataLoader = preferringUnvisited(withoutExcludedCandidates(
           holding(publicationLoader(lifecycleLoader(dayLoader, lifecycle, { ...snapshotOptions, independentSupply: curatedCandidates })), heldIds),
           excludedCandidateIds,
-        ), visitedCandidateIds, heldIds);
+        ), visitedCandidateIds, heldIds, visitedInCatalog);
       }
       let agnosticPlaceStructure = null;
       if (isExternalCandidatesRequested(request) && typeof scopedOpenDataLoader === "function") {

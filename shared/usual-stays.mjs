@@ -22,3 +22,6 @@ export const DINNER_FROM = 18 * 60;
 /** The minute a stop waits for: bars for the evening, a second table for dinner. 0 when it does not wait. */
 export const waitsForEvening = (type, dined) =>
   BAR_TYPES.has(String(type || "")) ? BARS_OPEN_FROM : MEAL_TYPES.has(String(type || "")) && dined ? DINNER_FROM : 0;
+
+/** As long as a day may stand before a door that is about to open, in minutes. */
+export const DOOR_WAIT = 90;

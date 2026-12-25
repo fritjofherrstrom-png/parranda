@@ -7,7 +7,7 @@
 // (frontend/src/lib/day-clock.mjs), coarser here because only the hour matters.
 const { dayStartMinute, legMinutes } = require('./arrival-estimate');
 const { planningWindows } = require('../place-candidates/opening-hours');
-const { usualStayOf, waitsForEvening } = require('../../shared/usual-stays.mjs');
+const { DOOR_WAIT, usualStayOf, waitsForEvening } = require('../../shared/usual-stays.mjs');
 
 const TABLES = new Set(['restaurant', 'taverna', 'pizza']);
 const INDOOR = new Set(['museum', 'gallery', 'castle', 'palace', 'church', 'mosque', 'synagogue', 'temple', 'library']);
@@ -91,6 +91,7 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
     // and waits: the day must not choose a stop its page then says to skip.
     overrun(candidate) {
       if (endMinute === null) return 0;
+      const known = dayStartMinute(mealContext) !== null;
       const walk = from => {
         let at = from, previous = start, dined = false, shut = 0;
         for (const [index, stop] of candidate.entries()) {
@@ -99,7 +100,10 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
           dined ||= TABLES.has(typeOf(stop));
           const windows = planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
           if (windows?.length && windows.every(({ opens }) => clockMinute(opens) > at)) {
-            shut = Math.max(shut, Math.min(...windows.map(({ opens }) => clockMinute(opens))) - at);
+            const wait = Math.min(...windows.map(({ opens }) => clockMinute(opens))) - at;
+            // A start the reader gave stands, and a door about to open is waited for.
+            if (known) at += wait <= DOOR_WAIT ? wait : 0;
+            else shut = Math.max(shut, wait);
           }
           at += usualStayOf(typeOf(stop));
           previous = stop;
@@ -108,7 +112,7 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
       };
       // Nobody said when this day starts: it starts when its places are open.
       const asked = walk(startMinute);
-      const done = dayStartMinute(mealContext) === null && asked.shut ? walk(startMinute + asked.shut).at : asked.at;
+      const done = !known && asked.shut ? walk(startMinute + asked.shut).at : asked.at;
       return Math.max(0, done - endMinute);
     },
     // [tables away from mealtimes, or sharing one; hours before the evening that

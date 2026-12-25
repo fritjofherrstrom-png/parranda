@@ -463,10 +463,16 @@ function orderBalancedDay(request) {
   }
   // A train does not wait: the last places leave until the day ends in time. What
   // the reader chose stays, and the page then says by how much the day runs over.
-  if (mealtimes && best.stops.length > 2 && mealtimes.overrun(best.stops) > 0) {
-    const leaves = best.stops.filter(stop => !chosen.has(String(stop.id)))
-      .sort((left, right) => interestsLost(best.stops, [left]) - interestsLost(best.stops, [right]) ||
-        best.stops.indexOf(right) - best.stops.indexOf(left))[0];
+  // Only a stop that brings the end closer: no museum leaves for a bar that
+  // opens too late whatever comes before it.
+  const over = mealtimes && best.stops.length > 2 ? mealtimes.overrun(best.stops) : 0;
+  if (over > 0) {
+    const helps = Math.min(10, over);
+    const [leaves] = best.stops.filter(stop => !chosen.has(String(stop.id)))
+      .map(stop => ({ stop, lost: interestsLost(best.stops, [stop]), left: mealtimes.overrun(best.stops.filter(other => other !== stop)) }))
+      .filter(({ left }) => over - left >= helps)
+      .sort((a, b) => a.lost - b.lost || (a.left > 0) - (b.left > 0) || best.stops.indexOf(b.stop) - best.stops.indexOf(a.stop))
+      .map(({ stop }) => stop);
     if (leaves) return orderedWithout([leaves], best.stops.filter(stop => stop !== leaves));
   }
   if (arrivals && !dayEdit && Array.isArray(alternatives) && alternatives.length) {

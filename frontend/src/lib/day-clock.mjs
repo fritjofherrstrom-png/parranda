@@ -8,7 +8,7 @@
  * indoor sights in the daytime, and keeps every opening hour a source states.
  * When no start does, there are no times at all rather than wrong ones.
  */
-import { BARS_OPEN_FROM as BARS_FROM, BAR_TYPES as BARS, DINNER_FROM, MEAL_TYPES as MEALS, usualStayOf, waitsForEvening } from "../../../shared/usual-stays.mjs";
+import { BARS_OPEN_FROM as BARS_FROM, BAR_TYPES as BARS, DINNER_FROM, DOOR_WAIT, MEAL_TYPES as MEALS, usualStayOf, waitsForEvening } from "../../../shared/usual-stays.mjs";
 import { EARLIEST_START } from "../../../shared/day-window.mjs";
 
 const INDOOR_SIGHTS = new Set(["museum", "gallery", "castle", "palace", "church", "mosque", "synagogue", "temple", "library"]);
@@ -19,6 +19,8 @@ const BANDS = { morning: [6 * 60, 11 * 60 + 30], midday: [11 * 60, 15 * 60 + 30]
 const FIRST_START = 9 * 60 + 30;
 const LAST_START = 20 * 60;
 const LATEST = 23 * 60 + 30;
+/** Minutes past the end that no estimate can tell from in time. */
+const GRACE = 10;
 const shortVisit = (stop) => stop?.type === "museum" ? 45 : 30;
 const CLOCK = /^(\d{2}):(\d{2})$/;
 const LOCAL = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)/;
@@ -62,13 +64,18 @@ function arrivalConflict(stop, arrival) {
 
 const waitsUntil = (stop, dined) => waitsForEvening(stop?.type, dined || stop?.daypart === "evening");
 
-function walkDay(stops, walks, start) {
+/** `doors`: an arrival a little before the stated opening waits for it. */
+function walkDay(stops, walks, start, doors = false) {
   const times = [];
   let at = start, dined = false;
   for (const [index, stop] of stops.entries()) {
     // A second table is the dinner, wherever the first one was lunch.
     at = Math.max(at + walks[index], index ? waitsUntil(stop, dined) : 0);
     dined ||= MEALS.has(String(stop?.type || ""));
+    if (doors && !hoursAllow(stop, at)) {
+      const opens = Math.min(...(statedSpans(stop) || []).map(([from]) => from).filter((from) => from > at));
+      if (opens - at <= DOOR_WAIT) at = opens;
+    }
     times.push(at);
     at += usualStay(stop);
   }
@@ -97,7 +104,7 @@ const five = (minute) => Math.round(minute / 5) * 5;
 /** When the day is over, told only to somebody who gave it an end. */
 function ending(over, planEnd) {
   const done = five(over), end = minutes(planEnd);
-  return end === null ? {} : { done: clockLabel(done % 1440), end: planEnd, over: done > end + 10 };
+  return end === null ? {} : { done: clockLabel(done % 1440), end: planEnd, over: done > end + GRACE };
 }
 
 /**
@@ -114,23 +121,24 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
   if (stops.some((stop) => stop?.is_live_event === true)) return null;
   const local = LOCAL.exec(String(now || ""));
   if (!local || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || date < local[1]) return null;
-  let start = null;
+  let start = null, walked = null;
   // A start the traveller chose is the start, on any day.
   const chosen = minutes(planStart);
   const suggested = date !== local[1] && chosen === null;
   if (!suggested) {
     const begins = chosen ?? five(Number(local[2]) * 60 + Number(local[3]));
-    const times = walkDay(stops, walks, begins);
+    let times = walkDay(stops, walks, begins);
+    // Nine o'clock was asked for and the museum opens at ten: it is waited for.
+    if (!allowed(stops, times)) times = walkDay(stops, walks, begins, true);
     // The day is already under way: its times are said as they fall, late or
     // not. Only an hour the source states can take them away, or a dinner the
     // day keeps for the evening that these stays would reach in the afternoon.
     // In the small hours there is no day to put on a clock.
     const early = stops.some((stop, index) => MEALS.has(String(stop?.type || "")) && stop?.daypart === "evening" && times[index] < BANDS.evening[0]);
-    if (begins >= BANDS.morning[0] && !early && allowed(stops, times)) start = begins;
+    if (begins >= BANDS.morning[0] && !early && allowed(stops, times)) [start, walked] = [begins, times];
   } else {
     // An end alone leaves the start open: earlier than usual when the train is
-    // early, and, when no start is sensible, the first one the hours allow,
-    // since an end that is not answered at all is worse than an early lunch.
+    // early, and the first one the hours allow when no other keeps the end.
     const end = minutes(planEnd);
     const first = end === null ? FIRST_START : Math.max(EARLIEST_START, Math.min(FIRST_START, end - 180));
     const search = (good) => {
@@ -139,15 +147,25 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
         if (allowed(stops, times) && good(times)) start = begins;
       }
     };
-    search((times) => sensible(stops, times));
-    // Two museums before a table that is no later than lunch may not fit the
-    // hours of a "midday" the plan never counted. The meals decide then, and the
-    // headings are read off the clock. What waits for the evening still does.
-    if (start === null) search((times) => sensible(stops, times, ["evening"]));
-    if (end !== null && start === null) search(() => true);
+    const likes = [
+      (times) => sensible(stops, times),
+      // Two museums before a table that is no later than lunch may not fit the
+      // hours of a "midday" the plan never counted. The meals decide then, and the
+      // headings are read off the clock. What waits for the evening still does.
+      (times) => sensible(stops, times, ["evening"]),
+    ];
+    if (end !== null) {
+      // A start that keeps the end comes before a nicer one that does not, and
+      // when none keeps it, the earliest is the least late.
+      const kept = (times) => times.at(-1) + usualStay(stops.at(-1)) <= end + GRACE;
+      for (const suits of [...likes, () => true]) search((times) => suits(times) && kept(times));
+      search(() => true);
+    }
+    for (const suits of likes) search(suits);
   }
   if (start === null) return null;
-  const walked = walkDay(stops, walks, start), times = walked;
+  walked ??= walkDay(stops, walks, start);
+  const times = walked;
   const stays = stops.map(usualStay);
   const free = stops.findIndex((stop, index) => index > 0 && walked[index] - walked[index - 1] - stays[index - 1] - walks[index] >= 45);
   return { start: clockLabel(start), suggested, times: times.map((minute) => clockLabel(five(minute))),

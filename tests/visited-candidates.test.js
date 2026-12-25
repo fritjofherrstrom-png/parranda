@@ -38,6 +38,13 @@ test('one place from two sources is one place: seen once is seen, and it is no o
   assert.equal((await preferringUnvisited(async () => [...twins(3), ...closed], seen)()).length, 10, 'closed museums are no choice');
 });
 
+test('a place seen from the city catalog is not offered again from the map', async () => {
+  const catalog = { id: 'bunkers', label: 'Bunkers del Carmel', type: 'museum', lat: 55.6, lng: 13 };
+  const twin = record('osm-node-9', 'museum', 0, { name: 'Búnkers del Carmel' });
+  const kept = await preferringUnvisited(async () => [twin, ...rows('museum', 'museum', 6, 5)], ['bunkers'], [], [catalog])();
+  assert.ok(!ids(kept).includes('osm-node-9'));
+});
+
 test('a place the reader asks for stays, also when another day has it under another id', async () => {
   const others = rows('museum', 'museum', 6, 5);
   const mine = record('osm-way-1', 'museum', 0, { name: 'Museo del Prado' }), twin = record('overture-prado', 'museum', 0, { name: 'Museo del Prado', sources: [] });

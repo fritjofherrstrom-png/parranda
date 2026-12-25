@@ -27,7 +27,10 @@ const parseVisitedCandidateIds = value => {
 };
 
 const idOf = record => String(record?.id ?? "");
-const foldedName = record => String(record?.name ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const names = new WeakMap();
+const foldName = record => String(record?.name || record?.label || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// Asked for thousands of pairs in one request.
+const foldedName = record => { if (!names.has(record)) names.set(record, foldName(record)); return names.get(record); };
 const wikidataOf = record => [idOf(record), ...(Array.isArray(record?.sources) ? record.sources.map(source => String(source?.url ?? "")) : [])]
   .map(value => /(?:^wikidata-|wikidata\.org\/(?:wiki|entity)\/)(Q\d+)$/.exec(value)?.[1]).find(Boolean) || null;
 
@@ -44,32 +47,40 @@ const usable = record => evaluateOperationalViability({ candidate: record }).rou
   !(Array.isArray(record?.sources) && record.sources.length && record.sources.every(source => source?.family === "open_knowledge"));
 
 /** The visited places, under every id they have here, that can be left out of these records. */
-function visitedToLeaveOut(records, visitedIds, heldIds = []) {
+function visitedToLeaveOut(records, visitedIds, heldIds = [], elsewhere = []) {
   const ids = new Set(visitedIds);
   if (!ids.size || !Array.isArray(records)) return new Set();
   // What the reader keeps or asks for by name stays, also when another day has
   // the same place under another source's id.
   const keeps = new Set(heldIds);
   const held = keeps.size ? records.filter(record => keeps.has(idOf(record))) : [];
-  const asked = records.filter(record => ids.has(idOf(record)) && !held.some(other => other === record || samePlace(record, other)));
+  // `elsewhere`: visited places another supply knows, such as a city's own catalog.
+  const asked = [...records, ...elsewhere].filter(record => ids.has(idOf(record)) && !held.some(other => other === record || samePlace(record, other)));
   const visited = records.filter(record => asked.some(other => other === record || samePlace(record, other)));
   const known = new Set(visited);
   const leaveOut = new Set();
   for (const type of new Set(visited.map(record => record.type))) {
-    const distinct = list => list.reduce((kept, record) => (kept.some(other => samePlace(record, other)) ? kept : [...kept, record]), []);
+    // Counted only as far as the answer needs.
+    const distinct = list => {
+      const kept = [];
+      for (const record of list) {
+        if (kept.length < MIN_OTHERS && !kept.some(other => samePlace(record, other))) kept.push(record);
+      }
+      return kept.length;
+    };
     const others = distinct(records.filter(record => record?.type === type && !known.has(record) && usable(record)));
-    const taken = distinct(asked.filter(record => record.type === type)).length;
-    if (others.length < Math.min(MIN_OTHERS, Math.max(FEWEST_OTHERS, taken))) continue;
+    const taken = distinct(asked.filter(record => record.type === type));
+    if (others < Math.min(MIN_OTHERS, Math.max(FEWEST_OTHERS, taken))) continue;
     for (const record of visited) if (record.type === type) leaveOut.add(idOf(record));
   }
   return leaveOut;
 }
 
-function preferringUnvisited(loader, visitedIds, heldIds = []) {
+function preferringUnvisited(loader, visitedIds, heldIds = [], elsewhere = []) {
   if (typeof loader !== "function" || !visitedIds?.length) return loader;
   const wrapped = async (...args) => {
     const records = await loader(...args);
-    const leaveOut = visitedToLeaveOut(records, visitedIds, heldIds);
+    const leaveOut = visitedToLeaveOut(records, visitedIds, heldIds, elsewhere);
     return leaveOut.size ? withoutExcludedCandidates(async () => records, [...leaveOut])() : records;
   };
   if (typeof loader.enrichSelected === "function") wrapped.enrichSelected = loader.enrichSelected.bind(loader);
