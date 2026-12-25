@@ -1649,9 +1649,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         }
       }
     }
-    // What was a saved day is one again, with its label and its rebuild. So is
-    // a day whose date has passed meanwhile.
-    if ((nextDayOffset < 0 || shownAsSavedRef.current.has(previous)) && !share?.publicRestoredAt) {
+    // What was a saved day is one again, with its label and its rebuild.
+    if (shownAsSavedRef.current.has(previous) && !share?.publicRestoredAt) {
       restoredInputsRef.current = undoEchoRef.current;
       setRestoredAt(previous.savedAt);
     }
