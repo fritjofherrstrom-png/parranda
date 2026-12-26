@@ -15,7 +15,8 @@
  */
 
 /**
- * Partition route stops into core POIs and woven live-event extensions.
+ * Partition route stops into the line's own stops and woven live-event extensions.
+ * An event the reader put in the day stands in the line, at its own hour.
  * Order is preserved; output is a partition of the input (never adds/renames).
  */
 export function splitRouteStops(stops) {
@@ -23,7 +24,7 @@ export function splitRouteStops(stops) {
   const core = [];
   const woven = [];
   for (const stop of list) {
-    if (stop && stop.is_live_event === true) woven.push(stop);
+    if (stop && stop.is_live_event === true && !stop.chosen_event) woven.push(stop);
     else core.push(stop);
   }
   return { core, woven };

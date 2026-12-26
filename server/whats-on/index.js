@@ -17,14 +17,18 @@ const { parsePlaceRef } = require("../place-candidates/place-ref");
 const { coordinateTimezone } = require("../pulse-sources/coordinate-timezone");
 const { fetchPublicEventDocument } = require("../pulse-sources/public-event-document");
 const { discoveryLocaleForCountryCode } = require("../pulse-sources/source-discovery-locales");
-const { fold, isUsable } = require("./categories");
+const { categoryOf, fold, isUsable } = require("./categories");
 const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
+const { REST, createDetails, pageOf } = require("./details");
 const { mergeListings } = require("./merge");
+const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
 const { createPageReader } = require("./page-reader");
+const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
-const { createVenueMap, createWikidata } = require("./sources");
+const { createAddressMap, createVenueMap, createWikidata } = require("./sources");
+const { readTitle, readVenue } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
 const CONTRACT = "whats_on_v1";
@@ -72,22 +76,27 @@ function readQuery(input) {
 }
 
 function createWhatsOn({
-  fetcher = fetchPublicEventDocument, clock = null, cacheDir = null, readPage, datedUrl, directory = readDirectory(),
+  fetcher = fetchPublicEventDocument, clock = null, cacheDir = null, readPage, datedUrl, readOwnPage = null, directory = readDirectory(),
   env = process.env, log = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   hostPauseMs,
 } = {}) {
   const enabled = isEnabled(env);
   const now = () => serverInstant(clock).getTime();
-  if (!readPage || !datedUrl) {
+  // Tests that bring a reader of their own say themselves whether pages are opened.
+  const ownPages = Boolean(readOwnPage) || !readPage;
+  if (!readPage || !datedUrl || !readOwnPage) {
     const reader = createPageReader();
     readPage ||= reader.readPage;
     datedUrl ||= reader.datedUrl;
+    readOwnPage ||= reader.readOwnPage;
   }
   const store = createCityStore({ dir: cacheDir, now });
   const { get } = createPageFetcher({ fetcher, now, sleep, ...(hostPauseMs === undefined ? {} : { hostPauseMs }) });
   const collect = createCollector({ get, readPage, datedUrl, wikidata: createWikidata({ fetcher }), venueMap: createVenueMap({ fetcher }), directory, keys: { ticketmaster: setting(env, "PARRANDA_TICKETMASTER_KEY") }, now, log });
+  const readDetails = ownPages ? createDetails({ get, readOwnPage, addressMap: createAddressMap({ fetcher }), now, log }) : null;
   const active = new Map(); // city id -> { city, venues, window, started }
   const queue = [];
+  const refining = new Map(); // city id -> the way to stop reading its events' own pages
   const answers = new Map();
   const tables = new Map(); // city id -> its venues, least recently used first
   let running = 0;
@@ -127,27 +136,43 @@ function createWhatsOn({
     }
   }
 
-  async function run({ city, venues, window, placeRef }) {
+  async function run({ city, venues, window, placeRef, focus }) {
     const today = todayIn(city);
     const save = () => { store.save(city, today); venues.save(); };
     const before = covering(city, window);
     const passes = before && now() - before.at < FRESH_MS ? before.passes + 1 : 1;
     const { answered, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save });
-    city.windows = [...city.windows.filter((old) => !(old.from >= window.from && old.to <= window.to)), { ...window, at: now(), ok: answered, passes, more: more && passes < MAX_PASSES }];
+    save();
+    const details = await readDetails?.({ city, venues, window, today, focus, onChange: save }).catch((error) => { log?.(`whats-on: the events' own pages failed: ${error.message}`); return null; });
+    const unread = more || (details?.left > 0 && details.read > 0);
+    city.windows = [...city.windows.filter((old) => !(old.from >= window.from && old.to <= window.to)), { ...window, at: now(), ok: answered, passes, more: unread && passes < MAX_PASSES }];
     if (answered) city.updated_at = new Date(now()).toISOString();
     city.revision += 1;
     save();
     const events = Object.values(city.sources).reduce((sum, source) => sum + source.events.length, 0);
-    log?.(`whats-on: ${city.id} read, ${pages} pages, ${events} listings kept`);
+    log?.(`whats-on: ${city.id} read, ${pages} pages and ${details?.read || 0} events' own, ${events} listings kept`);
+    if (details?.left > 0 && details.read > 0 && refining.size < CITIES_AT_ONCE) refine({ city, venues, window, today, focus, onChange: save });
+  }
+
+  // The own pages there was no time for, read on behind the answer.
+  function refine(job) {
+    const stop = new AbortController(), { id } = job.city;
+    refining.set(id, stop);
+    readDetails({ ...job, round: REST, stop: stop.signal })
+      .then(({ read, left }) => { job.onChange(); log?.(`whats-on: ${id} went on with ${read} events' own pages, ${left} left`); })
+      .catch((error) => log?.(`whats-on: the events' own pages failed: ${error.message}`))
+      .finally(() => { if (refining.get(id) === stop) refining.delete(id); });
   }
 
   // One collection per city at a time, however many ask. Returns the refusal
   // when the one who asks has had too many cities read already.
-  function start({ city, venues, window, placeRef }, admit) {
+  function start({ city, venues, window, placeRef, focus }, admit) {
     if (active.has(city.id) || queue.length >= MAX_QUEUE) return null;
     const verdict = admit?.(city.id);
     if (verdict && !verdict.allowed) return verdict;
-    const job = { city, venues, window, placeRef };
+    const job = { city, venues, window, placeRef, focus };
+    refining.get(city.id)?.abort();
+    refining.delete(city.id);
     active.set(city.id, job);
     store.remember(city);
     queue.push(job);
@@ -227,16 +252,29 @@ function createWhatsOn({
     const withoutCity = (venue) => (cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
     for (const source of Object.values(city.sources)) {
       for (const listed of source.events) {
-        const event = { ...listed, venue: withoutCity(listed.venue) };
-        if (!touches(event, query.from, query.to) || (event.ends_on || event.dates?.at(-1) || event.starts_on) < today || lastsTooLong(event) || !isUsable(event)) continue;
-        const house = event.lat === null ? venues.houseOf(event, source) : null;
-        const place = within(house ? { ...event, ...house.point } : event, source, area);
+        const said = readTitle(listed.title);
+        const printed = { ...listed, title: said.title, venue: readVenue(withoutCity(listed.venue)) };
+        if (!touches(printed, query.from, query.to) || (printed.ends_on || printed.dates?.at(-1) || printed.starts_on) < today || lastsTooLong(printed)) continue;
+        const page = city.pages?.[pageOf(listed.url)];
+        const own = withOwnPage(printed, page?.facts, { category: page?.facts ? categoryOf({ ...printed, running: Boolean(printed.ends_on) }, source.shows) : null });
+        // What one page calls off is off in every list that still has it.
+        const off = !own.event || listed.cancelled || ["moved", "called_off"].includes(said.state);
+        const event = own.event || printed;
+        if (!isUsable(off ? { ...event, cancelled: false } : event) || !touches(event, query.from, query.to)) continue;
+        const street = event.lat === null ? venues.addressPoint(event.address) || venues.addressPoint(event.venue) : null;
+        const house = event.lat === null && !street ? venues.houseOf(event, source) : null;
+        const place = within(house ? { ...event, ...house.point } : street ? { ...event, ...street } : event, source, area);
         if (!place) continue;
-        listings.push({ event: house ? { ...event, venue: house.venue } : event, source, point: place.point });
-        perSource.set(source, (perSource.get(source) || 0) + 1);
+        listings.push({
+          event: house ? { ...event, venue: house.venue } : event, source, point: place.point, off, state: said.state || own.state,
+          checked_at: own.checked ? page.at : null, names: page?.facts?.names || [], doubted: Boolean(own.missing) && source.host === new URL(listed.url).hostname,
+        });
+        if (!off) perSource.set(source, (perSource.get(source) || 0) + 1);
       }
     }
-    const events = mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today });
+    const events = mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today })
+      // What the day plan asks for it by, once it says where and when it is.
+      .map((event) => ({ ...event, plan_id: event.lat !== null && (event.kind === "running" || event.time || event.times) ? planIdOf(event.id) : null }));
     const sources = Object.values(city.sources).filter((source) => source.status).map((source) => {
       const count = perSource.get(source) || 0;
       return { label: source.label, host: source.host, url: source.url, events: count, status: count ? "ok" : source.status === "ok" ? "empty" : source.status };
@@ -268,7 +306,7 @@ function createWhatsOn({
     const window = covering(city, span);
     const age = window ? now() - window.at : Infinity;
     if (!window || age > (window.ok ? (window.more ? MORE_MS : FRESH_MS) : RETRY_MS)) {
-      const refusal = start({ city, venues, window: windowFor(query, today), placeRef: query.placeRef }, admit);
+      const refusal = start({ city, venues, window: windowFor(query, today), placeRef: query.placeRef, focus: span }, admit);
       // What was read before is still an answer; "collecting" would not be true.
       if (refusal && !window) return { error: "rate_limited", retry_after_seconds: refusal.retryAfterSec };
     }
@@ -276,12 +314,36 @@ function createWhatsOn({
     const counts = {};
     for (const { category } of events) counts[category] = (counts[category] || 0) + 1;
     return {
-      contract: CONTRACT, status: window ? "ready" : "collecting", updated_at: city.updated_at, from, to,
+      contract: CONTRACT, status: window ? "ready" : "collecting", refining: Boolean(window) && (refining.has(city.id) || active.has(city.id)), updated_at: city.updated_at, from, to,
       events: events.slice(0, MAX_ANSWER_EVENTS), total: events.length, counts, sources,
     };
   }
 
-  return { enabled, read };
+  /**
+   * The events a traveller has put in their day, as stops, from what this
+   * server has read itself. One that is no longer found is left out: its page
+   * may have gained a venue since, so its link and its title also find it.
+   */
+  function chosen(input, { ids, date }) {
+    const query = readQuery({ ...input, from: date, to: date });
+    if (!enabled || query.error || !ids.length) return [];
+    const { city, venues } = openCity(query);
+    const { events } = merged(city, venues, query);
+    return ids.flatMap((id) => {
+      const known = city.chosen?.[id];
+      const event = events.find((row) => row.plan_id && choiceId(row.plan_id, date) === id) ||
+        (known && events.find((row) => row.plan_id && (row.url === known.url || fold(row.title) === fold(known.title)) && row.days.includes(date)));
+      const stop = chosenStop(event, { id, date, timezone: city.timezone });
+      if (!stop) return [];
+      if (!known) {
+        city.chosen = { ...Object.fromEntries(Object.entries(city.chosen || {}).filter(([old]) => old.slice(5, 15) >= todayIn(city)).slice(-200)), [id]: { url: event.url, title: event.title } };
+        store.save(city, todayIn(city));
+      }
+      return [stop];
+    });
+  }
+
+  return { enabled, read, chosen };
 }
 
 module.exports = { createWhatsOn };

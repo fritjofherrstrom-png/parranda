@@ -51,7 +51,7 @@ function createWikidataPlaceResolver({
   const boundedTimeoutMs = clampInt(timeoutMs, 50, 30000, DEFAULT_TIMEOUT_MS);
   const configuredLanguages = normalizeLanguages(languages);
   const cache = createSourceCache({
-    namespace: "wikidata-place-resolver-v6",
+    namespace: "wikidata-place-resolver-v7",
     dir: cacheDir,
     ...(Number.isFinite(cacheTtlMs) ? { ttlMs: cacheTtlMs } : {}),
   });
@@ -72,7 +72,10 @@ function createWikidataPlaceResolver({
         const whole = await ask();
         if (parts.length < 2 || whole.candidates.some(({ confidence }) => confidence === "medium")) return whole;
         const inCountry = await ask({ query: parts[0], regions: parts.slice(1, -1), country: parts.at(-1), limit: MAX_LIMIT });
-        return inCountry.candidates.length || !inCountry.ok ? inCountry : whole;
+        if (inCountry.candidates.length || !inCountry.ok) return inCountry;
+        // "LX Factory, Lissabon" ends in its city, not in a country.
+        const inCity = await ask({ query: parts[0], regions: parts.slice(1), limit: MAX_LIMIT });
+        return !inCity.ok || inCity.candidates.some(({ confidence }) => confidence !== "low") ? inCity : whole;
       },
       { shouldStore: (value) => value?.ok === true },
     );
@@ -139,8 +142,8 @@ async function fetchCandidates({ query, country = null, regions = [], searchLang
       }
       if ([...byId.values()].some((candidate) => candidate.exact_match)) break;
     }
+    if (country || regions.length) for (const [id, candidate] of byId) if (!candidate.exact_match) byId.delete(id);
     if (country) {
-      for (const [id, candidate] of byId) if (!candidate.exact_match) byId.delete(id);
       const known = await getEntities({
         ids: [...byId.values()].flatMap((candidate) => candidate.countries),
         languages: searchLanguages, props: "labels|aliases", fetcher, endpoint, userAgent, signal: controller.signal,
@@ -148,14 +151,14 @@ async function fetchCandidates({ query, country = null, regions = [], searchLang
       if (!known.ok) return { ok: false, candidates: [] };
       const isNamed = (id) => namesOf(known.entities[id]).some((name) => normalizeName(name) === normalizeName(country));
       for (const [id, candidate] of byId) if (!candidate.countries.some(isNamed)) byId.delete(id);
-      if (regions.length && byId.size) {
-        const within = await withinRegions([...byId.values()], regions, (ids) => getEntities({ ids, props: "labels|aliases|claims", fetcher, endpoint, userAgent, signal: controller.signal }));
-        if (!within) return { ok: false, candidates: [] };
-        // "Las Vegas, New Mexico, USA" is not the larger one in Nevada. When no
-        // region is confirmed, what is found is a suggestion, never the answer.
-        if (!within.size) return { ok: successfulResolutionRound && !failedRound, candidates: classifyMappedCandidates([...byId.values()]).map((candidate) => ({ ...candidate, confidence: "low" })) };
-        for (const id of byId.keys()) if (!within.has(id)) byId.delete(id);
-      }
+    }
+    if (regions.length && byId.size) {
+      const within = await withinRegions([...byId.values()], regions, (ids) => getEntities({ ids, props: "labels|aliases|claims", fetcher, endpoint, userAgent, signal: controller.signal }));
+      if (!within) return { ok: false, candidates: [] };
+      // "Las Vegas, New Mexico, USA" is not the larger one in Nevada. When no
+      // region is confirmed, what is found is a suggestion, never the answer.
+      if (!within.size) return { ok: successfulResolutionRound && !failedRound, candidates: classifyMappedCandidates([...byId.values()]).map((candidate) => ({ ...candidate, confidence: "low" })) };
+      for (const id of byId.keys()) if (!within.has(id)) byId.delete(id);
     }
   } catch (_error) {
     return { ok: false, candidates: [] };
@@ -262,8 +265,9 @@ function mapEntity(entity, hit, query, languages) {
   if (!coordinate) return null;
   const label = firstLabel(entity.labels, languages) || hit.label;
   if (!label) return null;
-  const normalizedQuery = normalizeName(query);
-  const exactMatch = [hit.matchText, hit.label, label].some((value) => normalizeName(value) === normalizedQuery);
+  // "LX Factory" and "LxFactory" are one name.
+  const joined = (value) => normalizeName(value).replaceAll(" ", "");
+  const exactMatch = [hit.matchText, hit.label, label].some((value) => joined(value) === joined(query));
   return {
     label,
     lat: coordinate.lat,

@@ -71,7 +71,7 @@ function createPageReader({ file = require.resolve("./page-worker"), taskMs = TA
     queue.push({ id: nextId += 1, task, input, resolve, reject });
     next();
   });
-  return { readPage: run("readPageEvents"), datedUrl: run("datedUrl") };
+  return { readPage: run("readPageEvents"), datedUrl: run("datedUrl"), readOwnPage: run("readOwnPage") };
 }
 
 module.exports = { createPageReader };

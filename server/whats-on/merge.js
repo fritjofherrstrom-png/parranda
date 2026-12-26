@@ -12,7 +12,7 @@
 
 const { createHash } = require("node:crypto");
 const { haversineKm } = require("../candidates/area-intelligence");
-const { categoryOf, isLowInterest } = require("./categories");
+const { categoryOf, fold, isLowInterest } = require("./categories");
 const { dateContext, findDates } = require("./event-dates");
 const { nameKey } = require("./venues");
 const { addDays, daysBetween } = require("./raw-event");
@@ -37,6 +37,10 @@ function isOnlyDate(text, reading) {
   return Boolean(only) && !second && only.at <= 5 && only.stop >= text.trim().length - 1;
 }
 
+const STATES = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC ON BC QC AB NSW VIC QLD".split(" "));
+// What kind of evening it is, or of ticket, is no part of its name.
+const ONLY_KIND = /^(?:(?:the |a )?(?:play|musical|opera|ballet|concert|show|live|konsert|konzert|teater|theater|tickets?|biljetter|karten)|[\p{L} /-]*(?:flex|geschenk|gift|vip|premium|general admission|early bird)[\p{L} /-]*(?:tickets?|card|karte|package|upgrade)?)$/u;
+
 // "Hamlet - Théâtre des Célestins - Lyon" at that theatre is "Hamlet": the
 // venue and the town have fields of their own.
 function shortTitle(title, venue, { towns, reading }) {
@@ -44,8 +48,11 @@ function shortTitle(title, venue, { towns, reading }) {
   const isTail = (key) => towns.has(key) || (venueName.length > 4 && key.length > 4 && (venueName.includes(key) || key.includes(venueName)));
   let text = title;
   for (;;) {
+    // "Wicked (NY)" and "The Lion King (New York, NY)" in New York.
+    const aside = /^(.*\S)\s*[(\[]([^()[\]]{2,40})[)\]]$/u.exec(text);
+    if (aside && nameKey(aside[1]) && aside[2].split(",").every((part) => towns.has(nameKey(part)) || /^\s*[A-Z]{2}\s*$/.test(part)) && aside[2].split(",").some((part) => towns.has(nameKey(part)) || STATES.has(part.trim()))) { text = aside[1]; continue; }
     const cut = /^(.*\S)(?:\s*[|,@·]\s*|\s+[–—-]\s+)([^|,@·]+?)$/u.exec(text);
-    if (!cut || !nameKey(cut[1]) || !(isTail(nameKey(cut[2])) || isOnlyDate(cut[2], reading))) return text;
+    if (!cut || !nameKey(cut[1]) || !(isTail(nameKey(cut[2])) || ONLY_KIND.test(fold(cut[2])) || isOnlyDate(cut[2], reading))) return text;
     text = cut[1];
   }
 }
@@ -118,7 +125,7 @@ function sameEvent(a, b) {
 }
 
 // Days with their clock times; an entry for a run without days has one of null.
-function entryOf({ event, source, point }, { from, to, ...names }) {
+function entryOf({ event, source, point, off = false, state = null, checked_at: checkedAt = null, doubted = false }, { from, to, ...names }) {
   const title = shortTitle(event.title, event.venue, names);
   const key = titleKey(title, event.venue) || event.title;
   const days = occurrenceDays(event, from, to);
@@ -127,7 +134,8 @@ function entryOf({ event, source, point }, { from, to, ...names }) {
   return {
     key, tokens: titleTokens(key), title, venue: event.venue, venueKey: nameKey(event.venue), townWords: names.townWords, address: event.address,
     point, time, days, daySet: new Set(days), running: !event.dates && Boolean(event.ends_on),
-    times: days.map((date) => ({ date, time, end_time: event.end_time })),
+    off, state, checked_at: checkedAt, doubted,
+    times: days.map((date) => ({ date, time: event.clocks?.[date]?.time || time, end_time: event.clocks?.[date] ? event.clocks[date].end_time : event.end_time })),
     sessions: event.dates || [event.starts_on], starts_on: event.starts_on, ends_on: event.dates?.at(-1) || event.ends_on,
     shows: source.shows || null, url: event.url, price: event.price, categories: event.categories, year_inferred: event.year_inferred,
     rank: LINK_RANK[source.kind] ?? 2, sources: [{ label: source.label, url: event.url, key: source.key, page: pageOf(event.url), host: new URL(event.url).hostname }],
@@ -150,6 +158,9 @@ function join(a, b) {
     days, daySet: new Set(days), times: [first, second].flatMap((entry) => entry.times).filter(({ date }) => days.includes(date)),
     running: dated.every((entry) => entry.running), sessions: [...new Set(dated.flatMap((entry) => entry.sessions))].sort(),
     starts_on: dated.map((entry) => entry.starts_on).sort()[0], ends_on: ends.at(-1),
+    checked_at: Math.max(first.checked_at || 0, second.checked_at || 0) || null, doubted: first.doubted && second.doubted,
+    // Full in one shop is not full in every shop; the house itself knows.
+    state: first.state === second.state || first.rank < second.rank ? first.state : null,
     categories: [...new Set([...first.categories, ...second.categories])], year_inferred: first.year_inferred && second.year_inferred, sources,
   };
 }
@@ -212,6 +223,47 @@ const sameList = (a, b) => {
   return a.sources.some((left) => b.sources.some((right) => left.key === right.key && !ownPage(left, right) && left.host === right.host));
 };
 
+// A day one list calls off is off in the others too.
+function withoutDaysOff(entry, notices) {
+  const own = notices.filter((notice) => sameEvent(notice, entry));
+  if (!own.length || entry.running) return own.some((notice) => notice.running) ? null : entry;
+  const isOff = (date) => own.some((notice) => notice.daySet.has(date) && (!notice.time || !entry.time || notice.time === entry.time));
+  const days = entry.days.filter((date) => !isOff(date));
+  return days.length ? { ...entry, days, daySet: new Set(days), times: entry.times.filter(({ date }) => !isOff(date)), sessions: entry.sessions.filter((date) => !isOff(date)) } : null;
+}
+
+/**
+ * "Nyårsgala" in the house's list and "New Year's Gala" in the tourist office's:
+ * no word in common, but one house, one day and one hour, and neither list has
+ * anything else there at that hour.
+ */
+function joinSameHour(entries) {
+  const slots = new Map(); // day and hour -> the entries that begin then
+  for (const entry of entries) for (const { date, time } of entry.times) if (time && entry.venueKey) {
+    const slot = `${date} ${time}`;
+    if (!slots.has(slot)) slots.set(slot, new Set());
+    slots.get(slot).add(entry);
+  }
+  const into = new Map(); // an entry -> the one it went into
+  const now = (entry) => { while (into.has(entry)) entry = into.get(entry); return entry; };
+  for (const [slot, members] of slots) {
+    const date = slot.slice(0, 10);
+    const at = [...new Set([...members].map(now))];
+    for (const [index, a] of at.entries()) for (const b of at.slice(index + 1)) {
+      const [one, other] = [now(a), now(b)];
+      if (one === other || one.sources.some((left) => other.sources.some((right) => left.key === right.key))) continue;
+      if (!similarVenues(one, other) || (one.point && other.point && haversineKm(one.point, other.point) > SAME_HOUSE_KM)) continue;
+      const alone = (entry) => at.every((third) => [a, b].includes(third) || !similarVenues(third, entry) || !third.sources.some((left) => entry.sources.some((right) => left.key === right.key)));
+      // A house with many halls has many things on at eight.
+      if (!alone(one) || !alone(other) || !one.daySet.has(date) || !other.daySet.has(date)) continue;
+      const whole = join(one, other);
+      into.set(one, whole);
+      into.set(other, whole);
+    }
+  }
+  return [...new Set(entries.map(now))];
+}
+
 const stableId = (text) => createHash("sha1").update(text).digest("hex").slice(0, 16);
 
 function toAnswer(entry, origin) {
@@ -219,17 +271,20 @@ function toAnswer(entry, origin) {
   const event = { title: entry.title, categories: entry.categories, venue: entry.venue, running: span > LONG_RUN_SESSIONS };
   const category = categoryOf(event, entry.shows);
   // Months of single days at a museum read as a run, though the days are known.
-  const running = entry.running || (entry.sessions.length > LONG_RUN_SESSIONS && (category === "exhibition" || !entry.time));
+  // So does an exhibition without an hour: it is open those days, not missing its time.
+  const clocked = entry.times.some(({ time }) => time);
+  const running = entry.running || (category === "exhibition" ? !clocked || entry.sessions.length > LONG_RUN_SESSIONS : entry.sessions.length > LONG_RUN_SESSIONS && !entry.time);
   const distance = entry.point ? Math.round(haversineKm(origin, entry.point) * 10) / 10 : null;
   return {
     span,
     vague: entry.running && span > VAGUE_RUN_DAYS && !DAILY_FOR_LONG.has(category),
-    low: isLowInterest(event),
+    low: isLowInterest(event), doubted: entry.doubted,
     event: {
       id: stableId(`${entry.key}|${entry.venueKey}`), title: entry.title, category, kind: running ? "running" : "dated", days_named: !entry.running,
-      days: entry.days, starts_on: entry.starts_on, ends_on: entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(entry.times, entry.days),
+      days: entry.days, starts_on: entry.starts_on, ends_on: running || entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(entry.times, entry.days),
       venue: entry.venue, address: entry.address, lat: entry.point?.lat ?? null, lng: entry.point?.lng ?? null, distance_km: distance,
       price: entry.price, url: entry.url, link_host: new URL(entry.url).hostname.replace(/^www\./, ""),
+      tickets: ["sold_out", "few_left"].includes(entry.state) ? entry.state : null, checked_at: entry.checked_at ? new Date(entry.checked_at).toISOString() : null,
       source_label: entry.sources[0].label, sources: entry.sources.map(({ label, url }) => ({ label, url })), year_inferred: entry.year_inferred,
     },
   };
@@ -237,8 +292,8 @@ function toAnswer(entry, origin) {
 
 // Few days before long runs, known kind before unknown, more sources, on the
 // map, and nearer. Story hours and courses come after everything else.
-function score({ event, span, low }) {
-  return (low ? -20 : 0) + (span <= 4 ? 4 : span <= 14 ? 2.5 : span <= 60 ? 1 : 0) + (event.category === "other" ? 0 : 3) +
+function score({ event, span, low, doubted }) {
+  return (low ? -20 : 0) + (doubted ? -6 : 0) + (event.tickets === "sold_out" ? -3 : 0) + (event.time || event.times ? 0.5 : 0) + (span <= 4 ? 4 : span <= 14 ? 2.5 : span <= 60 ? 1 : 0) + (event.category === "other" ? 0 : 3) +
     Math.min(event.sources.length - 1, 3) + (event.distance_km === null ? 0 : 1.5 - Math.min(event.distance_km, 25) / 25);
 }
 
@@ -251,7 +306,9 @@ function mergeListings(listings, { from, to, origin, cityNames = [], language = 
   const towns = new Set(cityNames.map(nameKey));
   const townWords = new Set([...towns].flatMap((name) => name.split(" ")));
   const entries = listings.map((listing) => entryOf(listing, { from, to, towns, townWords, reading })).filter((entry) => entry.days.length);
-  const answers = groupEntries(entries).map((entry) => toAnswer(entry, origin)).filter(({ vague }) => !vague);
+  const notices = entries.filter((entry) => entry.off);
+  const held = entries.filter((entry) => !entry.off).map((entry) => withoutDaysOff(entry, notices)).filter(Boolean);
+  const answers = joinSameHour(groupEntries(held)).map((entry) => toAnswer(entry, origin)).filter(({ vague }) => !vague);
   answers.sort((a, b) => score(b) - score(a) || a.event.days[0].localeCompare(b.event.days[0]) || a.event.title.localeCompare(b.event.title));
   const seen = new Map();
   return answers.map(({ event }) => {

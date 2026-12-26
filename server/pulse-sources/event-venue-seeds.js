@@ -132,13 +132,13 @@ function venueSeedsFromBindings(bindings, { maxSeeds = MAX_SEEDS } = {}) {
     });
   }
   const seeds = [];
-  const hosts = new Set();
+  const hosts = new Map();
   for (const item of [...items.values()].sort((a, b) =>
     a.rank - b.rank || a.distanceKm - b.distanceKm || a.qid.localeCompare(b.qid))) {
     const host = siteHost(item.url);
-    if (hosts.has(host)) continue;
-    hosts.add(host);
-    seeds.push({
+    // The website of several houses does not say which of them is meant.
+    if (hosts.has(host)) { hosts.get(host).shares_site = true; continue; }
+    const seed = {
       url: item.url,
       label: item.label,
       lat: item.lat,
@@ -148,8 +148,9 @@ function venueSeedsFromBindings(bindings, { maxSeeds = MAX_SEEDS } = {}) {
       wikidata_ref: item.qid,
       trust_tier: "inferred",
       discovery_method: "wikidata_venue_website",
-    });
-    if (seeds.length >= maxSeeds) break;
+    };
+    hosts.set(host, seed);
+    if (seeds.length < maxSeeds) seeds.push(seed);
   }
   return seeds;
 }

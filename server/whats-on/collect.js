@@ -34,8 +34,8 @@ const resting = (source, now) => source.rest_until !== null && source.rest_until
 const readLately = (source, { from, to }, now) => Boolean(source.last) && ["ok", "empty"].includes(source.status) &&
   source.last.from <= from && source.last.to >= to && now - source.last.at < FRESH_MS;
 
-function pageSource(city, kind, { url, label, shows }) {
-  return sourceRow(city, { shows, key: `${kind}:${hostOf(url)}${kind === "directory" ? new URL(url).pathname : ""}`, label, kind, host: hostOf(url), url });
+function pageSource(city, kind, { url, label, shows, at }) {
+  return sourceRow(city, { shows, at, key: `${kind}:${hostOf(url)}${kind === "directory" ? new URL(url).pathname : ""}`, label, kind, host: hostOf(url), url });
 }
 
 /**

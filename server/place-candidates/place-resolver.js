@@ -574,7 +574,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v8",
+    namespace: "place-resolver-nominatim-v9",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,
@@ -674,6 +674,9 @@ function createNominatimPlaceResolver({
       // for source-family discovery. The raw address never leaves this module.
       url.searchParams.set("addressdetails", "1");
       url.searchParams.set("namedetails", "1");
+      // The outline, to within some thirty metres: a quarter is not a rectangle.
+      url.searchParams.set("polygon_geojson", "1");
+      url.searchParams.set("polygon_threshold", "0.0003");
       if (context.language) url.searchParams.set("accept-language", context.language);
       if (context.near) {
         const latDelta = PLACE_BIAS_KM / 111.32;
@@ -745,6 +748,9 @@ function createNominatimPlaceResolver({
       url.searchParams.set("format", "jsonv2");
       url.searchParams.set("addressdetails", "1");
       url.searchParams.set("namedetails", "1");
+      // The outline, to within some thirty metres: a quarter is not a rectangle.
+      url.searchParams.set("polygon_geojson", "1");
+      url.searchParams.set("polygon_threshold", "0.0003");
       if (language) url.searchParams.set("accept-language", language);
       return url;
     });

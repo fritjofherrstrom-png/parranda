@@ -87,8 +87,8 @@ const TELLING_VENUES = new Set(["film", "stage", "music", "nightlife", "sport"])
 const SHELF = /[/／・&,|+]|\s(?:and|och|und|et|y|e|og|ja|en)\s/;
 
 /**
- * The source's own words decide, and among several the one the title repeats,
- * else the most specific. A shelf is asked only when the title and the house say
+ * The source's own words decide, and among several the one the title or the
+ * house repeats, else the one most of them say, else the most specific. A shelf is asked only when the title and the house say
  * nothing, and one that holds several kinds has no answer. "Family" says for
  * whom rather than what, so any other word goes before it. shows is what the
  * house that lists the event is for, and what runs for weeks in a museum is an
@@ -102,6 +102,14 @@ function categoryOf({ title, categories = [], venue = null, running = false }, s
   const exact = kinds(categories.filter((word) => !SHELF.test(word)));
   if (exact.has(byTitle) || shelved.has(byTitle)) return byTitle;
   const first = (kindsOf) => CATEGORIES.find((name) => kindsOf.has(name) && name !== "family");
+  // "Film, Theater, Opera & Show, Dance & Circus" at a playhouse is a play.
+  if (exact.size > 1 && !byTitle) {
+    const house = [matchCategory(venue), shows].find((name) => TELLING_VENUES.has(name) && (exact.has(name) || shelved.has(name)));
+    if (house) return house;
+    const said = CATEGORIES.filter((name) => exact.has(name) && name !== "family").map((name) => [name, categories.filter((word) => CATEGORY_PATTERNS.find(([kind]) => kind === name)[1].test(fold(word))).length]);
+    const most = Math.max(...said.map(([, count]) => count));
+    if (said.length > 1 && said.filter(([, count]) => count === most).length === 1) return said.find(([, count]) => count === most)[0];
+  }
   const what = first(exact) || (byTitle !== "family" && byTitle);
   if (what) return what;
   if (running && MUSEUM.test(fold(venue))) return "exhibition";

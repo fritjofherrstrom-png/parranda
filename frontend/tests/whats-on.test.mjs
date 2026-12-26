@@ -132,8 +132,10 @@ test("a day shows its own clock when the days differ", () => {
   assert.deepEqual(on("2027-01-01"), [[null, null]]);
 });
 
-test("free is said in the reader's language, other prices as printed", () => {
-  assert.deepEqual(["gratuito", "Entrée libre", "12 EUR", null].map((price) => priceWords(price, "sv")), ["gratis", "gratis", "12 EUR", ""]);
+test("free is said in the reader's language, a machine's price as money, others as printed", () => {
+  const words = (lang) => ["gratuito", "Entrée libre", "0.00 EUR", "12 EUR", "42.75 EUR", "ab 12 Euro", null].map((price) => priceWords(price, lang).replace(/\s/g, " "));
+  assert.deepEqual(words("sv"), ["gratis", "gratis", "gratis", "12 €", "42,75 €", "ab 12 Euro", ""]);
+  assert.deepEqual(words("en"), ["free", "free", "free", "€12", "€42.75", "ab 12 Euro", ""]);
 });
 
 test("of two alike the card takes the nearer one", () => {

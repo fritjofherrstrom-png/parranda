@@ -25,6 +25,7 @@ const SHOWS = {
   concert_hall: "music", music_venue: "music", opera_house: "stage", theatre: "stage", performing_arts_building: "stage",
   cabaret: "stage", nightclub: "nightlife", cinema: "film",
 };
+const ADDRESS_DEGREES = 0.14;
 const OVERPASS = "https://overpass-api.de/api/interpreter";
 const MAP_KM = 12;
 const MAX_MAP_VENUES = 5_000;
@@ -116,6 +117,21 @@ function createVenueMap({ fetcher }) {
   };
 }
 
+/** Where some streets and numbers, and some houses by name, are: one question for about thirty. */
+function createAddressMap({ fetcher }) {
+  const literal = (text) => JSON.stringify(String(text));
+  return async ({ point, rows }, signal) => {
+    const [south, north] = [point.lat - ADDRESS_DEGREES, point.lat + ADDRESS_DEGREES].map((value) => value.toFixed(2));
+    const wide = ADDRESS_DEGREES / Math.max(0.2, Math.cos((point.lat * Math.PI) / 180));
+    const [west, east] = [point.lng - wide, point.lng + wide].map((value) => value.toFixed(2));
+    const asked = rows.flatMap(({ name, streets, numbers }) => (name ? [`nwr["name"=${literal(name)}];`]
+      : streets.flatMap((street) => numbers.map((number) => `nwr["addr:street"=${literal(street)}]["addr:housenumber"=${literal(number)}];`)))).join("");
+    const query = `[out:json][timeout:20][bbox:${south},${west},${north},${east}];(${asked});out tags center 400;`;
+    const { elements } = await guardedJson(fetcher, `${OVERPASS}?data=${encodeURIComponent(query)}`, { signal, accept: "application/json", timeoutMs: WIKIDATA_TIMEOUT_MS });
+    return (elements || []).map(({ tags, center, lat, lon }) => ({ name: tags.name, street: tags["addr:street"], number: tags["addr:housenumber"], postcode: tags["addr:postcode"], lat: center?.lat ?? lat, lng: center?.lon ?? lon }));
+  };
+}
+
 /**
  * Wikidata's query service is a documented public interface. Its replies come
  * through the same guarded fetch as every page, one question at a time.
@@ -155,10 +171,10 @@ function createWikidata({ fetcher }) {
   async function venues(point, signal) {
     const { status, seeds } = await inTurn(signal, () => venueSeeds({ anchor: point, radiusKm: VENUES_KM }));
     if (status !== "ok") throw new Error("wikidata_venues");
-    return seeds.map(({ url, label, venue_kind: kind }) => ({ url, label: label || hostOf(url), shows: SHOWS[kind] || null }));
+    return seeds.map(({ url, label, venue_kind: kind, lat, lng, shares_site: shared }) => ({ url, label: label || hostOf(url), shows: SHOWS[kind] || null, at: shared ? null : [lat, lng] }));
   }
   const venueNames = async ({ point, language }, signal) => (await ask(venueNamesQuery(point, namesIn(language)), signal)).map(named);
   return { offices, towns, venueNames, venues };
 }
 
-module.exports = { createVenueMap, createWikidata, directoryCalendars, hostOf };
+module.exports = { createAddressMap, createVenueMap, createWikidata, directoryCalendars, hostOf };

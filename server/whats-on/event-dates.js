@@ -633,6 +633,8 @@ function resolveRange(first, last, context) {
   return null;
 }
 
+// "Biljetter till lör 23 januari" sells that evening; nothing runs until then.
+const TICKETS_TO = /(?<!\p{L})(?:biljett(?:er)?|billett?(?:er)?|tickets?|karten|bilety?|liput)\s+(?:till|til|to|do|zu)\s+(?:\p{L}+\.?\s+)?$/iu;
 // "until 28 February" and "-28/2": on now, but the first day is not printed.
 function isOpenStart(tokens, start) {
   let index = start - 1;
@@ -653,7 +655,7 @@ function mentionsOf({ atoms, joins }, tokens, start, text, context) {
     if (last !== first) value = resolveRange(first, last, context);
     else {
       const single = resolveAtom(first, context);
-      const open = i === 0 && isOpenStart(tokens, start) || /^\s*ま[てで]/.test(text.slice(first.end));
+      const open = i === 0 && isOpenStart(tokens, start) && !TICKETS_TO.test(text.slice(0, first.at)) || /^\s*ま[てで]/.test(text.slice(first.end));
       if (single && open) value = { start: single.day < context.today ? single.day : context.today, end: single.day, inferred: single.inferred, sure: single.sure, openStart: true };
       else if (single) value = { start: single.day, end: null, inferred: single.inferred, sure: single.sure };
     }
@@ -679,6 +681,27 @@ function findDates(printed, context) {
 
 function findClocks(printed, context) {
   return tokenize(fold(printed), context).filter(token => token.type === "clock");
+}
+
+// "Wed: 7 pm; Fri and Sat: 9 pm": weekday (0 is Sunday) -> its first clock. Hours
+// for the whole week tell when a door is open, not when something begins.
+function weekdayClocks(printed, context) {
+  const tokens = tokenize(fold(printed), context), found = new Map();
+  let days = [], past = 0, told = false;
+  const reset = () => { days = []; past = 0; told = false; };
+  tokens.forEach((token, at) => {
+    const day = token.weekday ?? token.weekly;
+    if (day !== undefined && token.type !== "either") {
+      if (told) reset();
+      if (days.length && isRange(tokens[at - 1])) for (let between = days.at(-1); between !== day;) { between = (between + 1) % 7; days.push(between); }
+      else days.push(day);
+      past = 0;
+    } else if (token.type === "clock" && days.length && !token.doors) {
+      if (!told && !(token.endTime && days.length > 4)) for (const one of days) if (!found.has(one)) found.set(one, { time: token.time, end_time: token.endTime && token.endTime !== token.time ? token.endTime : null });
+      told = true;
+    } else if (["date", "day", "month", "either", "year"].includes(token.type) || (token.type === "word" && !token.filler && !token.and && !token.range && (past += 1) > 2)) reset();
+  });
+  return found;
 }
 
 // "Januari 2027" or a lone "Januari": the month for the days printed below it.
@@ -860,4 +883,4 @@ function readStamp(value, { timezone = null }) {
   return { ...(localParts(instant, timezone) || written), written, instant: true, utc };
 }
 
-module.exports = { addDays, dateContext, dayOf, daysBetween, findClocks, findDates, findMonth, fold, heldOn, isOnlyDay, isOnlyMonth, onHeldDays, readDateText, readOccasion, readStamp, weekdayOf, withoutSaleDays };
+module.exports = { addDays, dateContext, dayOf, daysBetween, findClocks, findDates, findMonth, fold, heldOn, isOnlyDay, isOnlyMonth, onHeldDays, readDateText, readOccasion, readStamp, weekdayOf, weekdayClocks, withoutSaleDays };

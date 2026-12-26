@@ -74,6 +74,7 @@ import { normalizeStopAbout, normalizeStopMedia, normalizeStopSubtitle, ROW_LINE
 import { StopPhotoFigure, StopPhotoTile } from "./StopPhoto";
 import { dayClockNote, lunchGap, stopDayparts } from "../../lib/day-clock.mjs";
 import { stopId, streetLine, type TimesFrom } from "../../lib/street-day.mjs";
+import { ChosenEventLine, ChosenEventPanel } from "./ChosenEvent";
 import SkippedStop from "./SkippedStop";
 import TimesFromNow from "./TimesFromNow";
 import type { StreetDay } from "./useStreetDay";
@@ -350,6 +351,12 @@ export default function StopLine({
   const lunch = lunchGap(split.core, clock);
   const lunchUrl = lunch && mapsSearchNearStopUrl("lunch", split.core[lunch.before - 1]);
   const isSkipped = (stop: any) => street.skipped.has(stopId(stop));
+  const skipButton = (stop: any, skipped: boolean) => (
+    <button type="button" onClick={() => street.setSkipped(stopId(stop), !skipped)} className={editQuiet}>
+      {skipped ? <UndoIcon className="h-4 w-4" /> : <MinusIcon className="h-4 w-4" />}
+      {skipped ? t("Ta med igen", "Put it back") : t("Hoppa över i dag", "Skip today")}
+    </button>
+  );
   // Read as each station reads its heading below: the first one always opens its daypart.
   // Times counted anew start from the headings the plan had.
   const dayparts = stopDayparts(stopDayparts(split.core, plan).map((daypart) => ({ daypart })), clock);
@@ -771,6 +778,8 @@ export default function StopLine({
           const behind = currentIndex != null && i < currentIndex && !skipped;
           const canSkip = street.today && !behind && i >= line.from && line.active.length > 1 && stopId(stop) !== "";
           const isCurrent = currentIndex === i;
+          // Put in the day from What's on: a station like the others, in the Live colour.
+          const chosen = Boolean(stop?.chosen_event);
           // The station: a 32px disc with a 3px edge inside a 44px target, as
           // the map draws its markers, so list and map read as one line. Ink
           // edge on paper by default; terracotta when its stop is open (the
@@ -785,6 +794,7 @@ export default function StopLine({
               ? "border-parranda-ember bg-parranda-paper text-parranda-ink shadow-[0_0_0_4px_rgb(var(--p-color-paper)),0_0_0_6px_rgb(var(--p-color-ember))]"
               : behind || skipped
                 ? "border-parranda-line-firm bg-parranda-paper text-parranda-ink-meta"
+                : chosen ? "border-parranda-live bg-parranda-live text-parranda-on-live"
                 : "border-parranda-ink bg-parranda-paper text-parranda-ink";
           // The ring plays once when progress reaches this station. It stays
           // on the current station in every state (open, closed, rebuilding),
@@ -933,7 +943,8 @@ export default function StopLine({
                       a control; the whole row stays the one disclosure. Kept
                       and source-closed facts stay visible as statuses; other
                       hours wait inside the place. */}
-                  {(at || stopKindLabel || kept) && (
+                  {chosen && <ChosenEventLine t={t} stop={stop} at={at} dayIso={dayDate ?? ""} lang={lang} />}
+                  {!chosen && (at || stopKindLabel || kept) && (
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       {at && (
                         <span data-stop-time="" className="type-data text-13 font-semibold text-parranda-ink">
@@ -1014,6 +1025,12 @@ export default function StopLine({
                 // fills; changing the day follows, as quiet words under a
                 // hairline. No card of its own: the item's backdrop holds it.
                 <div id={panelId} className="relative mb-4 ml-14 mt-2 flex flex-col gap-4 motion-safe:animate-panel-in">
+                  {chosen ? (
+                    <ChosenEventPanel t={t} stop={stop} dayIso={dayDate ?? ""} lang={lang} mapsPlaceContext={mapsPlaceContext}
+                      onRemove={() => releaseCommitment(stop.live_occurrence_id)} removeClass={editRemove}>
+                      {(canSkip || skipped) && skipButton(stop, skipped)}
+                    </ChosenEventPanel>
+                  ) : <>
                   {/* What the place looks like and is, in sourced words, before
                       the facts: the photo, the kicker, then the excerpt. */}
                   {media && <StopPhotoFigure key={media.media_id} media={media} name={name} type={stop?.type} t={t} lang={lang} />}
@@ -1136,12 +1153,7 @@ export default function StopLine({
                       <MoveStop t={t} name={name} days={moveDays} pending={editPending} onMove={(dateIso) => moveStop(stopIdentity, name, dateIso)} />
                     )}
                     {/* Not an edit of the day: a mark for today on this device. */}
-                    {(canSkip || skipped) && (
-                      <button type="button" onClick={() => street.setSkipped(stopId(stop), !skipped)} className={editQuiet}>
-                        {skipped ? <UndoIcon className="h-4 w-4" /> : <MinusIcon className="h-4 w-4" />}
-                        {skipped ? t("Ta med igen", "Put it back") : t("Hoppa över i dag", "Skip today")}
-                      </button>
-                    )}
+                    {(canSkip || skipped) && skipButton(stop, skipped)}
                     </div>
                   </div>
                   {(visitContent || sourceLabel || stop?.candidate_status === "partial") && (
@@ -1188,6 +1200,7 @@ export default function StopLine({
                     </details>
                   )}
                   <VenueMentions stop={stop} t={t} lang={lang} />
+                  </>}
                 </div>
               )}
             </li>

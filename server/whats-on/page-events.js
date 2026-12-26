@@ -54,7 +54,7 @@ const sameSite = (left, right) => {
 
 const NOT_TITLES = new RegExp(`^(?:${[
   "(?:read|show|see|view|learn|find out|load|discover) (?:more|all|less|details?|event|dates?).*", "more(?: info(?:rmation)?| details| about.*)?", "(?:buy|get|book)(?: your)?(?: tickets?| now| here| online)?", "tickets?(?: & info| kaufen)?", "book(?:ing)?", "details?", "info(?:rmation)?", "sold out", "free(?: entry| admission)?", "share", "save", "add to calendar.*", "(?:event )?website", "register", "rsvp", "cancelled", "next", "prev(?:ious)?", "back", "close", "menu", "today", "all events?", "events?", "calendar", "map", "home", "contact",
-  "las mer.*", "lank till .*", "driftinformation", "visa (?:mer|alla).*", "(?:kop )?biljett(?:er)?", "boka(?: nu| biljett(?:er)?)?", "mer info(?:rmation)?", "till (?:evenemanget|biljetter).*", "evenemang", "kalender", "slutsalt", "fullsatt", "(?:fatal|fa) (?:platser|biljetter) kvar", "(?:few|last|limited) tickets.*", "installt", "fri entre",
+  "(?:salong(?:en)?|saal|sala|salle|sal|screen|scen|zaal|auditorium|screening room)(?: ?[\\da-e]{1,2})?", "las mer.*", "lank till .*", "driftinformation", "visa (?:mer|alla).*", "(?:kop )?biljett(?:er)?", "boka(?: nu| biljett(?:er)?)?", "mer info(?:rmation)?", "till (?:evenemanget|biljetter).*", "evenemang", "kalender", "slutsalt", "fullsatt", "(?:fatal|fa) (?:platser|biljetter) kvar", "(?:few|last|limited) tickets.*", "installt", "fri entre",
   "mehr(?: erfahren| lesen| infos?| dazu)?", "weiterlesen", "zur? (?:veranstaltung|ticket|web).*", "karten(?: kaufen)?", "ausverkauft", "veranstaltungen", "programm", "anmelden", "abgesagt",
   "(?:lire|voir|en savoir) (?:la suite|plus|tout).*", "en savoir \\+", "reserver", "billetterie", "acheter.*", "complet", "gratuit", "agenda",
   "(?:leer|ver|saber) (?:mas|todo).*", "comprar(?: entradas| bilhetes?)?", "entradas?", "agotado", "gratis", "eventos", "(?:ler|ver|saber) mais.*", "bilhetes?", "esgotado", "entrada livre",
@@ -63,11 +63,18 @@ const NOT_TITLES = new RegExp(`^(?:${[
   "vec(?: o dogodku| informacij)?", "preberi vec", "nakup.*", "kupi.*", "vstopnice", "ulaznice", "razprodano", "prijava", "wiecej", "czytaj wiecej", "kup bilet.*", "bilety", "vice(?: informaci)?", "vstupenky", "koupit.*", "predchozi", "dalsi", "detail(?:ji|y)?",
   "περισσοτερα", "εισιτηρια", "devam[iı].*", "bilet(?: al)?", "detayl[iı].*", "詳細.*", "もっと.*", "続きを.*", "チケット.*", "一覧.*", "開催中", "終了", "イベント", "公演情報", "お知らせ",
 ].join("|")})[\\s.!…>→»-]*$`, "iu");
-const isButtonText = text => NOT_TITLES.test(fold(text));
+// "Biljetter till lör 23 januari kl 19:00" is the button of one evening.
+const TICKETS_FOR = /^(?:(?:buy|get|book|kop|boka|kob|kjop|kaufen|acheter|reserver|comprar) )?(?:biljett(?:er)?|billett?(?:er)?|tickets?|karten|billets?|entradas?|bilhetes?|biglietti|kaarten|bilety|liput) (?:till|til|to|for|fur|zum|zur|pour|para|per|voor|na) (?:\p{L}+\.? )?\d/u;
+const isButtonText = text => NOT_TITLES.test(fold(text)) || TICKETS_FOR.test(fold(text));
+// Opening hours, notices and calls for a cast stand among the events of many houses.
+const NOTICE = /(?<!\p{L})(?:opening (?:hours|times)|oppettider(?:na)?|offnungszeiten|horaires d'ouverture|horario de apertura|horarios?|orari(?:o)? di apertura|openingstijden|abningstider|apningstider|aukioloajat|delovni cas|radno vrijeme)(?!\p{L})\s*:?$|^(?:open|closed|stangt|geschlossen|ferme|cerrado|chiuso) (?:today|idag|heute|aujourd'hui|hoy|oggi)$|^(?:idag|i dag|today|heute|aujourd'hui|hoy|oggi) (?:stangt|closed|geschlossen|ferme|cerrado|chiuso)$|営業時間|開館時間|休館日?の|のお知らせ|お願い$|スタッフ募集|キャスト(?:を)?募集|募集します$/u;
+// "kl 19:30 -" and ", opens in a new tab" are what is left when a name is missing.
+const withoutLinkNotes = text => text.replace(/[\s,(–—-]*(?:\(?(?:link )?opens in (?:a )?new (?:tab|window)\)?|oppnas i (?:ett )?nytt fonster|öppnas i (?:ett )?nytt fönster|öffnet in (?:einem )?neue[mn] (?:fenster|tab)|s'ouvre dans un nouvel onglet)[.)]*/giu, "").trim();
+const isBareClock = text => /\d[:.h]\d\d/i.test(text) && (fold(text).replace(/(?<!\p{L})(?:kl|um|at|uhr|as|a las|alle|h|om|om kl)(?!\p{L})/gu, "").match(/\p{L}/gu) || []).length < 2;
 
 function isTitle(text) {
   if (text.length < 3 || text.length > 160) return false;
-  if ((text.match(/\p{L}/gu) || []).length < 2 || isButtonText(text)) return false;
+  if ((text.match(/\p{L}/gu) || []).length < 2 || isButtonText(text) || isBareClock(text) || NOTICE.test(fold(text))) return false;
   // "berlin.museum →" is a link to a site and a long full sentence is a description.
   return !/^(?:https?:|www\.)|^[\w-]+(?:\.[\w-]+)*\.[a-z]{2,12}\s*[→»>]?$|[{}]|cookie|javascript/i.test(text) && !(text.length > 90 && /[.…]$/.test(text));
 }
@@ -187,7 +194,7 @@ function splitVenue(venue, address) {
 
 function makeEvent(fields, page) {
   // "Details for Swan Lake" is the text of a link for screen readers.
-  let title = plain(fields.title).replace(/^(?:n[aá]zov|n[aá]zev|naslov|title|titel|titre|t[ií]tulo|titolo):\s+/i, "").replace(/^(?:detail(?:infos?|informationen|s)?|mehr(?: infos?| informationen)?|more(?: info(?:rmation)?)?|read more|l[aä]s mer|en savoir plus)\s+(?:zu[mr]?|[uü]ber|for|about|on|om|sur)\s+/i, "");
+  let title = withoutLinkNotes(plain(fields.title)).replace(/^(?:n[aá]zov|n[aá]zev|naslov|title|titel|titre|t[ií]tulo|titolo):\s+/i, "").replace(/^(?:detail(?:infos?|informationen|s)?|mehr(?: infos?| informationen)?|more(?: info(?:rmation)?)?|read more|l[aä]s mer|en savoir plus)\s+(?:zu[mr]?|[uü]ber|for|about|on|om|sur)\s+/i, "");
   if (title.length > 160) title = `${title.slice(0, 157).replace(/\s+\S*$/, "")}...`;
   if (!isTitle(title) || !fields.starts_on || page.reading && title.length < 40 && isOnlyMonth(title, page.reading)) return null;
   const lat = coordinate(fields.lat, 90), lng = coordinate(fields.lng, 180), pair = lat !== null && lng !== null;
@@ -591,7 +598,7 @@ const PRICE_CLASS = /(?:^|[\s-])(?:price|prices|pris|preis|prix|precio|preco|pre
 const CATEGORY_CLASS = /(?:^|[\s-])(?:category|categories|cat|tag|tags|genre|kategori|kategorie|categorie|categoria|type|topic|eyebrow|label|theme)(?:[\s-]|$)/;
 const NOT_CATEGORY_CLASS = new RegExp(`${DATE_CLASS.source}|(?:^|[\\s-])(?:image|img|media|photo|picture|visuel|bild|foto|sr-only|visually-hidden)(?:[\\s-]|$)`);
 const TITLE_CLASS = /(?:^|[\s-])(?:title|titel|titre|titulo|titolo|headline|heading|header|name|rubrik|naslov|naziv|otsikko|tytul|nazev|summary|ttl|tit)(?:[\s-]|$)/;
-const NOT_TITLE_CLASS = /(?:^|[\s-])(?:excerpt|description|desc|text|intro|body|content|lead|teaser-text|button|btn|cta|more|readmore|subtitle|subtitulo|author|organi[sz]er|status|badge|social|share|breadcrumbs?|pagination|menu|footer|filters?)(?:[\s-]|$)/;
+const NOT_TITLE_CLASS = /(?:^|[\s-])(?:excerpt|description|desc|text|intro|body|content|lead|teaser-text|button|btn|cta|more|readmore|subtitle|subtitulo|sup|sub|kicker|overline|author|organi[sz]er|status|badge|social|share|breadcrumbs?|pagination|menu|footer|filters?)(?:[\s-]|$)/;
 
 const VENUE_LABEL = /^(?:venue|where|miesto(?: konania)?|misto konani|location|place|plats|lokal|equipement|var|ort|wo|veranstaltungsort|lieu|ou|lugar|donde|local|onde|luogo|dove|locatie|waar|sted|hvor|paikka|prizorisce|lokacija|kraj|kje|mjesto|miejsce|misto|kde|χωρος|mekan|yer|会場|場所|開催場所|開催地)\s*[::]?\s*/;
 const PRICE_TEXT = /(?:\d[\d.,\s]*\s?(?:€|£|\$|kr\b|sek\b|nok\b|dkk\b|eur\b|chf\b|zl\b|kc\b|円|tl\b)|(?:€|£|\$|¥|(?<!\p{L})r)\s?\d)/u;
@@ -603,7 +610,8 @@ const signature = element => {
   return element.tag + (name ? `.${name}` : "");
 };
 function pathSignature(element) {
-  const parts = [];
+  // "card-text cat" and "card-text title" stand side by side in one card.
+  const parts = [["", TITLE_CLASS, CATEGORY_CLASS, DATE_CLASS].findIndex(test => test && test.test(element.words))];
   for (let node = element, i = 0; node && i < 4; node = node.parent, i += 1) parts.push(signature(node));
   return parts.join("<");
 }
@@ -624,6 +632,18 @@ function inProse(page, element) {
   let before = 0;
   for (let i = element.from; i > 0 && !page.breaks.has(i) && blockOf(page.runs[i - 1].owner) === block; i -= 1) before += page.runs[i - 1].text.trim().length;
   return before > 60;
+}
+
+// How many boxes of text an element holds: "Club | 165 m² | up to 250 guests" is three.
+function piecesIn(page, element) {
+  const boxOf = node => { let box = node; while (box !== element && INLINE.has(box.tag)) box = box.parent; return box; };
+  let count = 0, last = null;
+  for (let i = element.from; i < element.to; i += 1) {
+    const box = boxOf(page.runs[i].owner);
+    if (box !== last || page.breaks.has(i)) count += 1;
+    last = box;
+  }
+  return count;
 }
 
 function titleGroups(page, context) {
@@ -652,12 +672,17 @@ function titleGroups(page, context) {
     if (HEADINGS.test(element.tag) || near.some(node => HEADINGS.test(node.tag))) quality *= 1.6;
     if (near.some(node => TITLE_CLASS.test(node.words))) quality *= 1.6;
     if (members[0].inLink || page.links.some(link => inside(link, element))) quality *= 1.2;
-    if (NOT_TITLE_CLASS.test(element.words)) quality *= 0.3;
+    // "card-text title" is the title among the texts of a card.
+    if (NOT_TITLE_CLASS.test(TITLE_CLASS.test(element.words) ? element.words.replace(/(?<![\p{L}])(?:text|body|content)(?![\p{L}])/gu, "") : element.words)) quality *= 0.3;
     if ([VENUE_CLASS, CATEGORY_CLASS, DATE_CLASS, PRICE_CLASS].some(test => near.some(node => test.test(node.words) && !TITLE_CLASS.test(node.words)))) quality *= 0.3;
     // "Concert / Main hall / 20:30" is the line above the title.
     if (members.filter(member => findClocks(member.title, context).length).length > members.length / 2) quality *= 0.3;
     if (length < 9) quality *= 0.6;
+    // "Festival / Season / Festival" over different links is the line above their names.
+    if (length < 12 && distinct < 0.8) quality *= 0.5;
     if (length > 110) quality *= 0.5;
+    // A link around a whole card reads as one long name: the name is a box inside it.
+    if (members.filter(member => piecesIn(page, member.element) > 2).length > members.length / 2) quality *= 0.25;
     return { members, quality };
   }).filter(Boolean);
 }
@@ -812,14 +837,20 @@ function pageMonth(page, context) {
   return null;
 }
 
+// "New Year's Eve at the club, 31.12. from 21 h, buy tickets" is one link, and
+// one event: it does not date what stands below it.
+const holdsLink = (page, element) => page.links.some(link => inside(link, element) || inside(element, link));
+
 // One day printed above a run of cards: "Fredag 15 januari".
 function headingDate(page, card, holdsTitle, context, seen) {
+  const isAdvert = kid => holdsLink(page, kid) && (titleWithoutDate(elementText(page, kid), context).match(/\p{L}{3,}/gu) || []).length > 3;
   for (let node = card, level = 0; node?.parent && level < 5; node = node.parent, level += 1) {
     const { kids } = node.parent;
     for (let i = kids.indexOf(node) - 1, steps = 0; i >= 0 && steps < 200; i -= 1, steps += 1) {
       const kid = kids[i];
       if (kid.skipped || kid.to === kid.from || holdsTitle(kid)) continue;
       if (kid.to - kid.from > 12) return null;
+      if (isAdvert(kid)) continue;
       if (!seen.has(kid)) {
         const text = joinBlocks(dateBlocks(page, kid.from, kid.to, kid, context));
         seen.set(kid, text.length <= 90 ? readDateText(text, context) : null);
@@ -908,6 +939,9 @@ function shareLinks(page, { members }) {
 // A card that leads to another list ("Highlights in January" to /events/) is a signpost.
 const isList = (path, page) => path !== pathOf(page.url) && path.length > 1 && (pathOf(page.url).startsWith(path.replace(/\/?$/, "/")) || CALENDAR_CORE.test(fold(path.split("/").filter(Boolean).at(-1) || "")));
 const LODGING = /[?&]check-?in=/i;
+// The cast below a performance: a list of names with pages of their own.
+const PERSON_PATH = /\/(?:kuenstler(?:innen)?|kunstler(?:innen)?|artists?|artistes?|artistas?|artisti|people|persons?|personen|personer|cast|ensemble|besetzung|mitwirkende|medverkande|konstnarer|skadespelare|actors?|performers?|musicians?|musiker|interpretes?|composers?|komponister|speakers?|directors?|regisseure?|equipe|team)\/[^/]+/;
+const isPerson = path => PERSON_PATH.test(fold(path));
 const isNews = path => (NEWS_PATH.test(path) || /\/20\d\d\/\d\d(?:\/\d\d)?\//.test(path)) && !EVENT_PATH.test(path);
 
 function cardFacts(page, member, context) {
@@ -951,6 +985,19 @@ function venueInTitles(events) {
   return events.map(event => event.venue || !placeOfTitle(event) ? event : { ...event, venue: placeOfTitle(event) });
 }
 
+// "Ades Zabel Company:" and "Happy 2027" with one link and one hour are the two
+// lines of one name.
+function joinTwoLines(events) {
+  const slot = event => [withoutHash(event.url), event.starts_on, event.ends_on, event.dates?.join(), event.time].join("|");
+  const lead = new Map(events.filter(event => event.own_url && /[:–-]\s*$/.test(event.title)).map(event => [slot(event), event]));
+  const second = new Map(events.filter(event => lead.has(slot(event)) && !/[:–-]\s*$/.test(event.title)).map(event => [slot(event), event]));
+  return events.filter(event => second.get(slot(event)) !== event || !lead.has(slot(event))).map(event => {
+    const next = lead.get(slot(event)) === event && second.get(slot(event)), name = event.title.replace(/\s*[:–-]\s*$/, "");
+    if (!next) return name.length > 2 ? { ...event, title: name } : event;
+    return { ...event, title: titleKey(next.title).includes(titleKey(name)) ? next.title : `${name}: ${next.title}`, venue: event.venue || next.venue, price: event.price || next.price };
+  });
+}
+
 function readCards(page, context) {
   const markers = monthMarkers(page, context), whole = pageMonth(page, context);
   const contextAt = from => ({ ...context, heading: markers.filter(marker => marker.from <= from).at(-1) || whole });
@@ -967,6 +1014,10 @@ function readCards(page, context) {
     const news = group.members.filter(member => member.when).length - group.dated.length;
     group.score = news > group.dated.length ? 0 : group.dated.length * group.quality;
   }
+  const linksOf = group => group.dated.map(member => pathOf(absolute(cardLink(page, member), page.url)));
+  const isCast = group => { const paths = linksOf(group); return paths.filter(isPerson).length > paths.length / 2; };
+  const casts = groups.filter(group => group.score > 0 && isCast(group));
+  if (casts.length && groups.some(group => group.score > 0 && !casts.includes(group) && linksOf(group).some(path => path && path !== pathOf(page.url)))) casts.forEach(group => { group.score = 0; });
   // The best group explains its cards; weaker groups may only add cards of their own.
   const taken = [], events = [], linked = new Map();
   const free = card => !taken.some(other => inside(card, other) || inside(other, card));
@@ -984,7 +1035,7 @@ function readCards(page, context) {
     }
     taken.push(...members.map(member => member.card));
   }
-  return venueInTitles(withoutStale(events, context.today));
+  return venueInTitles(withoutStale(joinTwoLines(events), context.today));
 }
 
 // ---- Merging ------------------------------------------------------------
@@ -1327,4 +1378,8 @@ function readPageEvents({ url, body, contentType = "", language = null, timezone
   return { events: events.map(publicEvent), layer, next, calendars: calendarLinks(page), feeds: announcedFeeds(page) };
 }
 
-module.exports = { datedUrl, readPageEvents };
+module.exports = {
+  datedUrl, readPageEvents,
+  // For own-page.js, which reads one event's page with the same eyes.
+  pageParts: { ADDRESS_CLASS, HEADINGS, VENUE_CLASS, VENUE_LABEL, absolute, blocksOf, elementText, emptyPage, isCancelled, postponement, readJsonLd, readTree, stampsIn },
+};

@@ -5,6 +5,11 @@ const MAX_BOUNDED_SCOPE_DIAGONAL_KM = 80;
 const MAX_SECONDARY_ANCHORS = 2;
 const MIN_SECONDARY_ANCHOR_DISTANCE_KM = 4;
 const LOCAL_ANCHOR_HALF_SIDE_KM = 5;
+// The drawn outline matters for a part of a city, whose box takes in the other
+// bank of the river. A whole city's would only be carried around.
+const MAX_OUTLINED_DIAGONAL_KM = 9;
+const MAX_OUTLINE_RINGS = 3;
+const MAX_OUTLINE_POINTS = 240;
 
 const PLACE_KIND_MAP = Object.freeze({
   city: "settlement",
@@ -43,7 +48,36 @@ function normalizeNominatimSpatialScope(result) {
         : dimensions.diagonal_km <= MAX_BOUNDED_SCOPE_DIAGONAL_KM
           ? "regional_bounded"
           : "broad_anchor_only",
+    ...outlined(outerRings(result.geojson), dimensions),
   };
+}
+
+function outerRings(geojson) {
+  const polygons = geojson?.type === "Polygon" ? [geojson.coordinates] : geojson?.type === "MultiPolygon" ? geojson.coordinates : [];
+  return Array.isArray(polygons) ? polygons.map((polygon) => (Array.isArray(polygon) ? polygon[0] : null)) : [];
+}
+
+/** `outline`: the outer edges as [lng, lat] rings, the largest first; absent when there is none worth keeping. */
+function outlined(rings, dimensions) {
+  if (dimensions.diagonal_km > MAX_OUTLINED_DIAGONAL_KM || !Array.isArray(rings)) return {};
+  const kept = [];
+  let room = MAX_OUTLINE_POINTS;
+  const drawn = rings.filter((ring) => Array.isArray(ring) && ring.length >= 4 &&
+    ring.every((point) => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])));
+  for (const ring of drawn.sort((a, b) => ringArea(b) - ringArea(a)).slice(0, MAX_OUTLINE_RINGS)) {
+    const share = Math.ceil(ring.length / Math.max(4, room));
+    const fewer = share > 1 ? ring.filter((_point, index) => index % share === 0 || index === ring.length - 1) : ring;
+    if (fewer.length < 4 || fewer.length > room) continue;
+    kept.push(fewer.map(([lng, lat]) => [round(lng, 5), round(lat, 5)]));
+    room -= fewer.length;
+  }
+  return kept.length ? { outline: kept } : {};
+}
+
+function ringArea(ring) {
+  let twice = 0;
+  for (let index = 1; index < ring.length; index += 1) twice += ring[index - 1][0] * ring[index][1] - ring[index][0] * ring[index - 1][1];
+  return Math.abs(twice);
 }
 
 function normalizeNominatimBounds(value) {
@@ -84,6 +118,7 @@ function sanitizeTrustedSpatialScope(value) {
     height_km: round(dimensions.height_km),
     diagonal_km: round(dimensions.diagonal_km),
     collection_mode: expectedMode,
+    ...outlined(value.outline, dimensions),
   };
 }
 

@@ -113,7 +113,8 @@ import { RingMark } from "./shared/RingMark";
 import LiveSheet from "./planner/LiveSheet";
 import WhatsOnSheet from "./planner/WhatsOnSheet";
 import { useComesNear, useWhatsOn } from "./planner/useWhatsOn";
-import { whatsOnAsk } from "../lib/whats-on.mjs";
+import { isOpenHouse } from "../../../shared/usual-stays.mjs";
+import { canJoinDay, clockOn, MAX_IN_DAY, planChoiceId, whatsOnAsk, type WhatsOnEvent } from "../lib/whats-on.mjs";
 import { selectedDayEmpty, useLiveFallback } from "./planner/useLiveFallback";
 import SavedDays from "./planner/SavedDays";
 import TripNote from "./planner/TripNote";
@@ -305,6 +306,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   } | null>(null);
   const [stopEditError, setStopEditError] = useState<"no_safe_replacement" | "not_confirmed" | "unsupported" | "rebuild_required" | "live_not_preserved" | null>(null);
   const livePlanPendingRef = useRef<string | null>(null);
+  const standingDayRef = useRef<{ entry: unknown; dateIso: string; anchorKey: string; interests: string; ids: string[] } | null>(null);
   const [livePlanPending, setLivePlanPending] = useState(false);
   const resultStatusRef = useRef<HTMLParagraphElement | null>(null);
   const dayTopRef = useRef<HTMLDivElement | null>(null);
@@ -760,7 +762,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       setLiveQueryError(null);
       setLiveQueryGeoHint(null);
     }
-    let requestedLiveKeep: string | null = null;
+    let requestedLiveKeeps: string[] = [], requestedLiveKeep: string | null = null;
     const refuseLivePlan = () => {
       setStopEditError("live_not_preserved");
       setStopEditFeedback(null);
@@ -796,10 +798,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       const effectiveDayEdit = dayEditOverride !== undefined ? normalizeDayEdit(dayEditOverride)
         : editScope?.anchorKey === nextAnchorKey && editScope.dateIso === effectiveDateIso ? normalizeDayEdit(dayEdit) : null;
       const activeLedger = scopeLiveChoices(scopedLedger.entries, effectiveDateIso);
-      requestedLiveKeep = activeLedger.liveEventChoices.find(choice => choice.action === "keep")?.occurrence_id ?? null;
+      requestedLiveKeeps = activeLedger.liveEventChoices.filter(choice => choice.action === "keep").map(choice => choice.occurrence_id);
+      requestedLiveKeep = requestedLiveKeeps[0] ?? null;
       if (requestedLiveKeep) {
         // Revalidation (including retry) needs a fresh acknowledgement too.
-        setAppliedPins(previous => previous.filter(pin => pin.id !== requestedLiveKeep));
+        setAppliedPins(previous => previous.filter(pin => !requestedLiveKeeps.includes(pin.id)));
       }
       // An explicit retry still replaces the same on-screen answer. Preserve
       // its exact Undo baseline just as the debounced initial choice does.
@@ -820,6 +823,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       const avoidedDays = reusePlannedAt === nextAnchorKey ? [] : otherDaysHere(readLS<SavedEntry[]>(SAVED_KEY, []), { anchorKey: nextAnchorKey, dateIso: effectiveDateIso });
       const tripDays = !anchor.coords && !effectiveDayEdit
         ? trip.requestFor(effectiveDateIso, { selected: effectivePreferences, preferencePriority: effectivePriority, walkKey: effectiveWalkKey }) : null;
+      const standing = standingDayRef.current;
       const payload = buildAnywherePayload({
         place: anchor.place,
         coords: anchor.coords ?? null,
@@ -839,6 +843,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         visitedCandidateIds: plannedPlaceIds(avoidedDays),
         pinnedCandidateIds: sentPinIds.filter(id => !id.startsWith("live:")),
         liveEventChoices: activeLedger.liveEventChoices,
+        standingCandidateIds: standing && standing.entry === lastEntryRef.current && standing.dateIso === effectiveDateIso && standing.anchorKey === nextAnchorKey &&
+          standing.interests === effectivePreferences.join() ? standing.ids.filter((id) => !activeLedger.excludedIds.includes(id)) : [],
         // An explicit interest edit is the reader's own choice, never the mode.
         intentMode: choosesEnabled && !interestEdit ? intentMode : null,
         dayWindow: effectiveDayWindow,
@@ -976,8 +982,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       let cls = decision.classifyAnywhereResult(body, { place: fallbackLabel });
       let safe = decision.safeResponseFor(body, cls);
       if (requestedLiveKeep && (!decision.isComposedStatus(cls.status) || safe?.days?.[0]?.date !== effectiveDateIso ||
-          !primaryRouteStops(safe).some((stop: any) => stop.is_live_event === true &&
-            stop.live_choice_eligible === true && stop.live_occurrence_id === requestedLiveKeep))) {
+          !requestedLiveKeeps.every(id => primaryRouteStops(safe).some((stop: any) => stop.is_live_event === true &&
+            stop.live_choice_eligible === true && stop.live_occurrence_id === id)))) {
         refuseLivePlan();
         return;
       }
@@ -2513,6 +2519,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // event ids are excluded from the general Pulse list. The Maps URL keeps the
   // FULL stop order — the woven event is genuinely part of the walking route.
   const split = useMemo(() => splitRouteStops(routeStops), [routeStops]);
+  const liveStopCount = routeStops.filter((stop: any) => stop?.is_live_event === true).length;
   const pulseBuckets = useMemo(
     () => pulseEventBuckets(cardLiveEvents, wovenEventIds(routeStops)),
     [cardLiveEvents, routeStops],
@@ -2879,27 +2886,53 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     setLiveSheetSort(next);
     writeLS("parranda:live:sort", { sort: next });
   }
-  const planWithLiveOccurrence = (event: PulseEvent, label: string) => {
-    const date = lastComposeDateIsoRef.current;
-    const identity = selectableLiveOccurrenceId(event, date);
-    if (!identity || livePlanPendingRef.current || stopEditPending || dayIsStale || phase !== "done" || restoredAt) return;
-    invalidateCommitmentIntent();
-    livePlanPendingRef.current = identity;
-    setLivePlanPending(true);
-    commitmentAnchorKeyRef.current = displayedAnchorKeyRef.current;
-    // A new explicit occurrence owns the sole evening choice. Stable pins and
-    // exclusions remain; a shortened day retains its cap and removed places.
-    const next = Object.fromEntries(Object.entries(commitments).filter(([id]) =>
-      !isLiveOccurrenceId(id) || id.slice(5, 15) !== date));
-    setAppliedPins(previous => previous.filter(pin => pin.id !== identity));
-    setCommitments({ ...next, [identity]: { kind: "pin", label } });
-    relaxDayEditForAdjustment();
+  // Events from What's on that stand in the day on screen, by their choice's name.
+  const chosenInDay = routeStops.filter((stop: any) => stop?.chosen_event);
+  const isEvening = (clock: string | null | undefined) => Boolean(clock && clock >= "16:00");
+  const planWithLiveOccurrence = (event: PulseEvent, label: string) =>
+    addToDay(selectableLiveOccurrenceId(event, lastComposeDateIsoRef.current), label, { evening: true, fromCalendars: false });
+  const planWithWhatsOn = (event: WhatsOnEvent) => {
+    const identity = planChoiceId(event, lastComposeDateIsoRef.current ?? "");
+    if (!identity || !commitments[identity]) { addToDay(identity, event.title, { evening: isEvening(event.time), fromCalendars: true }); return; }
+    releaseCommitment(identity);
+    closeLiveForDay();
+  };
+  const closeLiveForDay = () => {
     if (liveSheetOpen) {
       focusDayAfterLiveChoiceRef.current = true;
       setLiveSheetOpen(false);
     } else {
       resultStatusRef.current?.focus();
     }
+  };
+  /** The day's other stops stand when an event is put in or taken out: the reader changed the evening, not the day. */
+  const keepDayStanding = () => {
+    standingDayRef.current = { entry: lastEntryRef.current, dateIso: lastComposeDateIsoRef.current ?? "", anchorKey: displayedAnchorKeyRef.current ?? "", interests: selected.join(),
+      ids: routeStops.filter((stop: any) => !stop?.live_occurrence_id).map((stop: any) => String(stop?.id ?? "")).filter(Boolean) };
+  };
+  /** `evening`: it takes the evening from the event the planner proposed. `fromCalendars`: a day holds several of those. */
+  const addToDay = (identity: string | null, label: string, { evening, fromCalendars }: { evening: boolean; fromCalendars: boolean }) => {
+    const date = lastComposeDateIsoRef.current;
+    if (!identity || livePlanPendingRef.current || stopEditPending || dayIsStale || phase !== "done" || restoredAt) return;
+    invalidateCommitmentIntent();
+    keepDayStanding();
+    livePlanPendingRef.current = identity;
+    setLivePlanPending(true);
+    commitmentAnchorKeyRef.current = displayedAnchorKeyRef.current;
+    // Stable pins and exclusions remain; a shortened day retains its cap and
+    // removed places. The day's one evening belongs to the newest choice, and a
+    // choice this day could not hold does not stand in the way of the next.
+    const survives = (id: string) => {
+      const stop: any = chosenInDay.find((row: any) => row.live_occurrence_id === id);
+      if (stop) return fromCalendars || !isEvening(stop.time_window?.local_start);
+      return !evening && (commitments[id].kind !== "pin" || routeStops.some((row: any) => row?.live_occurrence_id === id));
+    };
+    const next = Object.fromEntries(Object.entries(commitments).filter(([id]) =>
+      !isLiveOccurrenceId(id) || id.slice(5, 15) !== date || survives(id)));
+    setAppliedPins(previous => previous.filter(pin => pin.id !== identity));
+    setCommitments({ ...next, [identity]: { kind: "pin", label } });
+    relaxDayEditForAdjustment();
+    closeLiveForDay();
   };
   const editStop = (identity: string, stopLabel: string, action: "replace" | "remove") => {
     if (!identity || pendingStopEditRef.current || stopEditPending || dayIsStale || phase !== "done") return;
@@ -3052,6 +3085,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const releaseCommitment = (identity: string) => {
     if (!identity || !commitments[identity]) return;
     invalidateCommitmentIntent();
+    if (isLiveOccurrenceId(identity)) keepDayStanding();
     // Releasing a Live pin is a new selection intent, not an obligation to
     // retain that old occurrence. Keep the shorter extent and removed places.
     if (isLiveOccurrenceId(identity) && commitments[identity]?.kind === "pin") relaxDayEditForAdjustment();
@@ -3604,7 +3638,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     });
     return dayAsText({
       lang, place: anchorIsPosition ? null : primaryLocality(classification?.placeLabel) || typedPlaceLabel || null, date: shownDate, stops: routeStops, skipped: street.skipped, mapsPlaceContext,
-      timeOf: (stop) => clock?.times[split.core.indexOf(stop)],
+      // An event says its own hour, on the line under its name.
+      timeOf: (stop) => (stop?.chosen_event && stop.time_window?.local_start && !isOpenHouse(stop) ? null : clock?.times[split.core.indexOf(stop)]),
       timingOf: (stop) => stop?.is_live_event === true ? eventTiming(stop, lang, new Date(), liveEvents?.selected_date) : "",
     });
   };
@@ -3759,6 +3794,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const whatsOnWords = whatsOn && whatsOnDay ? {
     t, lang, answer: whatsOn, searching: whatsOnSearching, dayIso: whatsOnDay, clock: whatsOnClock,
     where: anchorIsPosition ? t("nära dig", "near you") : t(`i ${anchorLabel}`, `in ${anchorLabel}`),
+    // An event with an hour and a place can stand in the day on screen.
+    planning: dayWithRoute && livePlanningAvailable && whatsOnDay === lastComposeDateIsoRef.current ? {
+      isInDay: (event: WhatsOnEvent) => chosenInDay.some((stop: any) => stop.live_occurrence_id === planChoiceId(event, whatsOnDay)),
+      canJoin: (event: WhatsOnEvent) => canJoinDay(event, { dayIso: whatsOnDay, clock: clockOn(whatsOnDay, whatsOnClock().now), stops: routeStops }),
+      full: chosenInDay.length >= MAX_IN_DAY,
+      onToggle: planWithWhatsOn,
+    } : null,
   } : null;
   // The guide leaves with its answer: an open modal always has something in it.
   useEffect(() => { if (whatsOnOpen && !whatsOnWords) setLiveSheetOpen(false); }, [whatsOnOpen, !whatsOnWords]);
@@ -3937,8 +3979,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           relativeDay={shownDay ? shownDay.activeOffset : null}
           onPlanTomorrow={() => { chooseDay(1); }}
           rhythmKey={shownPickCoverage.length > 0 ? (shownInterestInputs?.walkKey ?? walkKey) : null}
-          coreCount={split.core.length}
-          wovenCount={split.woven.length}
+          coreCount={routeStops.length - liveStopCount}
+          wovenCount={liveStopCount}
           pickCoverage={shownPickCoverage}
           priorityShortfall={priorityShortfall}
           dayLimitationNote={dayLimitationNote}
@@ -4447,6 +4489,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           {...whatsOnWords}
           from={anchorIsPosition ? t("din position", "your position") : placeName}
           plannable={plannableLive}
+          onPlanDay={livePlanningAvailable && !inTrip ? (dateIso) => {
+            const offset = offsetOfDate(dateIso);
+            if (offset === null) return;
+            focusDayAfterLiveChoiceRef.current = true;
+            setLiveSheetOpen(false);
+            chooseDay(offset);
+          } : undefined}
           onLive={plannableLive || showExplore ? () => {
             openLiveSheet();
             requestAnimationFrame(() => liveSheetCloseRef.current?.focus());

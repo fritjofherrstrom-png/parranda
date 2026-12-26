@@ -1,28 +1,51 @@
 /**
  * WHAT'S ON: everything found for the traveller's own days, one day at a time.
  *
- * It reads a list and links to where each event was read; it cannot change the
- * day. The list holds still while the reader reads: events that arrive then
- * wait behind a button. Focus, Escape and the scroll lock stay with the
+ * It reads a list and links to where each event was read; an event with an hour
+ * and a place can be put in the day on screen. The list holds still while the
+ * reader reads: events that arrive then wait behind a button. Focus, Escape and the scroll lock stay with the
  * planner, as for the Live sheet it takes the place of.
  */
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { arrivedSince, CATEGORY_WORDS, categoryCounts, clockOn, datesBetween, dayLabel, emptyDayWords, eventsOn, filterEvents, firstRows,
-  fullestDay, groupDay, groupWords, onDayWords, readSources, type WhatsOnAnswer, type WhatsOnCategory, type WhatsOnClock } from "../../lib/whats-on.mjs";
+  fullestDay, gatherScreenings, groupDay, groupWords, onDayWords, readSources, type WhatsOnAnswer, type WhatsOnCategory, type WhatsOnClock, type WhatsOnEvent } from "../../lib/whats-on.mjs";
 import { capital, listed, tripDate } from "../../lib/trip-names.mjs";
-import { CloseIcon } from "../shared/icons";
+import { walkingLegDistanceLabel } from "../../lib/route-context-view.mjs";
+import { ChevronDownIcon, CloseIcon } from "../shared/icons";
 import { RingMark } from "../shared/RingMark";
-import { buttonClass, choiceOff, choiceOn, compactPillTarget, dataLine } from "../shared/ui";
+import { buttonClass, choiceOff, choiceOn, compactPillTarget, dataLine, pressRow } from "../shared/ui";
 import type { Lang, Translate } from "./copy";
 import { useLiveClock } from "./useLiveClock";
-import { WhatsOnRow } from "./WhatsOnCard";
+import { WhatsOnRow, type WhatsOnPlanning } from "./WhatsOnCard";
 
 const PAGE = 30;
 /** Fewer than this is read faster than it is searched. */
 const SEARCH_FROM = 40;
 const NAMED_SOURCES = 12;
 
-export default function WhatsOnSheet({ t, lang, answer, searching, where, from, dayIso, clock, onLive, plannable, dialogRef, closeRef, onClose }: {
+/** A cinema's day as one line: its films, by the clock, when the reader opens it. */
+function House({ house, events, lang, t, row }: { house: string; events: WhatsOnEvent[]; lang: Lang; t: Translate; row: (event: WhatsOnEvent) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const times = events.map((event) => event.time).filter(Boolean).sort();
+  const span = times.length ? (times[0] === times.at(-1) ? times[0] : `${times[0]}–${times.at(-1)}`) : "";
+  const km = events[0].distance_km === null ? "" : walkingLegDistanceLabel(events[0].distance_km, lang);
+  return (
+    <li data-row="" className="border-t-line border-parranda-live/15">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
+        className={`flex min-h-14 w-full items-center justify-between gap-3 py-2.5 text-left ${pressRow}`}>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-15 font-bold leading-snug text-parranda-ink">{house}</span>
+          <span className={dataLine}>{[t(`${events.length} filmer`, `${events.length} films`), span, km].filter(Boolean).join(" · ")}</span>
+        </span>
+        <ChevronDownIcon className={`h-4 w-4 shrink-0 text-parranda-ink-meta transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <ul id={id} className="mb-2 flex flex-col pl-3">{events.map(row)}</ul>}
+    </li>
+  );
+}
+
+export default function WhatsOnSheet({ t, lang, answer, searching, where, from, dayIso, clock, planning, onPlanDay, onLive, plannable, dialogRef, closeRef, onClose }: {
   t: Translate;
   lang: Lang;
   answer: WhatsOnAnswer;
@@ -34,6 +57,10 @@ export default function WhatsOnSheet({ t, lang, answer, searching, where, from, 
   /** The day on screen: where the guide opens. */
   dayIso: string;
   clock: WhatsOnClock;
+  /** How the day on screen takes an event in; null while it cannot. */
+  planning: WhatsOnPlanning;
+  /** Another date can become the day on screen. */
+  onPlanDay?: (dateIso: string) => void;
   /** The way to the day's own Live sheet, when it has something to open on. */
   onLive?: () => void;
   /** Some events there can become a stop in the day. */
@@ -77,7 +104,13 @@ export default function WhatsOnSheet({ t, lang, answer, searching, where, from, 
   const onDay = eventsOn(shown, day);
   const rows = filterEvents(onDay, filter);
   const waiting = reading ? filterEvents(eventsOn(arrivedSince(shown, answer.events), day), filter).length : 0;
-  const groups = firstRows(groupDay(rows, clockOn(day, now)), limit);
+  // Fourteen films at one cinema are one line, unless the reader looks for one of them.
+  const gathered = groupDay(rows, clockOn(day, now)).map(({ key, events }) => ({ key, events: query ? events.map((event) => ({ event, house: undefined, events: undefined })) : gatherScreenings(events) }));
+  const lines = gathered.reduce((total, group) => total + group.events.length, 0);
+  const groups = firstRows(gathered, limit);
+  const here = day === dayIso ? planning : null;
+  const joinable = here ? onDay.some((event) => here.canJoin(event)) : false;
+  const row = (event: WhatsOnEvent) => <WhatsOnRow key={event.id} t={t} lang={lang} event={event} dayIso={day} planning={here} onOpenPage={() => setReading(true)} />;
   const chips = categoryCounts(onDay, categories);
   const { names, read, unread } = readSources(answer.sources);
   const fullest = fullestDay(answer.events, dates, day);
@@ -91,7 +124,7 @@ export default function WhatsOnSheet({ t, lang, answer, searching, where, from, 
   // The button that was pressed goes away or moves: the first new row takes focus.
   useEffect(() => {
     if (focusRow.current === null) return;
-    list.current?.querySelectorAll<HTMLElement>("[data-event-row] a")[focusRow.current]?.focus();
+    list.current?.querySelectorAll<HTMLElement>("[data-row]")[focusRow.current]?.querySelector<HTMLElement>("a, button")?.focus();
     focusRow.current = null;
   }, [limit, shown, day, categories, query]);
 
@@ -180,17 +213,27 @@ export default function WhatsOnSheet({ t, lang, answer, searching, where, from, 
             {searching && <RingMark />}
             <span>{[onDay.length > 0 && count, searching && t("letar vidare i stadens kalendrar", "still looking through the city's calendars")].filter(Boolean).join(", ")}</span>
           </p>}
+          {joinable && <p className={`-mt-3 ${dataLine}`}>
+            {here!.full ? t("Dagen har redan tre evenemang. Ta bort ett för att lägga in ett nytt.", "The day already holds three events. Remove one to add another.")
+              : t("Plusset lägger in evenemanget i dagen, på rätt klockslag.", "The plus puts the event in your day, at its own hour.")}
+          </p>}
+          {day !== dayIso && onPlanDay && onDay.length > 0 && (
+            <button type="button" onClick={() => onPlanDay(day)} className={buttonClass("secondary", "-mt-2 min-h-11 self-start px-4 text-left text-13")}>
+              {t(`Planera ${longDate(day)}`, `Plan ${longDate(day)}`)}
+            </button>
+          )}
           {groups.map((group) => (
             <section key={group.key} aria-label={groupWords(group.key, lang)}>
               <h4 className="mb-1.5 text-15 font-bold text-parranda-ink">{groupWords(group.key, lang)}</h4>
               <ul className="flex flex-col">
-                {group.events.map((event) => <WhatsOnRow key={event.id} t={t} lang={lang} event={event} dayIso={day} onOpenPage={() => setReading(true)} />)}
+                {group.events.map((line) => line.event ? row(line.event)
+                  : <House key={`${line.house} ${day}`} house={line.house!} events={line.events!} lang={lang} t={t} row={row} />)}
               </ul>
             </section>
           ))}
-          {rows.length > limit && (
+          {lines > limit && (
             <button type="button" onClick={() => { focusRow.current = limit; setReading(true); setLimit(limit + PAGE); }} className={buttonClass("secondary", "min-h-11 px-4 text-15")}>
-              {t(`Visa fler, ${rows.length - limit} kvar`, `Show more, ${rows.length - limit} left`)}
+              {t(`Visa fler, ${lines - limit} kvar`, `Show more, ${lines - limit} left`)}
             </button>
           )}
           {rows.length === 0 && (

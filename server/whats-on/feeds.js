@@ -17,6 +17,7 @@
 
 const { haversineKm } = require("../candidates/area-intelligence");
 const { fold } = require("./categories");
+const { dateContext, weekdayClocks, weekdayOf } = require("./event-dates");
 const { addDays, clock, day, daysBetween, localParts, plain, rawEvent } = require("./raw-event");
 
 const NEAR_KM = 25;
@@ -106,12 +107,16 @@ const FEEDS = [
     pages: () => ["https://www.agendalx.pt/wp-json/agendalx/v1/events?per_page=100&page=1"],
     next: (reply, address) => (reply.length ? address.replace(/page=(\d+)$/, (_, page) => `page=${Number(page) + 1}`) : null),
     rows: (reply) => reply,
-    event: (row, q) => ({
-      title: row.title?.rendered, url: row.link, dates: (Array.isArray(row.occurences) ? row.occurences : []).filter((date) => date >= q.today),
-      time: clock(row.string_times), venue: Object.values(row.venue || {})[0]?.name, city: "Lisboa",
-      categories: [row.subject, ...Object.values(row.categories_name_list || {}).map((word) => word.name)],
-      price: Object.values(row.tags_name_list || {}).find((tag) => tag.slug === "gratuito")?.name,
-    }),
+    event(row, q) {
+      const dates = (Array.isArray(row.occurences) ? row.occurences : []).filter((date) => date >= q.today);
+      // "qua: 19h; qui: 19h; dom: 16h"
+      const single = clock(row.string_times), weekly = weekdayClocks(row.string_times || "", dateContext({ language: "pt", today: q.today }));
+      return sessionsByTime(dates.map((date) => ({ day: date, time: single || weekly.get(weekdayOf(date))?.time || null, end_time: (!single && weekly.get(weekdayOf(date))?.end_time) || null })), {
+        title: row.title?.rendered, url: row.link, venue: Object.values(row.venue || {})[0]?.name, city: "Lisboa",
+        categories: [row.subject, ...Object.values(row.categories_name_list || {}).map((word) => word.name)],
+        price: Object.values(row.tags_name_list || {}).find((tag) => tag.slug === "gratuito")?.name,
+      });
+    },
   },
   {
     id: "visit-stockholm", label: "Visit Stockholm", home: "https://www.visitstockholm.com/events/",

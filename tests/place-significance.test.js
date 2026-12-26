@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, significanceRank, normalizeSignificance, kindOf } =
+const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, significanceRank, normalizeSignificance, kindOf, mapArticles } =
   require('../server/place-candidates/place-significance');
 const { mapOsmElement, composeOpenDataLoaders } = require('../server/place-candidates/open-data-loader');
 const { publicSourceUrlsForRecords, attestPublicPlaceRecords } = require('../server/place-candidates/source-url-evidence');
@@ -152,6 +152,17 @@ test('a dense centre is read in quarters, a small place with one call', async ()
   assert.equal(quiet.length, 1);
 });
 
+test('what is close by keeps half the list, however famous the rest of the city is', () => {
+  const at = (row, lat) => ({ ...row, coordinates: [{ lat, lon: AT.lng }] });
+  const famous = Array.from({ length: 150 }, (_, index) => at(page(`Q${1000 + index}`, 100), AT.lat + 0.02));
+  const near = Array.from({ length: 30 }, (_, index) => at(page(`Q${5000 + index}`, 12), AT.lat + 0.003));
+  const kept = [...mapArticles({ query: { pages: [...famous, ...near] } }, AT).keys()];
+  assert.equal(kept.length, 100);
+  assert.equal(kept.filter(id => id.startsWith('Q50')).length, 30);
+  assert.ok(kept[0].startsWith('Q1'), 'the most written about still comes first');
+  assert.equal([...mapArticles({ query: { pages: [...famous, ...near] } }).keys()].filter(id => id.startsWith('Q50')).length, 0);
+});
+
 test('a failure is silent, is not cached and rests the services', async () => {
   let calls = 0, clock = 0;
   const kept = new Map();
@@ -196,6 +207,11 @@ test('significance belongs to the place, whichever source keeps its identity', a
   assert.equal(merged.length, 1);
   assert.deepEqual(merged[0].significance, { languages: 31, source: 'wikipedia' });
   assert.ok(merged[0].tags.includes('klassiker'));
+  // A place of our own list is as well known as anyone else's, in its own words.
+  const listed = candidates.map(row => (row.significance ? row : { ...row, city_pack_owned: true }));
+  const [own] = resolveCandidateIdentity(listed).candidates;
+  assert.equal(own.significance.languages, 31);
+  assert.equal(own.tags.includes('klassiker'), false);
 });
 
 test('the steps are wide and the published value is closed', () => {

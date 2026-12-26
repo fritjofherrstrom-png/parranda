@@ -5,10 +5,12 @@
  * calendars the page asks again with growing pauses: for about two minutes it
  * says so, for some minutes more it only asks. It asks nothing while the tab is
  * hidden, and starts over when the reader comes back without a whole answer.
+ * Once the city is read, hours and streets from the events' own pages still
+ * come in: a few quiet questions fetch them, and nothing says so.
  * No answer, "off" or nothing found leaves the day's own Live as it was.
  */
 import { useEffect, useRef, useState } from "react";
-import { POLL_DELAYS_MS, readWhatsOn, RETRY_DELAYS_MS, SLOW_POLL_DELAYS_MS, type WhatsOnAnswer, type WhatsOnAsk } from "../../lib/whats-on.mjs";
+import { POLL_DELAYS_MS, readWhatsOn, REFINE_DELAYS_MS, RETRY_DELAYS_MS, SLOW_POLL_DELAYS_MS, type WhatsOnAnswer, type WhatsOnAsk } from "../../lib/whats-on.mjs";
 
 /** Longer than a collecting answer takes, short enough to try again. */
 const ANSWER_WAIT_MS = 20000;
@@ -47,7 +49,7 @@ export function useWhatsOn(ask: WhatsOnAsk | null): {
     if (!key || (heldRef.current?.key === key && heldRef.current.settled)) return;
     let timer: number | undefined;
     let active: AbortController | null = null;
-    let pauses = 0, retries = 0;
+    let pauses = 0, retries = 0, refines = 0;
     let answer = heldRef.current?.key === key ? heldRef.current.answer : null;
 
     const later = (delay: number | undefined) => { if (delay !== undefined) timer = window.setTimeout(read, delay); };
@@ -64,10 +66,11 @@ export function useWhatsOn(ask: WhatsOnAsk | null): {
       // One that fails once calendars are being read only waits its turn.
       if (next) answer = next;
       if (!answer) { later(RETRY_DELAYS_MS[retries++]); return; }
-      const settled = answer.status !== "collecting";
-      heldRef.current = { key: key!, answer, settled, searching: !settled && pauses < POLL_DELAYS_MS.length };
+      const collecting = answer.status === "collecting";
+      const settled = !collecting && !(answer.refining && refines < REFINE_DELAYS_MS.length);
+      heldRef.current = { key: key!, answer, settled, searching: collecting && pauses < POLL_DELAYS_MS.length };
       setHeld(heldRef.current);
-      if (!settled) later(PAUSES[pauses++]);
+      if (!settled) later(collecting ? PAUSES[pauses++] : REFINE_DELAYS_MS[refines++]);
     }
     const stop = () => { window.clearTimeout(timer); const controller = active; active = null; controller?.abort(); };
     const onVisibility = () => {
@@ -75,6 +78,7 @@ export function useWhatsOn(ask: WhatsOnAsk | null): {
       if (document.visibilityState === "hidden" || (heldRef.current?.key === key && heldRef.current.settled)) return;
       pauses = 0;
       retries = 0;
+      refines = 0;
       read();
     };
     onVisibility();

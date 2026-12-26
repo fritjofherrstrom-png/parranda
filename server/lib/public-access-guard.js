@@ -79,7 +79,7 @@ function upstreamCostPrefix(path) {
 // with the city it is about to read; each city counts once per caller and window.
 const WHATS_ON_PATH = "/api/whats-on";
 const CITY_WINDOW_MS = 10 * 60 * 1000;
-const CITIES_PER_WINDOW = 6;
+const CITIES_PER_WINDOW = 12;
 const WHATS_ON_QUESTIONS_PER_WINDOW = 120;
 
 const DEFAULT_WINDOW_MS = 60 * 1000;

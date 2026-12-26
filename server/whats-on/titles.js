@@ -1,0 +1,109 @@
+"use strict";
+
+/**
+ * A listing's title as a visitor should read it, and what else was said in it.
+ *
+ * Ticket sellers and houses write "SOLD OUT" or "few tickets left" into the
+ * name. That is a fact about the tickets, so it leaves the name and becomes
+ * one. An event marked as moved is not held on the day printed beside it.
+ */
+
+const { fold } = require("./categories");
+
+const SAID = {
+  called_off: "installt|installd|cancell?ed|abgesagt|entfallt|annulee?s?|cancelad[oa]s?|annullat[oa]|aflyst|avlyst|peruttu|odwolan[eya]|afgelast|odpovedan[oa]?|zruseno|otkazan[oa]?|cancel[·.]?lat|中止|公演中止",
+  sold_out: "sold[ -]?out|slutsal[dt]a?|utsal[dt]a?|ausverkauft|agotad[oa]s?|esgotad[oa]s?|uitverkocht|udsolgt|utsolgt|loppuunmyyty|razprodano|rasprodano|vyprodano|wyprzedane|esaurit[oi]|exhaurit|epuise|tickets? (?:not|no longer) available|(?:hier )?keine tickets verfugbar|fully booked|fullbokad|完売|満席|予約終了",
+  few_left: "(?:nagra )?fatal (?:platser |biljetter )?kvar|fa (?:platser|biljetter) kvar|(?:only )?(?:a )?few tickets (?:left|remaining)|last (?:few )?tickets|limited (?:tickets|availability)|(?:nur noch )?(?:wenige|rest)(?:karten| karten| tickets| platze)(?: verfugbar)?|dernieres places|ultim[oa]s (?:entradas|bilhetes|lugares)|ultimi biglietti|laatste (?:kaarten|tickets)|fa billetter tilbage|残りわずか|残席わずか",
+  moved: "flyttas|flyttad|flyttat|framflytta[dst]|uppskjut(?:en|et|s)|postponed|rescheduled|verschoben|verlegt|reportee?s?|aplazad[oa]|adiad[oa]|rinviat[oa]|verplaatst|uitgesteld|flyttet|udsat|utsatt|siirretty|prestavljeno|odgodeno|prelozeno|przelozon[ey]|延期",
+  open: "予約受付中|受付中|biljetter finns|tickets available|on sale now|book now",
+};
+const ANY = Object.values(SAID).join("|");
+const states = Object.entries(SAID).map(([state, words]) => [state, new RegExp(`^(?:${words})$`, "u")]);
+// Said on its own: in brackets, before a colon or dash, or after one.
+const BRACKETED = new RegExp(`[\\[(【*]+\\s*(${ANY})\\s*[!.]*\\s*[\\])】*]+`, "u");
+const LEADING = new RegExp(`^\\s*(${ANY})\\s*[!.]*\\s*[:|–—-]+\\s*`, "u");
+const TRAILING = new RegExp(`\\s*[|:–—*/·-]+\\s*(${ANY})\\s*[!.*]*\\s*$`, "u");
+// "予約状況：◎" is how full the cinema is: ◎ and ○ free, △ nearly full, × full.
+const SEATS = /\s*(?:予約状況|空席状況|残席)\s*[:\uff1a]?\s*([◎○〇△▲×✕✖])?\s*$/u;
+const SEAT_STATE = { "△": "few_left", "▲": "few_left", "×": "sold_out", "✕": "sold_out", "✖": "sold_out" };
+
+// "Rose - Premiär 22 jan" stands beside that very day.
+const OPENS_ON = /\s*[(|:–—-]+\s*(?:(?:svensk|world|uk|us)\s+)?(?:premiär|premiere|première|estreno|estreia|premier|kinostart|release)\s+(?:am |den |on |le |el )?\d{1,2}[.\s/]\s*(?:\p{L}+|\d{1,2})\.?(?:\s+\d{4})?\s*\)?$/iu;
+const MOVED_HERE = /\s*[(|–—-]+\s*(?:flyttad|flyttat|moved|rescheduled|verschoben|verlegt|report[ée]e?|flyttet|siirretty)\s+(?:från|from|vom|von|du|de|fra)\s.*$/iu;
+
+// Folding may shorten a text ("…" → "..."), so words are found by position only
+// where the folded text is as long as the printed one.
+function alike(text) {
+  return [...text].map((sign) => { const plain = fold(sign); return plain.length === sign.length ? plain : sign.toLowerCase().length === sign.length ? sign.toLowerCase() : sign; }).join("");
+}
+
+const KEEP_CAPITALS = /^(?:[IVXLCDM]+|DJS?|MC|VIP|NYE|NYC|UK|USA|US|EU|TV|FM|AM|PM|EP|LP|CD|DVD|LED|XXL|XL|VR|AI|BBC|ABBA|AC\/DC|LGBTQ?\+?|LGBTQIA\+?|BYOB|RSVP|Q&A|A\/V|3D|4DX|IMAX|THX|HD|4K|SK|FC|IF|IK|BK|HK|FF|AB|GMBH|E\.?V\.?)$/;
+const SMALL = new Set("a an and at by for from in of on or the to with vs och i på med av för till en ett und mit von der die das im am zu et de du des la le les aux au en pour avec y del los las el con para por e do da dos das na no em com di il lo gli del della".split(" "));
+
+// A name shouted from the first letter to the last is written as names are.
+function calm(text) {
+  const words = text.match(/\p{L}[\p{L}'’]*/gu) || [];
+  if (words.length < 3 || /\p{Ll}/u.test(text) || !/\p{Lu}/u.test(text)) return text;
+  let first = true;
+  return text.replace(/[\p{L}\p{N}][\p{L}\p{N}'’.&/+]*/gu, (word, at) => {
+    const starts = first || /[:|–—(!?."“«]\s*$/u.test(text.slice(0, at));
+    first = false;
+    if (word === "DR") return "Dr";
+    if (/^\p{Lu}{2,3}$/u.test(word) && text[at - 1] === "(" && text[at + word.length] === ")") return word;
+    if (KEEP_CAPITALS.test(word) || /\d/.test(word) || /\.\p{L}/u.test(word) || !/[AEIOUYÅÄÖÜÉÈÊÁÀÂÍÓÔÚÆØΑΕΗΙΟΥΩ]/u.test(word)) return word;
+    const lower = word.toLowerCase();
+    return !starts && SMALL.has(lower) ? lower : lower.replace(/^\p{L}/u, (letter) => letter.toUpperCase()).replace(/^((?:o|d|l|mc)['’])(\p{L})/iu, (_, lead, letter) => lead + letter.toUpperCase());
+  });
+}
+
+const trimmed = (text) => text.replace(/\s+([,.;:!?])(?=\s|$)/g, "$1").replace(/^[\s,;:|·•–—-]+(?=\p{L}|\p{N}|["“«„'])/u, "").replace(/[\s,;:|·•–—-]+$/u, "").replace(/\s+/g, " ").trim();
+
+const KIND = /^\s*(?:performance|concert|show|film|f[oö]rest[aä]llning|konsert|vorstellung|konzert|spectacle|funci[oó]n|concierto|espect[aá]culo|espet[aá]culo|concerto|spettacolo|voorstelling|forestilling|esitys|konsertti)\s*$/iu;
+const VENUE_LABELS = /^\s*(?:[《【［[(（]\s*)?(?:集合場所|会場|開催場所|場所|会場名|venue|meeting point|treffpunkt|samlingsplats|plats|lokal|ort|lieu|lugar|local)\s*(?:[》】］\])）]\s*|[:：]\s*|[［[]\s*)/iu;
+/**
+ * The house itself: without "Venue:", its postal address after a "〒", and
+ * what a site puts behind a bar ("Stockholm Nature | Kayak & Outdoor Tours").
+ */
+function readVenue(printed) {
+  if (!printed) return printed;
+  const text = printed.replace(VENUE_LABELS, "").split(/\s*[(（]?〒/u)[0];
+  const [first] = text.split(/\s+[|｜]\s+/u);
+  // "Konsert | Lilla salen" is what it is, then where.
+  if (KIND.test(first)) return printed;
+  const name = (first.trim().length >= 3 ? first : text).replace(/[\s,、・|［[(（]+$/u, "").trim();
+  return (name.match(/[\p{L}\p{N}]/gu) || []).length >= 2 ? name : printed;
+}
+
+const read = new Map(); // the same names come back with every answer
+
+/** { title, state }: state is "sold_out", "few_left", "moved", "called_off" or null. */
+function readTitle(printed) {
+  const known = read.get(printed);
+  if (known) return known;
+  if (read.size >= 20_000) read.clear();
+  const found = cleaned(printed);
+  read.set(printed, found);
+  return found;
+}
+
+function cleaned(printed) {
+  // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
+  let text = String(printed || "").trim().replace(MOVED_HERE, "").replace(OPENS_ON, "");
+  let state = null;
+  const seats = SEATS.exec(text);
+  if (seats && seats.index > 0) { text = text.slice(0, seats.index); state = SEAT_STATE[seats[1]] || null; }
+  for (let round = 0; round < 3; round += 1) {
+    const folded = alike(text);
+    const found = [BRACKETED, LEADING, TRAILING].map((form) => form.exec(folded)).find(Boolean);
+    if (!found) break;
+    const rest = `${text.slice(0, found.index)} ${text.slice(found.index + found[0].length)}`;
+    if ((rest.match(/\p{L}/gu) || []).length < 2) break;
+    const said = states.find(([, words]) => words.test(found[1]))?.[0];
+    if (said !== "open") state = ["moved", "called_off"].includes(state) ? state : said || state;
+    text = rest;
+  }
+  const title = calm(trimmed(text));
+  return { title: title || String(printed || "").trim(), state };
+}
+
+module.exports = { readTitle, readVenue };

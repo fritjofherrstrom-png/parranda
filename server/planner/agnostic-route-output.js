@@ -41,6 +41,7 @@ const {
 const { summarizeDayflowHonesty } = require("./dayflow-honesty");
 const { buildCandidateCombinationInspect } = require("./candidate-combination-inspect");
 const { distanceKm, resolveAgnosticCandidateReachPolicy } = require("./candidate-reach-policy");
+const { namedAreaOf } = require("./named-area");
 const { buildRouteCandidateFromCandidateCombination } = require("./candidate-combination-route-adapter");
 const { assessCityCandidateReadiness } = require("../place-candidates/readiness");
 const { readClockInstant } = require("../lib/clock");
@@ -61,7 +62,8 @@ const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
 const { dayStopCap, opensAfterDay } = require("./mealtimes");
 const { clockMinutes } = require("../../shared/day-window.mjs");
-const { closureAtArrival } = require("./arrival-estimate");
+const { closureAtArrival, dayStartMinute } = require("./arrival-estimate");
+const { placeChosenEvents } = require("./chosen-events");
 const { buildAgnosticRouteOrdering, daypartForRole, knownLastDaypartForRole, timeBandRank } = require("./agnostic-route-ordering");
 const { resolveWalkableMicroBase } = require("./walkable-micro-base");
 const { resolveAgnosticContext, collectInfluenceReasons, planningClock } = require("./agnostic-route-context");
@@ -1281,6 +1283,9 @@ async function composeAgnosticRouteOutputCore({
   // hours, reach, interests and the walk still decide, and none is reported.
   tripSightIds = [],
   liveEventChoices = [],
+  // Events the traveller put in the day from What's on, as stops this server read itself.
+  chosenEvents = [],
+  standingStopIds = [],
   liveSelectionPending = false,
   lens = null,
   // What the reader must be able to eat (shared/food-needs.mjs). It ranks
@@ -1506,6 +1511,7 @@ async function composeAgnosticRouteOutputCore({
   // engine supply and eligibility. Explicit preferences run it once. "Parranda
   // chooses" reads the no-preference run as its survey, then runs it again for
   // the interests it chose.
+  const namedArea = anchorMode === "place" ? namedAreaOf(spatialScope) : null;
   function buildSelection(selectionPreferences) {
     const rolePayload = { ...baseRolePayload, preferences: selectionPreferences };
     const candidateReachPolicy = resolveAgnosticCandidateReachPolicy({ anchorMode, spatialScope, dayRhythm, preferences: selectionPreferences, availabilityWindow });
@@ -1513,6 +1519,7 @@ async function composeAgnosticRouteOutputCore({
       ...helpers,
       ...availabilityHelpers,
       ...(candidateReachPolicy ? { candidateReachPolicy } : {}),
+      ...(namedArea ? { namedArea } : {}),
       walkingTargetBand: resolveAgnosticWalkingTargetBand(walkingKmTarget),
       walkingFitSelection: synthesizeVia === "engine",
       experimentalAdmitCandidate: admitExperimentalInferredExternalCandidate,
@@ -1752,6 +1759,8 @@ async function composeAgnosticRouteOutputCore({
       pinnedStopIds,
       tripSightIds,
       liveEventChoices,
+      chosenEvents,
+      standingStopIds,
       liveSelectionPending,
       loadedCandidateIds,
       pinsBlockedBy,
@@ -1979,6 +1988,8 @@ async function composeAgnosticRouteViaEngine({
   pinnedStopIds,
   tripSightIds = [],
   liveEventChoices = [],
+  chosenEvents = [],
+  standingStopIds = [],
   liveSelectionPending = false,
   loadedCandidateIds = [],
   pinsBlockedBy = null,
@@ -2060,12 +2071,16 @@ async function composeAgnosticRouteViaEngine({
   const preserveLive = exactLiveKeep || (retainedLiveRequested && currentEvent?.live_choice_eligible === true);
   // The stable-place engine does not own ephemeral identities. Reserve their
   // real slot, then judge the final mixed chain against the ORIGINAL edit.
-  const stableDayEdit = dayEdit && preserveLive ? {
+  const ephemeralIds = new Set([...(preserveLive ? [currentLiveId] : []), ...chosenEvents.map(event => event.id)]);
+  const stableDayEdit = dayEdit && ephemeralIds.size ? {
     ...dayEdit,
-    retained_candidate_ids: dayEdit.retained_candidate_ids.filter(id => id !== currentLiveId),
-    target_stop_count: Math.max(0, dayEdit.target_stop_count - 1),
+    retained_candidate_ids: dayEdit.retained_candidate_ids.filter(id => !ephemeralIds.has(id)),
+    target_stop_count: Math.max(0, dayEdit.target_stop_count - ephemeralIds.size),
   } : dayEdit;
-  const validateFinalWalking = (dayEdit || eligibility.checks?.geometry_validation === "engine_walk_pending"
+  const chosenIds = new Set(chosenEvents.map(event => event.live_occurrence_id));
+  const placeChosen = composed => placeChosenEvents({ ...composed, events: chosenEvents, start: origin,
+    startMinute: dayStartMinute(planningClock(contextBlock?.time)), protectedIds: selectionRequestIds.filter((id) => !standingStopIds.includes(id)) });
+  const validateFinalWalking = (dayEdit || chosenEvents.length || eligibility.checks?.geometry_validation === "engine_walk_pending"
     || (walkingConfig?.defaultProvider === "osrm" && walkingConfig?.transportMode === "foot"))
     ? (stops, { waitForRateSlot = false } = {}) => validateAgnosticWalkingOrder({
         stops,
@@ -2098,7 +2113,7 @@ async function composeAgnosticRouteViaEngine({
       mealContext,
       // An edit keeps the extent of the day it edits.
       stopCap: dayEdit ? null : dayStopCap(mealContext,
-        Math.max(normalizeUserIntents(preferences).intents.length, (Array.isArray(pins) ? pins.length : 0) + (preserveLive ? 1 : 0))),
+        Math.max(normalizeUserIntents(preferences).intents.length, (Array.isArray(pins) ? pins.length : 0) + ephemeralIds.size)),
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.
       orderOnStopChain: normalizeAnchorMode(anchorMode) === "place",
@@ -2229,7 +2244,7 @@ async function composeAgnosticRouteViaEngine({
     // the ceiling could be published well outside it, with only the diagnostics
     // reconciled afterwards. So the weave runs here, and what this function
     // returns is the day as it will actually be sent.
-    const weave = dayEdit && !preserveLive ? { day, route, outcome: null } : await applyEveningEventWeave({ day, route });
+    const weave = dayEdit && !preserveLive ? { ...placeChosen({ day, route }), outcome: null } : await applyEveningEventWeave({ day, route });
     return {
       day: weave.day,
       route: weave.route,
@@ -2299,7 +2314,9 @@ async function composeAgnosticRouteViaEngine({
    * gates refuse, or on any error — the same contract the response path has
    * always had, so this can never turn a composable day into a failure.
    */
-  async function applyEveningEventWeave({ day, route }) {
+  async function applyEveningEventWeave(composed) {
+    // The traveller's own events first: the evening's extends what they leave.
+    const { day, route } = placeChosen(composed);
     if (!route || !eveningEventStructure) return { day, route, outcome: null };
     let woven;
     try {
@@ -2415,7 +2432,7 @@ async function composeAgnosticRouteViaEngine({
       !(engineRoute?.main_stops || []).some(stop => stop.id === id));
   const liveExtent = (dayEdit?.release_extent ? null : dayEdit?.target_stop_count) ?? ({ light: 4, variation: 5, peak: 6 })[profileForCandidates(sourceCandidates)];
   const liveCountConflict = preserveLive && engineRoute?.main_stops?.length > liveExtent;
-  const livePinConflict = activeLiveKeeps.length && requestedPins.some(id =>
+  const livePinConflict = activeLiveKeeps.some(choice => !chosenIds.has(choice.occurrence_id)) && requestedPins.some(id =>
     !(engineRoute?.main_stops || []).some(stop => stop.id === id));
   const editRefusal = engineEdit?.status === 'refused' ? engineEdit.reason
     : missingLiveKeep ? 'live_keep_not_preserved'

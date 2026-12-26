@@ -57,7 +57,10 @@ function createDayPublication(request, isCurrent) {
   let retained = null;
   let pendingSources = false;
   let partialSources = false;
+  const chosenUrls = [];
   return {
+    // Pages of events this server read itself and the traveller put in the day.
+    vouch(urls) { chosenUrls.push(...urls); },
     observeLoader(loader) {
       if (typeof loader !== 'function') return loader;
       const observed = async (...args) => {
@@ -85,7 +88,7 @@ function createDayPublication(request, isCurrent) {
         retained = { intent: structuredClone({ ...intent, preferences, dateIso: snapshot.date }),
           pendingSources: pendingSources || hasPendingSources(snapshot.records),
           partialSources: partialSources || isPartial(snapshot.records?.loader_metadata?.source_completion),
-          privacy: { ...privacy, publicSourceUrls: publicSourceUrlsForRecords(snapshot.records) } };
+          privacy: { ...privacy, publicSourceUrls: new Set([...publicSourceUrlsForRecords(snapshot.records), ...chosenUrls]) } };
       } catch (_) {
         // Optional sharing may fail closed without throwing through composition.
         retained = null;

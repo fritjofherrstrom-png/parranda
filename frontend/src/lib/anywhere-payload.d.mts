@@ -56,6 +56,7 @@ export declare function buildAnywherePayload(options?: {
   visitedCandidateIds?: string[];
   pinnedCandidateIds?: string[];
   liveEventChoices?: Array<{occurrence_id:string;action:"keep"|"remove"|"replace"}>;
+  standingCandidateIds?: string[];
   intentMode?: "parranda_chooses" | null;
   dayWindow?: DayWindow | null;
   foodNeeds?: readonly FoodNeed[];

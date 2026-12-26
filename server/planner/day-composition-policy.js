@@ -158,13 +158,18 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // Bars belong to the evening, so a day with them has its dinner too.
   const oneLunch = !requested.includes('bars') && endsBeforeDinner(mealContext, count);
   const tableAhead = requested.includes('food') && pool.some(({ item }) => isTable(item));
+  const overfed = selected.filter(isMeal).length > 2;
   const evaluate = entries => {
     if (required.some(id => !entries.some(({ item }) => item.id === id))) return null;
     const diagnostics = describe(entries);
+    const meals = entries.filter(({ item }) => isMeal(item)).length;
     // A content preference is never permission for a large new detour. The
     // existing final engine/walking checks remain authoritative after this.
-    if (!isComparableWalk(diagnostics, baseline)) return null;
-    const meals = entries.filter(({ item }) => isMeal(item)).length;
+    // A first choice that is short only because it eats a third time says
+    // nothing about how far the day may go: an easy walk to a sight is allowed.
+    const insteadOfEating = overfed && meals <= 2 && !(context.targetKm > 0) &&
+      diagnostics.estimated_km <= EASY_WALK_KM && diagnostics.longest_leg_km <= 1.5;
+    if (!insteadOfEating && !isComparableWalk(diagnostics, baseline)) return null;
     // Two meals rank lower when only dinner is left of the day, and in a
     // meal-spacing composition (see acceptMealSpacing) also when the set cannot
     // give the second its own place. Coverage

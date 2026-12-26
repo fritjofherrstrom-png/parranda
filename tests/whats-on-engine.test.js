@@ -93,7 +93,7 @@ test("the first answer comes at once, the events in a later one", async () => {
   assert.match(id, /^[0-9a-f]{16}$/);
   assert.deepEqual(only, {
     title: "Jazz trio", category: "music", kind: "dated", days_named: true, days: ["2026-12-27"], starts_on: "2026-12-27", ends_on: null, time: "19:00", end_time: null, times: null, venue: "Theatre House", address: null,
-    lat: null, lng: null, distance_km: null, price: "120 kr", url: "https://town.example.org/Jazz%20trio", link_host: "town.example.org", source_label: "Town calendar",
+    lat: null, lng: null, distance_km: null, price: "120 kr", url: "https://town.example.org/Jazz%20trio", link_host: "town.example.org", tickets: null, checked_at: null, plan_id: null, source_label: "Town calendar",
     sources: [{ label: "Town calendar", url: "https://town.example.org/Jazz%20trio" }], year_inferred: false,
   });
 });
@@ -165,7 +165,7 @@ test("a venue's site is followed to its second link when the first gives nothing
   };
   const venues = [{ item: "http://www.wikidata.org/entity/Q1", itemLabel: "The Hall", classes: "http://www.wikidata.org/entity/Q8719053", website: "https://hall.example.org/", lat: 55.43, lng: 13.82, dist: 0.1 }];
   const answer = await world({ pages, venues }).settled();
-  assert.deepEqual(answer.events.map((row) => [row.title, row.category, row.source_label, row.venue]), [["Evening one", "music", "The Hall", null]], "the hall says what kind, but a venue not printed stays empty");
+  assert.deepEqual(answer.events.map((row) => [row.title, row.category, row.source_label, row.venue]), [["Evening one", "music", "The Hall", "The Hall"]], "the hall says what kind it is, and that it is held there");
 });
 
 test("a calendar is followed until the days are covered, no further", async () => {
