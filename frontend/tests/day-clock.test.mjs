@@ -122,3 +122,22 @@ test("a day without a table says when lunchtime comes, and only then", async () 
   assert.equal(lunchGap(day, { ...clock, times: ["15:00", "16:00", "17:00", "18:00"] }), null);
   assert.equal(lunchGap(day, null), null);
 });
+
+const chosen = (category, start, end = null) => stop("event", { is_live_event: true, chosen_event: { category }, time_window: { local_start: start, local_end: end } });
+
+test("an event the reader chose stands at its own hour, and the day is laid around it", () => {
+  const clock = dayClock({ ...tomorrow, stops: [stop("museum"), chosen("music", "15:00", "16:00"), stop("church")], walks: [0, 10, 5] });
+  assert.equal(clock.times[1], "15:00");
+  assert.equal(clock.times[2], "16:05", "it lasts as long as its page says");
+  const show = dayClock({ ...tomorrow, stops: [stop("museum"), stop("restaurant"), chosen("stage", "19:00")], walks: [0, 10, 10] });
+  assert.equal(show.times[2], "19:00");
+  const both = [stop("museum"), stop("restaurant"), stop("church"), stop("restaurant"), chosen("stage", "18:30")];
+  const early = dayClock({ ...tomorrow, stops: both, walks: [0, 10, 10, 10, 10] });
+  assert.deepEqual(early.times.slice(3), ["17:20", "18:30"], "dinner before the show is an early one, and ends in time");
+});
+
+test("an event that cannot be reached in time says so beside its stop, and keeps its hour", () => {
+  const today = dayClock({ date: "2027-01-09", now, stops: [stop("museum"), chosen("music", "15:00", "16:00")], walks: [0, 20] });
+  assert.equal(today.hours[1]?.status, "begun");
+  assert.equal(today.hours[0], null);
+});

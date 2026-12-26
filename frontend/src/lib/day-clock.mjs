@@ -8,7 +8,7 @@
  * indoor sights in the daytime, and keeps every opening hour a source states.
  * When no start does, there are no times at all rather than wrong ones.
  */
-import { BARS_OPEN_FROM as BARS_FROM, BAR_TYPES as BARS, beforeTheShow, DINNER_FROM, DOOR_WAIT, eventClosesOf, eventStartOf, eventStayOf, isOpenHouse, MEAL_TYPES as MEALS, usualStayOf, waitsForEvening } from "../../../shared/usual-stays.mjs";
+import { BARS_OPEN_FROM as BARS_FROM, BAR_TYPES as BARS, beforeTheShow, DINNER_FROM, DOOR_WAIT, EARLY_DINNER, eventClosesOf, eventStartOf, eventStayOf, isOpenHouse, MEAL_TYPES as MEALS, usualStayOf, waitsForEvening } from "../../../shared/usual-stays.mjs";
 import { EARLIEST_START } from "../../../shared/day-window.mjs";
 
 const INDOOR_SIGHTS = new Set(["museum", "gallery", "castle", "palace", "church", "mosque", "synagogue", "temple", "library"]);
@@ -105,7 +105,7 @@ function sensible(stops, times, parts = Object.keys(BANDS)) {
     const at = times[index];
     const type = String(stop?.type || "");
     if (MEALS.has(type)) {
-      const meal = within(at, LUNCH) ? "lunch" : within(at, [DINNER[0], stops[index - 1]?.chosen_event ? LATE_DINNER : DINNER[1]]) ? "dinner" : null;
+      const meal = within(at, LUNCH) ? "lunch" : within(at, [stops[index + 1]?.chosen_event ? EARLY_DINNER : DINNER[0], stops[index - 1]?.chosen_event ? LATE_DINNER : DINNER[1]]) ? "dinner" : null;
       if (!meal || meals.includes(meal)) return false;
       meals.push(meal);
     }
@@ -120,6 +120,8 @@ const allowed = (stops, times) => (times.at(-1) <= LATEST || Boolean(stops.at(-1
 /** Minutes the day waits for its events. */
 const standing = (stops, walks, times) => stops.reduce((total, stop, index) => total + (index > 0 && eventStartOf(stop) !== null
   ? Math.max(0, times[index] - times[index - 1] - usualStay(stops[index - 1]) - walks[index]) : 0), 0);
+/** Minutes the day comes late to something that has begun. */
+const lateFor = (stops, times) => stops.reduce((total, stop, index) => total + (eventStartOf(stop) !== null && !isOpenHouse(stop) ? Math.max(0, times[index] - eventStartOf(stop)) : 0), 0);
 /** How long the places are given; an event lasts as long as it lasts. */
 function stayRange(stops, stays) {
   const own = stays.filter((_, index) => !stops[index]?.chosen_event);
@@ -176,7 +178,7 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
         const times = walkDay(stops, walks, begins);
         if (!allowed(stops, times) || !good(times)) continue;
         // Around an event the day starts where it leaves least standing about.
-        const cost = events.length ? standing(stops, walks, times) * 0.6 + Math.abs(begins - 10 * 60) * 0.2 : 0;
+        const cost = events.length ? standing(stops, walks, times) * 0.6 + lateFor(stops, times) * 6 + Math.abs(begins - 10 * 60) * 0.2 : 0;
         if (cost < least) [start, least] = [begins, cost];
         if (!events.length) return;
       }

@@ -1,0 +1,130 @@
+"use strict";
+
+/** What an event's own page adds to its listing, read from small samples. No network. */
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { readOwnPage, withOwnPage } = require("../server/whats-on/own-page");
+const { rawEvent } = require("../server/whats-on/raw-event");
+const { readTitle, readVenue } = require("../server/whats-on/titles");
+const { categoryOf } = require("../server/whats-on/categories");
+const { addressKey, createVenueTable } = require("../server/whats-on/venues");
+const { createDetails } = require("../server/whats-on/details");
+
+const TODAY = "2026-12-26";
+const URL_ = "https://playhouse.example/plays/hamlet";
+const session = (date, time, extra = {}) => ({ "@context": "https://schema.org", "@type": "TheaterEvent", name: "Hamlet", startDate: `${date}T${time}:00+01:00`,
+  location: { "@type": "Place", name: "Stora scenen", address: { "@type": "PostalAddress", streetAddress: "Lorensbergsparken 1", addressLocality: "Göteborg" } }, ...extra });
+const pageWith = (rows, body = "") => `<!doctype html><html lang="sv"><head><title>Hamlet</title><script type="application/ld+json">${JSON.stringify(rows)}</script></head><body><main><h1>Hamlet</h1>${body}</main></body></html>`;
+const read = (body, titles = ["Hamlet"]) => readOwnPage({ url: URL_, body, language: "sv", timezone: "Europe/Stockholm", today: TODAY, titles });
+const listing = (extra) => rawEvent({ title: "Hamlet", url: URL_, starts_on: "2026-12-28", ...extra });
+
+test("twenty evenings printed one by one are one event with its days and clocks", () => {
+  const facts = read(pageWith([session("2026-12-28", "19:00"), session("2026-12-29", "19:00"), session("2026-12-30", "15:00")]));
+  assert.equal(facts.listed.length, 1);
+  assert.deepEqual(facts.listed[0].dates, ["2026-12-28", "2026-12-29", "2026-12-30"]);
+  assert.deepEqual(Object.entries(facts.listed[0].clocks).sort().map(([day, clock]) => [day, clock.time]), [["2026-12-28", "19:00"], ["2026-12-29", "19:00"], ["2026-12-30", "15:00"]]);
+});
+
+test("a run printed as \"from – to\" becomes its own evenings, but only when the page tells them all", () => {
+  const run = listing({ ends_on: "2026-12-30" });
+  const all = withOwnPage(run, read(pageWith([session("2026-12-28", "19:00"), session("2026-12-30", "19:00")])), { category: "stage" });
+  assert.equal(all.checked, true);
+  assert.deepEqual([all.event.dates, all.event.ends_on, all.event.time], [["2026-12-28", "2026-12-30"], null, "19:00"]);
+  const long = withOwnPage({ ...run, ends_on: "2027-03-20" }, read(pageWith([session("2026-12-28", "19:00"), session("2026-12-30", "19:00")])), { category: "stage" });
+  assert.equal(long.event.ends_on, "2027-03-20", "the next two evenings of a long run are not the run");
+});
+
+test("the page fills in the hour and the street, and never moves the day", () => {
+  const { event, checked } = withOwnPage(listing({}), read(pageWith([session("2026-12-28", "19:00")])), { category: "stage" });
+  assert.equal(checked, true);
+  assert.deepEqual([event.starts_on, event.time, event.venue, event.address.startsWith("Lorensbergsparken 1")], ["2026-12-28", "19:00", "Stora scenen", true]);
+  const other = withOwnPage(listing({ starts_on: "2027-01-15" }), read(pageWith([session("2026-12-28", "19:00")])), { category: "stage" });
+  assert.equal(other.checked, false, "a page about another day confirms nothing");
+  assert.deepEqual([other.event.starts_on, other.event.time], ["2027-01-15", null]);
+});
+
+test("an evening that is called off on its own page is not shown", () => {
+  const off = session("2026-12-28", "19:00", { eventStatus: "https://schema.org/EventCancelled" });
+  assert.equal(withOwnPage(listing({}), read(pageWith([off])), {}).event, null);
+  const one = withOwnPage(listing({ dates: ["2026-12-28", "2026-12-29"] }), read(pageWith([off, session("2026-12-29", "19:00")])), {});
+  assert.equal(one.event.starts_on, "2026-12-29");
+});
+
+test("of two hours on one day the earlier counts, though one after midnight is the later", () => {
+  const facts = read(pageWith([session("2026-12-29", "01:00"), session("2026-12-29", "19:00")]));
+  assert.equal(facts.listed[0].time || facts.listed[0].clocks["2026-12-29"].time, "19:00");
+});
+
+test("what a ticket seller writes into a name leaves it and becomes a fact", () => {
+  assert.deepEqual(readTitle("SLUTSÅLT: Jul på Skansen"), { title: "Jul på Skansen", state: "sold_out" });
+  assert.deepEqual(readTitle("Nocturne (few tickets left)"), { title: "Nocturne", state: "few_left" });
+  assert.equal(readTitle("Rose - Premiär 22 jan").title, "Rose");
+  assert.equal(readTitle("EN MIDSOMMARNATTSDRÖM PÅ OPERAN").title, "En Midsommarnattsdröm på Operan");
+  assert.equal(readTitle("ABBA The Museum").title, "ABBA The Museum");
+});
+
+test("a house is its name, without label, postal address or slogan", () => {
+  assert.equal(readVenue("Venue: Kulturhuset"), "Kulturhuset");
+  assert.equal(readVenue("Stockholm Nature | Kayak & Outdoor Tours"), "Stockholm Nature");
+  assert.equal(readVenue("Konsert | Lilla salen"), "Konsert | Lilla salen", "what it is, then where: the room is still to be read");
+  assert.equal(readVenue(null), null);
+});
+
+test("among a source's many words the house, then the one said most, tells the kind", () => {
+  assert.equal(categoryOf({ title: "Hamlet", categories: ["Film", "Theater", "Theaterstück"], venue: null }), "stage");
+  assert.equal(categoryOf({ title: "Hamlet", categories: ["Film", "Theater"], venue: null }, "stage"), "stage");
+  assert.equal(categoryOf({ title: "Hamlet", categories: ["Film"], venue: null }), "film");
+});
+
+const city = () => ({ id: "goteborg", lat: 57.7, lng: 11.97, names: ["Göteborg", "Gothenburg"] });
+
+test("a street is read out of an address in the map's own words", () => {
+  assert.deepEqual(addressKey("DNA. CLUB Adalbertstrasse 13A, 10997 Berlin").streets, ["Adalbertstrasse", "Adalbertstraße"]);
+  assert.equal(addressKey("DNA. CLUB Adalbertstrasse 13A, 10997 Berlin").postcode, "10997");
+  assert.equal(addressKey("Casa Ásia, Rua da Boavista, 67").id, "rua da boavista 67");
+  assert.equal(addressKey("Doors at 19:00"), null);
+});
+
+test("a house is known under nearly its name; two houses of one name are neither", () => {
+  const venues = createVenueTable({ city: city() });
+  venues.learnVenue("Teatro Tivoli", { lat: 57.701, lng: 11.97 });
+  assert.equal(venues.venuePoint("Teatro Tivoli BBVA").lat, 57.701);
+  assert.equal(venues.venuePoint("Teatro Tivoli Göteborg").lat, 57.701);
+  assert.equal(venues.venuePoint("Teatro Nacional"), null);
+  venues.learnVenues([{ names: ["Folkets Hus"], lat: 57.70, lng: 11.95 }, { names: ["Folkets Hus"], lat: 57.75, lng: 12.05 }]);
+  assert.equal(venues.venuePoint("Folkets Hus"), null);
+});
+
+test("\"Capitol 2\" is the second screen of the Capitol; another house is not", () => {
+  const venues = createVenueTable({ city: city() });
+  const source = { label: "Capitol", wide: false, at: [57.699, 11.95] };
+  assert.deepEqual(venues.houseOf({ venue: "CAPITOL 2", city: null }, source), { venue: "CAPITOL 2", point: { lat: 57.699, lng: 11.95 } });
+  assert.equal(venues.houseOf({ venue: null, city: null }, source).venue, "Capitol");
+  assert.equal(venues.houseOf({ venue: "Bio Roy", city: null }, source), null);
+});
+
+test("streets are asked of the map in few, spaced questions, and no more when it is busy", async () => {
+  const names = ["Alfa", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta"];
+  const events = Array.from({ length: 70 }, (_, index) => rawEvent({ title: `Kväll ${index}`, url: `https://hall.example/e/${index}`, starts_on: index < 35 ? "2026-12-27" : "2026-12-29",
+    venue: `${names[index % 8]}huset ${names[Math.floor(index / 8)] || "Nio"}`, address: `${names[index % 8]}gatan ${index + 1}, Göteborg` }));
+  const run = async (answer) => {
+    const asked = [], pauses = [];
+    const store = { ...city(), language: "sv", timezone: "Europe/Stockholm", revision: 0, pages: {}, sources: { hall: { url: "https://hall.example/", pages: [], events } } };
+    const venues = createVenueTable({ city: store });
+    await createDetails({ get: async () => ({ status: "blocked" }), readOwnPage: async () => null, now: () => Date.parse("2026-12-26T12:00:00Z"), pause: async (ms) => { pauses.push(ms); },
+      addressMap: async ({ rows }) => { asked.push(rows); return answer(asked.length, rows); } })({ city: store, venues, today: TODAY,
+      window: { from: TODAY, to: "2027-01-08" }, focus: { from: "2026-12-27", to: "2026-12-29" }, onChange: () => {}, round: { ms: 5000, pages: 5, addresses: 60 } });
+    return { asked, pauses, venues };
+  };
+  const at = (rows) => rows.map((row, index) => ({ street: row.streets?.[0], number: row.numbers?.[0], name: row.name, lat: 57.70 + index / 10_000, lng: 11.97 }));
+  const calm = await run((_n, rows) => at(rows));
+  assert.deepEqual(calm.asked.map((rows) => rows.length), [30, 30]);
+  assert.equal(calm.pauses.length, 1);
+  assert.ok(calm.pauses[0] >= 5000);
+  assert.ok(calm.asked[0].every((row) => Number(row.numbers?.[0] || 1) <= 35), "the soonest days are asked for first");
+  assert.ok(calm.venues.addressPoint("Alfagatan 1, Göteborg"));
+  const busy = await run((n, rows) => { if (n > 1) throw new Error("429"); return at(rows); });
+  assert.equal(busy.asked.length, 2);
+  assert.equal(busy.venues.addressKnown(busy.asked[1][0].id), false, "what was refused is asked for next time");
+});

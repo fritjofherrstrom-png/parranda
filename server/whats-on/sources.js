@@ -102,13 +102,31 @@ async function guardedJson(fetcher, url, { signal, accept, timeoutMs }) {
 // ---- OpenStreetMap --------------------------------------------------------
 
 /**
+ * The free map service, for many to share. One that does not answer, or says
+ * it is busy, is left alone for a while: more questions would not help it.
+ */
+const MAP_REST_MS = 20 * 60 * 1000;
+function createMapService({ fetcher, now = Date.now }) {
+  let restUntil = 0;
+  return async (query, signal) => {
+    if (now() < restUntil) throw new Error("map_resting");
+    try {
+      return await guardedJson(fetcher, `${OVERPASS}?data=${encodeURIComponent(query)}`, { signal, accept: "application/json", timeoutMs: WIKIDATA_TIMEOUT_MS });
+    } catch (error) {
+      if (!signal?.aborted || error.name === "TimeoutError") restUntil = now() + MAP_REST_MS;
+      throw error;
+    }
+  };
+}
+
+/**
  * The named houses and parks around a point, in one question. An answer the
  * service had to cut short carries a remark and is not used.
  */
-function createVenueMap({ fetcher }) {
+function createVenueMap({ fetcher, service = createMapService({ fetcher }) }) {
   return async ({ point, language }, signal) => {
     const query = `[out:json][timeout:25];nwr(around:${MAP_KM * 1000},${point.lat.toFixed(2)},${point.lng.toFixed(2)})[name][~"^(amenity|tourism|leisure)$"~"^(${MAP_KINDS})$"];out tags center ${MAX_MAP_VENUES};`;
-    const { elements, remark } = await guardedJson(fetcher, `${OVERPASS}?data=${encodeURIComponent(query)}`, { signal, accept: "application/json", timeoutMs: WIKIDATA_TIMEOUT_MS });
+    const { elements, remark } = await service(query, signal);
     if (!Array.isArray(elements) || remark) throw new Error("map_incomplete");
     return elements.map(({ tags, center, lat, lon }) => ({
       names: [...new Set([tags.name, tags["name:en"], tags[`name:${language}`], tags.official_name, tags.alt_name, tags.short_name].flatMap((name) => name?.split(";") || []))],
@@ -118,7 +136,7 @@ function createVenueMap({ fetcher }) {
 }
 
 /** Where some streets and numbers, and some houses by name, are: one question for about thirty. */
-function createAddressMap({ fetcher }) {
+function createAddressMap({ fetcher, service = createMapService({ fetcher }) }) {
   const literal = (text) => JSON.stringify(String(text));
   return async ({ point, rows }, signal) => {
     const [south, north] = [point.lat - ADDRESS_DEGREES, point.lat + ADDRESS_DEGREES].map((value) => value.toFixed(2));
@@ -127,7 +145,7 @@ function createAddressMap({ fetcher }) {
     const asked = rows.flatMap(({ name, streets, numbers }) => (name ? [`nwr["name"=${literal(name)}];`]
       : streets.flatMap((street) => numbers.map((number) => `nwr["addr:street"=${literal(street)}]["addr:housenumber"=${literal(number)}];`)))).join("");
     const query = `[out:json][timeout:20][bbox:${south},${west},${north},${east}];(${asked});out tags center 400;`;
-    const { elements } = await guardedJson(fetcher, `${OVERPASS}?data=${encodeURIComponent(query)}`, { signal, accept: "application/json", timeoutMs: WIKIDATA_TIMEOUT_MS });
+    const { elements } = await service(query, signal);
     return (elements || []).map(({ tags, center, lat, lon }) => ({ name: tags.name, street: tags["addr:street"], number: tags["addr:housenumber"], postcode: tags["addr:postcode"], lat: center?.lat ?? lat, lng: center?.lon ?? lon }));
   };
 }
@@ -177,4 +195,4 @@ function createWikidata({ fetcher }) {
   return { offices, towns, venueNames, venues };
 }
 
-module.exports = { createAddressMap, createVenueMap, createWikidata, directoryCalendars, hostOf };
+module.exports = { createAddressMap, createMapService, createVenueMap, createWikidata, directoryCalendars, hostOf };

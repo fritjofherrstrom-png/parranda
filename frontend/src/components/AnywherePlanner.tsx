@@ -3789,7 +3789,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const whatsOnToday = (liveSheetOpen && whatsOnOpen) || [whatsOnClock().todayIso, freezeComposeDateIso()].sort()[0];
   const whatsOnDay = typeof displayedDate === "string" ? displayedDate : null;
   // A saved day around the reader's position does not carry the right to ask from there again.
-  const { answer: whatsOn, searching: whatsOnSearching } = useWhatsOn(nearLive && !(anchorIsPosition && !nearMeCoords)
+  const { answer: whatsOn, searching: whatsOnSearching, queued: whatsOnQueued } = useWhatsOn(nearLive && !(anchorIsPosition && !nearMeCoords)
     ? whatsOnAsk({ response: safeResponse, dayIso: whatsOnDay, tripDates, todayIso: whatsOnToday }) : null);
   const whatsOnWords = whatsOn && whatsOnDay ? {
     t, lang, answer: whatsOn, searching: whatsOnSearching, dayIso: whatsOnDay, clock: whatsOnClock,
@@ -4425,6 +4425,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
               onPlan: planWithLiveOccurrence,
             } : undefined}
             searching={whatsOnSearching && !whatsOnWords}
+            queued={whatsOnQueued}
             whatsOn={whatsOnWords && { ...whatsOnWords, interests: shownInterests, openRef: liveSheetTriggerRef,
               onOpen: () => { setWhatsOnOpen(whatsOnToday); setLiveSheetOpen(true); } }}
           />

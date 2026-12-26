@@ -27,7 +27,7 @@ const { createPageFetcher } = require("./page-fetcher");
 const { createPageReader } = require("./page-reader");
 const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
-const { createAddressMap, createVenueMap, createWikidata } = require("./sources");
+const { createAddressMap, createMapService, createVenueMap, createWikidata } = require("./sources");
 const { readTitle, readVenue } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
@@ -41,6 +41,10 @@ const RETRY_MS = 10 * 60 * 1000;
 // What the first collection had no room for is read in a few more, on demand.
 const MORE_MS = 10 * 60 * 1000;
 const MAX_PASSES = 4;
+// Read behind the answer, where nobody waits: more pages at a time.
+const PAGES_BEHIND = 70;
+const HOUSES_MS = 7 * 24 * 60 * 60 * 1000;
+const REGISTER_MS = 120_000;
 const NEAR_KM = 25;
 const NEAR_SMALL_PLACE_KM = 40;
 const SMALL_PLACE = 20_000;
@@ -77,7 +81,7 @@ function readQuery(input) {
 
 function createWhatsOn({
   fetcher = fetchPublicEventDocument, clock = null, cacheDir = null, readPage, datedUrl, readOwnPage = null, directory = readDirectory(),
-  env = process.env, log = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  env = process.env, log = null, register = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   hostPauseMs,
 } = {}) {
   const enabled = isEnabled(env);
@@ -92,8 +96,9 @@ function createWhatsOn({
   }
   const store = createCityStore({ dir: cacheDir, now });
   const { get } = createPageFetcher({ fetcher, now, sleep, ...(hostPauseMs === undefined ? {} : { hostPauseMs }) });
-  const collect = createCollector({ get, readPage, datedUrl, wikidata: createWikidata({ fetcher }), venueMap: createVenueMap({ fetcher }), directory, keys: { ticketmaster: setting(env, "PARRANDA_TICKETMASTER_KEY") }, now, log });
-  const readDetails = ownPages ? createDetails({ get, readOwnPage, addressMap: createAddressMap({ fetcher }), now, log }) : null;
+  const service = createMapService({ fetcher, now });
+  const collect = createCollector({ get, readPage, datedUrl, wikidata: createWikidata({ fetcher }), venueMap: createVenueMap({ service }), directory, keys: { ticketmaster: setting(env, "PARRANDA_TICKETMASTER_KEY") }, now, log });
+  const readDetails = ownPages ? createDetails({ get, readOwnPage, addressMap: createAddressMap({ service }), register, now, log }) : null;
   const active = new Map(); // city id -> { city, venues, window, started }
   const queue = [];
   const refining = new Map(); // city id -> the way to stop reading its events' own pages
@@ -151,17 +156,39 @@ function createWhatsOn({
     save();
     const events = Object.values(city.sources).reduce((sum, source) => sum + source.events.length, 0);
     log?.(`whats-on: ${city.id} read, ${pages} pages and ${details?.read || 0} events' own, ${events} listings kept`);
-    if (details?.left > 0 && details.read > 0 && refining.size < CITIES_AT_ONCE) refine({ city, venues, window, today, focus, onChange: save });
+    if ((register || (details?.left > 0 && details.read > 0)) && refining.size < CITIES_AT_ONCE) goOn({ city, venues, window, today, focus, placeRef, onChange: save });
   }
 
-  // The own pages there was no time for, read on behind the answer.
-  function refine(job) {
+  // The houses only the register knows, and the pages there was no time for,
+  // read on behind the answer.
+  function goOn(job) {
     const stop = new AbortController(), { id } = job.city;
     refining.set(id, stop);
-    readDetails({ ...job, round: REST, stop: stop.signal })
-      .then(({ read, left }) => { job.onChange(); log?.(`whats-on: ${id} went on with ${read} events' own pages, ${left} left`); })
-      .catch((error) => log?.(`whats-on: the events' own pages failed: ${error.message}`))
+    readOn(job, stop.signal)
+      .catch((error) => log?.(`whats-on: ${id} could not go on: ${error.message}`))
       .finally(() => { if (refining.get(id) === stop) refining.delete(id); });
+  }
+  async function readOn({ city, venues, window, today, focus, placeRef, onChange }, stop) {
+    if (register) {
+      if (!(now() - city.seeds.houses?.at < HOUSES_MS)) {
+        const rows = await register.houses(city, AbortSignal.any([stop, AbortSignal.timeout(REGISTER_MS)])).catch((error) => { log?.(`whats-on: the register's houses failed: ${error.message}`); return null; });
+        if (rows) city.seeds.houses = { at: now(), rows };
+      }
+      for (let passes = covering(city, window)?.passes || 1; passes < MAX_PASSES && !stop.aborted;) {
+        const { more, pages } = await collect({ city, venues, window, today, placeRef, onChange, most: PAGES_BEHIND, stop });
+        if (stop.aborted) return;
+        passes += 1;
+        city.windows = city.windows.map((old) => (old.from === window.from && old.to === window.to ? { ...old, at: now(), passes, more: more && passes < MAX_PASSES } : old));
+        city.revision += 1;
+        onChange();
+        log?.(`whats-on: ${city.id} went on with ${pages} pages`);
+        if (!more || !pages) break;
+      }
+    }
+    if (stop.aborted || !readDetails) return;
+    const { read, left } = await readDetails({ city, venues, window, today, focus, onChange, round: REST, stop });
+    onChange();
+    log?.(`whats-on: ${city.id} went on with ${read} events' own pages, ${left} left`);
   }
 
   // One collection per city at a time, however many ask. Returns the refusal

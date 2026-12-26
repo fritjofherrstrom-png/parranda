@@ -55,8 +55,8 @@ async function furtherPage({ reply, result, window, datedUrl }) {
 }
 
 function createCollector({ get, readPage, datedUrl, wikidata, venueMap, directory, keys, now, log }) {
-  return async function collect({ city, venues, window, today, placeRef, onChange }) {
-    const signal = AbortSignal.timeout(COLLECTION_MS);
+  return async function collect({ city, venues, window, today, placeRef, onChange, most = MAX_PAGES, stop = null }) {
+    const limit = AbortSignal.timeout(COLLECTION_MS), signal = stop ? AbortSignal.any([limit, stop]) : limit;
     const point = { lat: city.lat, lng: city.lng };
     const touched = new Set();
     const since = now();
@@ -171,7 +171,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     }
 
     async function work() {
-      while (!signal.aborted && pages < MAX_PAGES) {
+      while (!signal.aborted && pages < most) {
         const job = jobs.shift();
         if (!job) {
           if (!expecting) return;
@@ -197,7 +197,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     // it is there, and none is waited for longer than the collection lasts.
     const over = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
     over.catch(() => {});
-    async function weekly(name, load) {
+    async function weekly(name, load, { needed = true } = {}) {
       const known = city.seeds[name];
       if (known && now() - known.at < WEEK_MS) return known.rows;
       try {
@@ -205,7 +205,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         city.seeds[name] = { at: now(), rows };
         return rows;
       } catch (error) {
-        unfinished = true;
+        unfinished ||= needed;
         log?.(`whats-on: ${name} failed: ${error.message}`);
         return known?.rows || null;
       }
@@ -228,13 +228,16 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
       for (const office of (await weekly("offices", () => wikidata.offices(point, signal)) || []).slice(0, 2)) begin(pageSource(city, "tourism", office));
     }
 
+    const registered = () => city.seeds.houses?.rows || [];
     async function findVenues() {
-      for (const house of await weekly("venues", () => wikidata.venues(point, signal)) || []) {
+      // What the register knows (index.js) comes after what Wikidata does.
+      const houses = await weekly("venues", () => wikidata.venues(point, signal)) || [];
+      for (const [at, house] of [...houses, ...registered()].entries()) {
         const row = city.sources[`venue:${hostOf(house.url)}`];
         // A house that gave events is read before one never tried, and one
         // there is no room for gets its turn in the next collection.
         const proven = row?.pages.length > 0;
-        if (proven || pages + jobs.length < MAX_PAGES) begin(pageSource(city, "venue", house), proven ? 1.5 : 2);
+        if (proven || pages + jobs.length < most) begin(pageSource(city, "venue", house), proven ? 1.5 : at < houses.length ? 2 : 2.05);
       }
     }
 
@@ -244,7 +247,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         venues.learnVenues(await load());
         city.revision += 1;
         return true;
-      });
+      }, { needed: false });
       await Promise.all([
         learnFrom("map", () => venueMap({ point, language: city.language }, signal)),
         learnFrom("names", () => wikidata.venueNames({ point, language: city.language }, signal)),
@@ -287,7 +290,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         if (source.empties >= EMPTY_LIMIT) Object.assign(source, { empties: 0, rest_until: now() + WEEK_MS });
       }
     }
-    const more = unfinished || (city.seeds.venues?.rows || []).some(({ url }) => !isRefusedHost(url) && !known.has(hostOf(url)) && !city.sources[`venue:${hostOf(url)}`]?.last);
+    const more = unfinished || [...(city.seeds.venues?.rows || []), ...registered()].some(({ url }) => !isRefusedHost(url) && !known.has(hostOf(url)) && !city.sources[`venue:${hostOf(url)}`]?.last);
     return { answered, more, pages };
   };
 }

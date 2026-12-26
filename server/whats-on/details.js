@@ -6,8 +6,9 @@
  * The lists have said what is on. This round opens the page behind each of the
  * soonest events and keeps what it says (own-page.js), so an hour, a street or
  * a "sold out" that no list printed is there, and so a day has been seen where
- * the event itself is described. Addresses without a point are then looked up
- * on the map, thirty to a question.
+ * the event itself is described. Houses and addresses without a point are then
+ * looked up in the open register, and what it lacks on the map, thirty to a
+ * question.
  */
 
 const { createHash } = require("node:crypto");
@@ -29,6 +30,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const AGAIN_MS = { soon: 20 * 60 * 60 * 1000, later: 4 * DAY_MS, failed: 12 * 60 * 60 * 1000 };
 const ADDRESSES_A_QUESTION = 30;
 const ADDRESS_PAUSE_MS = 6_000;
+const IN_ONE_QUESTION = 400;
+const REGISTER_MS = 90_000;
 
 const pageOf = (url) => url.split("#")[0];
 const daysOf = (event) => event.dates || [event.starts_on];
@@ -73,7 +76,7 @@ function pagesToRead(city, { today, window, focus, now }) {
   return [...pages.values()].sort((a, b) => b.worth - a.worth);
 }
 
-function createDetails({ get, readOwnPage, addressMap, now, log, pause = delay }) {
+function createDetails({ get, readOwnPage, addressMap, register = null, now, log, pause = delay }) {
   return async function details({ city, venues, window, today, focus, onChange, round = FIRST, stop = null }) {
     const limit = AbortSignal.timeout(round.ms);
     const signal = stop ? AbortSignal.any([limit, stop]) : limit;
@@ -145,8 +148,13 @@ function createDetails({ get, readOwnPage, addressMap, now, log, pause = delay }
       const house = event.venue && !venues.addressPoint(event.address) && !wanted.has(addressKey(event.address)?.id) ? venues.nameToAsk(event.venue) : null;
       if (house) wanted.set(house.id, house);
     }
-    const rows = [...wanted.values()].slice(0, most);
-    if (!rows.length || !addressMap) return;
+    const fresh = [...wanted.values()].filter(({ id }) => !venues.notInRegister(id)).slice(0, IN_ONE_QUESTION);
+    if (register && fresh.length) {
+      const limit = AbortSignal.timeout(REGISTER_MS);
+      const found = await register.places({ point: city, rows: fresh }, stop ? AbortSignal.any([limit, stop]) : limit).catch((error) => { log?.(`whats-on: register: ${error.message}`); return null; });
+      if (found) venues.learnAddresses(fresh, found, { last: false });
+    }
+    const rows = addressMap ? [...wanted.values()].filter(({ id }) => !venues.addressKnown(id)).slice(0, most) : [];
     // A free service that many share: a few questions, well apart, and no more
     // when it says it is busy. What was not asked is asked with the next pages.
     for (let at = 0; at < rows.length; at += ADDRESSES_A_QUESTION) {

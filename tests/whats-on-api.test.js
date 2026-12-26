@@ -63,9 +63,9 @@ test("behind the public guard a caller asking for too many cities gets a 429 wit
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const post = (lat) => fetch(`http://127.0.0.1:${server.address().port}/api/whats-on`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...QUESTION, lat }) });
   const statuses = [];
-  for (let index = 0; index < 8; index += 1) statuses.push((await post(index)).status);
-  assert.deepEqual(statuses, [200, 200, 200, 200, 200, 200, 429, 429]);
-  const refused = await post(7);
+  for (let index = 0; index < 14; index += 1) statuses.push((await post(index)).status);
+  assert.deepEqual(statuses, [...Array(12).fill(200), 429, 429]);
+  const refused = await post(13);
   assert.deepEqual([refused.headers.get("cache-control"), (await refused.json()).error, Number(refused.headers.get("retry-after")) > 0], ["no-store", "rate_limited", true]);
   assert.equal((await post(0)).status, 200, "a city let in before is answered as ever");
 });

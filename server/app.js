@@ -109,6 +109,7 @@ const {
   shapeCollectedLiveEvents,
 } = require("./place-candidates/live-event-query");
 const { createWhatsOn } = require("./whats-on");
+const { createPlacesRegister } = require("./whats-on/places-register");
 const { EXTERNAL_OPEN_PROVIDER_META } = require("./place-candidates/external-open-provider");
 const { buildMasthead } = require("./pulse-engine/masthead");
 const { classifySignalQuality } = require("./pulse-engine/signal-quality");
@@ -2057,7 +2058,8 @@ function buildApp({
 
   // What is on around a point for up to a fortnight. Answers from the stored
   // city at once and collects behind the answer; the page asks again meanwhile.
-  const whatsOnReader = () => (whatsOn ??= createWhatsOn({ cacheDir: process.env.PARRANDA_CACHE_DIR, clock, log: console.log }));
+  const whatsOnReader = () => (whatsOn ??= createWhatsOn({ cacheDir: process.env.PARRANDA_CACHE_DIR, clock, log: console.log,
+    register: ["enabled", "1", "true"].includes(String(process.env.PARRANDA_OVERTURE_SOURCE || "").toLowerCase()) ? createPlacesRegister({ cacheDir: process.env.PARRANDA_CACHE_DIR }) : null }));
   // Events the traveller put in this day, looked up in what the server has read.
   function chosenForDay({ choices, date, anchor, resolved }) {
     const ids = activeLiveChoices(choices, date).filter((choice) => choice.action === "keep").map((choice) => choice.occurrence_id);

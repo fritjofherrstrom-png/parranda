@@ -47,13 +47,13 @@ export const BAR_TYPES = new Set(["bar", "wine-bar", "cocktail-bar", "rooftop-ba
 export const BARS_OPEN_FROM = 17 * 60;
 export const DINNER_FROM = 18 * 60;
 
-/** The minute a stop waits for: bars for the evening, a second table for dinner. 0 when it does not wait. */
 /**
  * The minute a dinner is had before a show: an early one, when the evening's
  * hour would make the reader late. `latest` is the last minute that is in time.
  */
-export const EARLY_DINNER = 17 * 60 + 30;
+export const EARLY_DINNER = 17 * 60;
 export const beforeTheShow = (waits, latest) => (waits === DINNER_FROM && latest < waits ? Math.max(EARLY_DINNER, latest) : waits);
+/** The minute a stop waits for: bars for the evening, a second table for dinner. 0 when it does not wait. */
 export const waitsForEvening = (type, dined) =>
   BAR_TYPES.has(String(type || "")) ? BARS_OPEN_FROM : MEAL_TYPES.has(String(type || "")) && dined ? DINNER_FROM : 0;
 

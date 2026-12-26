@@ -404,3 +404,35 @@ test("a calendar that does not answer is asked again after ten minutes, and that
   assert.deepEqual(titles(await state.whatsOn.read(PLACE)), ["Jazz", "Revue"]);
   assert.equal(state.asked.filter((url) => url === good).length, 1, "what was read is not read again");
 });
+
+test("the houses only the register knows are read behind the answer, which says that more is coming", async () => {
+  let open, asked = 0;
+  const gate = new Promise((resolve) => { open = resolve; });
+  const { whatsOn, settled, quiet, ...state } = world({
+    directory: directory("https://city.example/kalender"),
+    pages: { "https://city.example/kalender": { events: [event("Konsert")] }, "https://hall.example/": { calendars: ["https://hall.example/program"] }, "https://hall.example/program": { events: [event("Pjäs")] } },
+    register: { places: async () => [], houses: async () => { asked += 1; await gate; return [{ url: "https://hall.example/", label: "Hall", shows: "stage", at: [55.43, 13.82] }]; } },
+  });
+  const first = await settled();
+  assert.deepEqual([titles(first), first.refining], [["Konsert"], true]);
+  open();
+  await quiet();
+  const second = await whatsOn.read(PLACE);
+  assert.deepEqual([titles(second), second.refining], [["Konsert", "Pjäs"], false]);
+  const play = second.events.find(({ title }) => title === "Pjäs");
+  assert.deepEqual([play.category, play.venue, play.lat], ["stage", "Hall", 55.43], "a house's own calendar tells where, and what it shows");
+  assert.equal(state.asked.filter((url) => url === "https://city.example/kalender").length, 1, "what is read is not read again");
+  state.now += 13 * HOUR;
+  await whatsOn.read(PLACE);
+  await quiet();
+  assert.equal(asked, 1, "the register is asked once a week");
+});
+
+test("a register that does not answer leaves the city as it is", async () => {
+  const { whatsOn, settled, quiet } = world({ directory: directory("https://city.example/kalender"), pages: { "https://city.example/kalender": { events: [event("Konsert")] } },
+    register: { places: async () => { throw new Error("down"); }, houses: async () => { throw new Error("down"); } } });
+  assert.deepEqual(titles(await settled()), ["Konsert"]);
+  await quiet();
+  const later = await whatsOn.read(PLACE);
+  assert.deepEqual([titles(later), later.refining], [["Konsert"], false]);
+});

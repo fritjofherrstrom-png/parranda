@@ -86,7 +86,8 @@ function createVenueTable({ dir = null, city }) {
   const points = (rows) => new Map(Object.entries(rows || {}).filter(([, point]) => Array.isArray(point)));
   const venues = points(stored?.venues);
   const towns = points(stored?.towns);
-  const addresses = new Map(Object.entries(stored?.addresses || {})); // 0: asked, and not on the map
+  // 0: asked, and not on the map. 1: not in the register, and the map is still to be asked.
+  const addresses = new Map(Object.entries(stored?.addresses || {}));
   const houses = new Map(); // a source's label -> the house it is, or null
   let changed = false;
 
@@ -120,7 +121,7 @@ function createVenueTable({ dir = null, city }) {
   }
 
   function pointOf(table, keys) {
-    const found = keys.map((key) => table.get(key)).find(Boolean);
+    const found = keys.map((key) => table.get(key)).find(Array.isArray);
     return found ? { lat: found[0], lng: found[1] } : null;
   }
   // Its names come with the first answer about the city, after this table.
@@ -175,7 +176,7 @@ function createVenueTable({ dir = null, city }) {
     return found && { venue: room && !isNumbered ? `${source.label}, ${room}` : room || source.label, point: found };
   }
   // An address the map has at two places far apart is at neither.
-  function learnAddresses(asked, found) {
+  function learnAddresses(asked, found, { last = true } = {}) {
     const byId = Map.groupBy(found.filter(({ street, number }) => street && number), ({ street, number }) => addressId(street, number));
     const byName = Map.groupBy(found.filter(({ name }) => name), ({ name }) => `name:${nameKey(name)}`);
     looked.clear();
@@ -185,22 +186,23 @@ function createVenueTable({ dir = null, city }) {
       const inPost = postcode ? all.filter((place) => String(place.postcode || "").replace(" ", "") === postcode) : [];
       const places = inPost.length ? inPost : all;
       const one = places.length > 0 && places.every((place) => haversineKm(places[0], place) <= 0.3);
-      if (addresses.size < MAX_NAMES) addresses.set(id, one ? rounded(places[0]) : 0);
+      if (addresses.size < MAX_NAMES) addresses.set(id, one ? rounded(places[0]) : last ? 0 : 1);
     }
     changed = true;
   }
-  const addressKnown = (id) => addresses.has(id);
+  const addressKnown = (id) => addresses.has(id) && addresses.get(id) !== 1;
+  const notInRegister = (id) => addresses.get(id) === 1;
   /** The house as a question to the map, when nothing here knows where it is. */
   function nameToAsk(name) {
     const key = nameKey(name), id = `name:${key}`;
-    if (!isTelling(key) || key.length < 6 || key.length > 80 || isCity(key) || isRoom(name) || ROOM.test(key) || venuePoint(name) || addresses.has(id)) return null;
+    if (!isTelling(key) || key.length < 6 || key.length > 80 || isCity(key) || isRoom(name) || ROOM.test(key) || venuePoint(name) || addressKnown(id)) return null;
     // "SO36 Berlin" is the SO36 on the map.
     const own = String(name).trim(), town = (city.names || []).find((known) => fold(own).endsWith(` ${fold(known)}`));
     return { id, name: town ? own.slice(0, -town.length).trim() : own };
   }
   function addressPoint(text) {
     const found = addresses.size ? addresses.get(addressKey(text)?.id) : null;
-    return found ? { lat: found[0], lng: found[1] } : null;
+    return Array.isArray(found) ? { lat: found[0], lng: found[1] } : null;
   }
   const townPoint = (name) => pointOf(towns, townKeys(name));
 
@@ -209,7 +211,7 @@ function createVenueTable({ dir = null, city }) {
     changed = !writeWhole(file, { venues: Object.fromEntries(venues), towns: Object.fromEntries(towns), addresses: Object.fromEntries(addresses) });
   }
 
-  return { addressKnown, addressPoint, houseOf, learnAddresses, nameToAsk, learnTown, learnVenue, learnVenues, save, townPoint, venuePoint };
+  return { addressKnown, notInRegister, addressPoint, houseOf, learnAddresses, nameToAsk, learnTown, learnVenue, learnVenues, save, townPoint, venuePoint };
 }
 
 module.exports = { addressKey, createVenueTable, isRoom, nameKey, townKeys };

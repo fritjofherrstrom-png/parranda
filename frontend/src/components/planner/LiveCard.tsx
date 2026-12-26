@@ -57,6 +57,7 @@ export default function LiveCard({
   suggestion,
   whatsOn = null,
   searching = false,
+  queued = false,
 }: {
   t: Translate;
   lang: Lang;
@@ -85,6 +86,8 @@ export default function LiveCard({
   whatsOn?: WhatsOnCardProps | null;
   /** Those calendars are still being read, and nothing is found in them yet. */
   searching?: boolean;
+  /** Many places in a few minutes: this one's calendars wait their turn. */
+  queued?: boolean;
 }) {
   const browse = pulseBrowseBuckets(liveEvents, wovenIds);
   const now = useLiveClock([...pulseBuckets.tonight, ...pulseBuckets.thisWeek, ...browse.tonight]);
@@ -131,7 +134,7 @@ export default function LiveCard({
   // Blitz's — dot, name, the way into the sheet — and makes no claim about
   // listings ("hidden" means no query has run yet).
   // What this card says about its own sources gives way to the wider reading.
-  const ownStates = !calendarsLead && !searching;
+  const ownStates = !calendarsLead && !searching && !queued;
   const hasBody = !ownStates || Boolean(whatsOn) || boardRows.length > 0 || Boolean(offer && suggestion) || wovenNames.length > 0 ||
     Boolean(showDay && dayflow?.weather?.headline) || Boolean(clothing) ||
     ["uncovered", "pending", "soft_empty", "rejected_empty", "unavailable", "partial"].includes(pulseState) ||
@@ -226,6 +229,11 @@ export default function LiveCard({
       {searching && (
         <p role="status" className={`${stateCopy} flex items-center gap-2`}>
           <RingMark />{t("Letar i stadens kalendrar", "Looking through the city's calendars")}
+        </p>
+      )}
+      {queued && (
+        <p role="status" className={stateCopy}>
+          {t("Du har öppnat många platser på kort tid. Evenemangen här läses in om några minuter.", "You have opened many places in a short time. The events here will be read in a few minutes.")}
         </p>
       )}
       {ownStates && <>
