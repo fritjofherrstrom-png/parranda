@@ -16,6 +16,9 @@ test("the title tells the kind of event in many languages", () => {
 
 test("the source's own words go before the title, and family yields to any other", () => {
   assert.equal(categoryOf({ title: "The Birds", categories: ["Theatre"] }), "stage");
+  assert.equal(categoryOf({ title: "Dune: Part Three", venue: "Palads Teatret" }, "film"), "film", "a cinema by the name of a theatre");
+  assert.equal(categoryOf({ title: "Match-Up, a dating show", venue: "Comedy Zoo" }, "stage"), "stage");
+  assert.equal(categoryOf({ title: "Cup match" }, null), "sport");
   assert.equal(categoryOf({ title: "Peter and the Wolf", categories: ["Family", "Concerts"] }), "music");
   assert.equal(categoryOf({ title: "Peter and the Wolf", categories: ["Family"] }), "family");
 });

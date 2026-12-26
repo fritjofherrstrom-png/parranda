@@ -23,6 +23,9 @@ const { addressKey, isRoom } = require("./venues");
 // site with two hundred events is asked for a page every other second.
 const FIRST = { ms: 40_000, pages: 150, addresses: 60 };
 const REST = { ms: 9 * 60_000, pages: 500, addresses: 240 };
+// Only where the houses are, from the open register: it takes a while in a large
+// city, so nobody waits for it, and it comes first behind the answer.
+const PLACES = { ms: 60_000, pages: 0, addresses: 0 };
 const HOSTS_AT_ONCE = 14;
 const MAX_STORED = 1_500;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,7 +34,7 @@ const AGAIN_MS = { soon: 20 * 60 * 60 * 1000, later: 4 * DAY_MS, failed: 12 * 60
 const ADDRESSES_A_QUESTION = 30;
 const ADDRESS_PAUSE_MS = 6_000;
 const IN_ONE_QUESTION = 400;
-const REGISTER_MS = 90_000;
+const REGISTER_MS = 170_000;
 
 const pageOf = (url) => url.split("#")[0];
 const daysOf = (event) => event.dates || [event.starts_on];
@@ -127,7 +130,7 @@ function createDetails({ get, readOwnPage, addressMap, register = null, now, log
       }
     }));
     onChange();
-    await findAddresses({ city, venues, from: focus.from > today ? focus.from : today, most: round.addresses, stop }).catch((error) => log?.(`whats-on: addresses failed: ${error.message}`));
+    if (!register || round !== FIRST) await findAddresses({ city, venues, from: focus.from > today ? focus.from : today, most: round.addresses, stop }).catch((error) => log?.(`whats-on: addresses failed: ${error.message}`));
     prune(city);
     return { read, left: wanted.length - read };
   };
@@ -182,4 +185,4 @@ function createDetails({ get, readOwnPage, addressMap, register = null, now, log
   }
 }
 
-module.exports = { REST, createDetails, pageOf, pagesToRead };
+module.exports = { PLACES, REST, createDetails, pageOf, pagesToRead };

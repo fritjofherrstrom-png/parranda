@@ -29,7 +29,7 @@ const SAME_SPOT_KM = 0.3;
 const TRIES = 5;
 const WAIT_MS = 15_000;
 
-// kind -> its words in the register, how many houses of it are worth a visit,
+// Its words in the register, how many houses of it are worth a visit,
 // and what such a house shows when a listing itself does not say.
 const KINDS = [
   { words: ["music_venue", "jazz_and_blues_venue", "opera_and_ballet", "auditorium"], most: 26, shows: "music" },
@@ -43,7 +43,7 @@ const KINDS = [
 ];
 const SHOWS = { opera_and_ballet: "stage", auditorium: null };
 // A page there is about the house, not the house's own.
-const NOT_ITS_OWN = /(?:^|\.)(?:wikipedia|wikimedia|linktr|linktree|tripadvisor|google|goo|foursquare|yelp|booking|airbnb|opentable|bit|untappd|ticketmaster|billetto|spotify|soundcloud|mixcloud|pinterest|snapchat|threads|whatsapp|wa|vimeo|patreon|gofundme|issuu)\.[a-z.]{2,6}$/;
+const NOT_ITS_OWN = /(?:^|\.)(?:wikipedia|wikimedia|linktr|linktree|tripadvisor|google|goo|foursquare|yelp|booking|airbnb|opentable|bit|untappd|ticketmaster|billetto|spotify|soundcloud|spoti|mixcloud|pinterest|snapchat|threads|whatsapp|wa|vimeo|patreon|gofundme|issuu|fb|bitly|wework)\.[a-z.]{2,6}$/;
 
 const text = (value) => `'${String(value).replace(/'/g, "''")}'`;
 // The same letters nameKey() leaves, written for the register.
@@ -75,7 +75,7 @@ function createPlacesRegister({
   cacheDir = null, queryRows = createDuckDbQueryRows({ cacheDir }), releaseResolver = resolveLatestOvertureRelease,
   assetResolver = createOvertureAssetResolver({ fetcher: globalThis.fetch }), pause = delay,
 } = {}) {
-  async function ask({ point, km, columns, where, order }, signal) {
+  async function ask({ point, km, columns, where, order, qualify = "" }, signal) {
     const window = windowSql(point, km);
     const release = await releaseResolver({ signal });
     if (!release) throw new Error("register_release_unknown");
@@ -87,7 +87,7 @@ function createPlacesRegister({
     const sql = `SELECT ${columns}, confidence, bbox.xmin AS lng, bbox.ymin AS lat, list_distinct(list_transform(sources, source -> source.license)) AS licenses
 FROM read_parquet([${[...files].map(text).join(", ")}])
 WHERE ${window.sql} AND (operating_status IS NULL OR lower(operating_status) NOT LIKE '%closed%') AND ${where}
-ORDER BY ${order} LIMIT ${MAX_ROWS}`;
+${qualify}ORDER BY ${order} LIMIT ${MAX_ROWS}`;
     for (let turn = 1; ; turn += 1) {
       try {
         const rows = await queryRows(sql, { signal, background: true });
@@ -103,9 +103,12 @@ ORDER BY ${order} LIMIT ${MAX_ROWS}`;
   /** [{ url, label, shows, at }]: houses near a point with a website, the likeliest to publish a programme first. */
   async function houses(point, signal) {
     const words = KINDS.flatMap((kind) => kind.words);
+    // Paris has more concert halls than one reply holds: the nearest of each kind.
+    const kind = `CASE ${KINDS.map((own, at) => `WHEN taxonomy.primary IN (${own.words.map(text).join(", ")}) THEN ${at}`).join(" ")} END`;
+    const near = `power(bbox.ymin - ${point.lat.toFixed(5)}, 2) + power((bbox.xmin - ${point.lng.toFixed(5)}) * ${Math.cos((point.lat * Math.PI) / 180).toFixed(4)}, 2)`;
     const rows = await ask({ point, km: HOUSES_KM, columns: "names.primary AS name, taxonomy.primary AS category, websites",
       where: `confidence >= ${SURE} AND len(websites) > 0 AND taxonomy.primary IN (${words.map(text).join(", ")})`,
-      order: `${KINDS.length > 1 ? `CASE ${KINDS.map((kind, at) => `WHEN taxonomy.primary IN (${kind.words.map(text).join(", ")}) THEN ${at}`).join(" ")} END, ` : ""}confidence DESC` }, signal);
+      qualify: `QUALIFY row_number() OVER (PARTITION BY ${kind} ORDER BY ${near}) <= ${Math.floor(MAX_ROWS / KINDS.length)}\n`, order: near }, signal);
     const sites = Map.groupBy(rows.flatMap((row) => {
       const url = publicUrl((row.websites || []).find((site) => publicUrl(site)));
       const host = url && new URL(url).hostname.replace(/^www\./, "");

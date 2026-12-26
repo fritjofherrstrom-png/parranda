@@ -31,6 +31,9 @@ const SEAT_STATE = { "△": "few_left", "▲": "few_left", "×": "sold_out", "�
 const OPENS_ON = /\s*[(|:–—-]+\s*(?:(?:svensk|world|uk|us)\s+)?(?:premiär|premiere|première|estreno|estreia|premier|kinostart|release)\s+(?:am |den |on |le |el )?\d{1,2}[.\s/]\s*(?:\p{L}+|\d{1,2})\.?(?:\s+\d{4})?\s*\)?$/iu;
 const MOVED_HERE = /\s*[(|–—-]+\s*(?:flyttad|flyttat|moved|rescheduled|verschoben|verlegt|report[ée]e?|flyttet|siirretty)\s+(?:från|from|vom|von|du|de|fra)\s.*$/iu;
 
+// "11:00 - 17:00 Open house", "19:30 | Swan Lake": the hours have a field of their own.
+const HOURS_FIRST = /^\d{1,2}[:.]\d\d(?:\s*[-–—]\s*\d{1,2}[:.]\d\d\s*(?:(?:h|uhr)(?!\p{L}))?[\s|:·–—-]*|\s*(?:(?:h|uhr)(?!\p{L}))?\s*[|·–—-]\s*)(?=\p{L})/iu;
+
 // Folding may shorten a text ("…" → "..."), so words are found by position only
 // where the folded text is as long as the printed one.
 function alike(text) {
@@ -66,7 +69,8 @@ const VENUE_LABELS = /^\s*(?:[《【［[(（]\s*)?(?:集合場所|会場|開催�
  */
 function readVenue(printed) {
   if (!printed) return printed;
-  const text = printed.replace(VENUE_LABELS, "").split(/\s*[(（]?〒/u)[0];
+  // "Location Zeitz MOCAA": the word before the name is the page's own heading.
+  const text = printed.replace(VENUE_LABELS, "").replace(/^(?:location|venue)\s+(?=\p{Lu})/iu, "").split(/\s*[(（]?〒/u)[0];
   const [first] = text.split(/\s+[|｜]\s+/u);
   // "Konsert | Lilla salen" is what it is, then where.
   if (KIND.test(first)) return printed;
@@ -88,7 +92,7 @@ function readTitle(printed) {
 
 function cleaned(printed) {
   // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
-  let text = String(printed || "").trim().replace(MOVED_HERE, "").replace(OPENS_ON, "");
+  let text = String(printed || "").trim().replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "");
   let state = null;
   const seats = SEATS.exec(text);
   if (seats && seats.index > 0) { text = text.slice(0, seats.index); state = SEAT_STATE[seats[1]] || null; }

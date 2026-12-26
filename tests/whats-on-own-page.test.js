@@ -62,6 +62,9 @@ test("what a ticket seller writes into a name leaves it and becomes a fact", () 
   assert.equal(readTitle("Rose - Premiär 22 jan").title, "Rose");
   assert.equal(readTitle("EN MIDSOMMARNATTSDRÖM PÅ OPERAN").title, "En Midsommarnattsdröm på Operan");
   assert.equal(readTitle("ABBA The Museum").title, "ABBA The Museum");
+  assert.equal(readTitle("11:00 - 17:00 Heimili Ingibjargar").title, "Heimili Ingibjargar");
+  assert.equal(readTitle("19:30 | Swan Lake").title, "Swan Lake");
+  assert.equal(readTitle("9:30 Club Night").title, "9:30 Club Night");
 });
 
 test("a house is its name, without label, postal address or slogan", () => {
@@ -127,4 +130,11 @@ test("streets are asked of the map in few, spaced questions, and no more when it
   const busy = await run((n, rows) => { if (n > 1) throw new Error("429"); return at(rows); });
   assert.equal(busy.asked.length, 2);
   assert.equal(busy.venues.addressKnown(busy.asked[1][0].id), false, "what was refused is asked for next time");
+});
+
+test("a day and its hour printed before the house are not part of its name", () => {
+  const facts = (place) => readOwnPage({ url: "https://house.example/play", body: `<html lang="da"><body><main><h1>Musefælden</h1><div class="venue">${place}</div><p>Den klassiske krimi.</p></main></body></html>`, language: "da", timezone: "Europe/Copenhagen", today: "2026-12-26", titles: ["Musefælden"] }).place;
+  assert.equal(facts("søndag 27. december, kl. 13.00 Folketeatret Nørregade"), "Folketeatret Nørregade");
+  assert.equal(facts("søndag 27. december"), null);
+  assert.equal(facts("Folketeatret, Nørregade 39"), "Folketeatret, Nørregade 39");
 });

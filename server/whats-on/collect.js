@@ -232,7 +232,10 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     async function findVenues() {
       // What the register knows (index.js) comes after what Wikidata does.
       const houses = await weekly("venues", () => wikidata.venues(point, signal)) || [];
-      for (const [at, house] of [...houses, ...registered()].entries()) {
+      // A house Wikidata calls a theatre and the register a cinema shows films.
+      const films = new Set(registered().filter(({ shows }) => shows === "film").map(({ url }) => hostOf(url)));
+      for (const [at, found] of [...houses, ...registered()].entries()) {
+        const house = films.has(hostOf(found.url)) ? { ...found, shows: "film" } : found;
         const row = city.sources[`venue:${hostOf(house.url)}`];
         // A house that gave events is read before one never tried, and one
         // there is no room for gets its turn in the next collection.

@@ -436,3 +436,20 @@ test("a register that does not answer leaves the city as it is", async () => {
   const later = await whatsOn.read(PLACE);
   assert.deepEqual([titles(later), later.refining], [["Konsert"], false]);
 });
+
+test("a house named for another town is there, and what the register calls a cinema shows films", async () => {
+  const house = (label, url) => ({ url, label, shows: null, at: [55.43, 13.82] });
+  const { whatsOn, settled, quiet } = world({
+    directory: { places: [...directory("https://city.example/kalender").places, { name: "Boden", country: "SE", lat: 65.82, lng: 21.69, radius_km: 15, language: "sv", calendars: [] }] },
+    pages: {
+      "https://city.example/kalender": { events: [event("På turné", { venue: "Musikhuset Boden" }), event("Hemma", { venue: "Musikhuset Ystad" }), event("Klubb", { venue: "Kulturhuset Trappan" })] },
+      "https://grand.example/": { calendars: ["https://grand.example/program"] }, "https://grand.example/program": { events: [event("The Blood Countess")] },
+    },
+    register: { places: async () => [], houses: async () => [{ ...house("Grand", "https://grand.example/"), shows: "film" }] },
+  });
+  await settled();
+  await quiet();
+  const answer = await whatsOn.read(PLACE);
+  assert.deepEqual(titles(answer), ["Hemma", "Klubb", "The Blood Countess"]);
+  assert.equal(answer.events.find(({ title }) => title === "The Blood Countess").category, "film");
+});

@@ -16,7 +16,7 @@ const { rawEvent } = require("./raw-event");
 const { readTitle } = require("./titles");
 const { nameKey } = require("./venues");
 
-const { ADDRESS_CLASS, HEADINGS, VENUE_CLASS, VENUE_LABEL, absolute, blocksOf, elementText, isCancelled, postponement, readJsonLd, readTree, stampsIn } = pageParts;
+const { ADDRESS_CLASS, HEADINGS, VENUE_CLASS, VENUE_LABEL, absolute, blocksOf, elementText, isCancelled, isDayText, postponement, readJsonLd, readTree, stampsIn } = pageParts;
 
 const MAX_SECTION = 9_000;
 const MAX_DAYS = 80;
@@ -81,6 +81,16 @@ function daysWithClocks(blocks, context) {
 }
 
 // "Local: Fábrica Braço de Prata, Rua Fernando Palha, 26"
+// "Sunday 27 December, 1 pm, Folketeatret" where another page prints only the house.
+function placeWords(text, context) {
+  if (!text || isDayText(text, context)) return null;
+  const day = /\d/.test(text) && findDates(text, context).find((date) => !date.weak && date.at <= 14);
+  if (!day) return text;
+  const rest = text.slice(day.stop), clock = findClocks(rest, context).find(({ at }) => at <= 8);
+  const place = (clock ? rest.slice(clock.end) : rest).replace(/^[\s,;:|·–—-]*(?:(?:uhr|pm|am|h)(?!\p{L}))?[\s,;:|·.–—-]*/iu, "").trim();
+  return (place.match(/\p{L}/gu) || []).length > 2 ? place : null;
+}
+
 function printedPlace(page, blocks) {
   for (const [at, block] of blocks.entries()) {
     const label = fold(block.text).match(VENUE_LABEL);
@@ -144,7 +154,7 @@ function readOwnPage({ url, body, language = null, timezone = null, today, title
     names, listed: listed.map((event) => ({ ...rawEvent({ ...event, url: event.url || url }), categories: undefined, clocks: event.clocks || undefined })),
     days: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)).filter(({ date }) => date >= addDays(today, -1)).slice(0, MAX_DAYS),
     ranges: ranges.filter(([, end]) => end >= today).slice(0, 8), clocks: clocks.slice(0, 6), weekly: Object.fromEntries(weekly),
-    place: printedPlace(page, blocks) || markedText(page, heading, VENUE_CLASS), address: streetIn(markedText(page, heading, ADDRESS_CLASS)),
+    place: [printedPlace(page, blocks), markedText(page, heading, VENUE_CLASS)].map((text) => placeWords(text, context)).find(Boolean) || null, address: streetIn(markedText(page, heading, ADDRESS_CLASS)),
     state: called ? "called_off" : states[0] || null, length: blocks.reduce((sum, { text }) => sum + text.length, 0),
     shown: titles.filter((title) => shareIn(title, haystack) >= 0.7),
   };

@@ -110,9 +110,12 @@ function categoryOf({ title, categories = [], venue = null, running = false }, s
     const most = Math.max(...said.map(([, count]) => count));
     if (said.length > 1 && said.filter(([, count]) => count === most).length === 1) return said.find(([, count]) => count === most)[0];
   }
-  const what = first(exact) || (byTitle !== "family" && byTitle);
+  // "Match-Up", a dating show at a comedy club, is no match.
+  const what = first(exact) || (byTitle !== "family" && !(byTitle === "sport" && ["stage", "film", "music"].includes(shows)) && byTitle);
   if (what) return what;
   if (running && MUSEUM.test(fold(venue))) return "exhibition";
+  // Many cinemas are called theatres; no theatre is taken for a cinema.
+  if (shows === "film") return "film";
   const byVenue = matchCategory(venue);
   return (TELLING_VENUES.has(byVenue) && byVenue) || shows || (shelved.size === 1 && first(shelved)) || (exact.size || byTitle || shelved.size === 1 ? "family" : "other");
 }

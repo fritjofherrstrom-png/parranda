@@ -20,7 +20,7 @@ const { discoveryLocaleForCountryCode } = require("../pulse-sources/source-disco
 const { categoryOf, fold, isUsable } = require("./categories");
 const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
-const { REST, createDetails, pageOf } = require("./details");
+const { PLACES, REST, createDetails, pageOf } = require("./details");
 const { mergeListings } = require("./merge");
 const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
@@ -40,11 +40,12 @@ const AHEAD_DAYS = 14;
 const RETRY_MS = 10 * 60 * 1000;
 // What the first collection had no room for is read in a few more, on demand.
 const MORE_MS = 10 * 60 * 1000;
-const MAX_PASSES = 4;
+const MAX_PASSES = 6;
 // Read behind the answer, where nobody waits: more pages at a time.
 const PAGES_BEHIND = 70;
+const HOUSE_OF_TOWN = /^(?:musikhuset|kon[sc]erthuset|konserthus|konzerthaus|philharmonie|stadsteatern|stadthalle|kulturhuset)\s+(\p{Lu}[^,]+)$/iu;
 const HOUSES_MS = 7 * 24 * 60 * 60 * 1000;
-const REGISTER_MS = 120_000;
+const REGISTER_MS = 170_000;
 const NEAR_KM = 25;
 const NEAR_SMALL_PLACE_KM = 40;
 const SMALL_PLACE = 20_000;
@@ -170,6 +171,8 @@ function createWhatsOn({
   }
   async function readOn({ city, venues, window, today, focus, placeRef, onChange }, stop) {
     if (register) {
+      await readDetails?.({ city, venues, window, today, focus, onChange, round: PLACES, stop }).catch((error) => log?.(`whats-on: places failed: ${error.message}`));
+      onChange();
       if (!(now() - city.seeds.houses?.at < HOUSES_MS)) {
         const rows = await register.houses(city, AbortSignal.any([stop, AbortSignal.timeout(REGISTER_MS)])).catch((error) => { log?.(`whats-on: the register's houses failed: ${error.message}`); return null; });
         if (rows) city.seeds.houses = { at: now(), rows };
@@ -236,7 +239,9 @@ function createWhatsOn({
   // gallery with houses in two countries writes it: "National Museum, Athens".
   function townOf(event, area) {
     if (event.city) return townNamed(event.city, area) || { here: isRoom(event.city) };
-    return String(event.venue || "").split(",").slice(1).map((part) => townNamed(part.replace(/\d.*$/, ""), area)).find(Boolean) || { here: true };
+    // "Musikhuset Aarhus", on the page of a Copenhagen theatre that is on tour.
+    const parts = [...String(event.venue || "").split(",").slice(1), String(event.venue || "").match(HOUSE_OF_TOWN)?.[1] || ""];
+    return parts.map((part) => townNamed(part.replace(/\d.*$/, ""), area)).find(Boolean) || { here: true };
   }
 
   // A house known by name only is the one meant when the listing is from here,

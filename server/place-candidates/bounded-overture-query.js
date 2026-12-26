@@ -63,7 +63,7 @@ function createBoundedOvertureQuery({
       if (error) reject(error); else resolve(rows);
     };
     const abort = () => finish(new Error('overture_cancelled'));
-    timer = setTimeout(() => finish(new Error('overture_timeout')), Math.min(QUERY_TIMEOUT_MS, timeoutMs));
+    timer = setTimeout(() => finish(new Error('overture_timeout')), Math.min(QUERY_TIMEOUT_MS, timeoutMs) * (background ? 2 : 1));
     signal?.addEventListener('abort', abort, { once: true });
     child.on('error', error => finish(error));
     child.once('close', () => {
