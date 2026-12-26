@@ -386,10 +386,12 @@ function createWhatsOn({
       if (refusal && !window) return { error: "rate_limited", retry_after_seconds: refusal.retryAfterSec };
     }
     const { events, sources } = merged(city, venues, query);
+    // Nothing read last time and being asked again now is still being looked for.
+    const known = Boolean(window) && (window.ok || events.length > 0 || !active.has(city.id));
     const counts = {};
     for (const { category } of events) counts[category] = (counts[category] || 0) + 1;
     return {
-      contract: CONTRACT, status: window ? "ready" : "collecting", refining: Boolean(window) && (refining.has(city.id) || behind.has(city.id) || active.has(city.id)), updated_at: city.updated_at, from, to,
+      contract: CONTRACT, status: known ? "ready" : "collecting", refining: known && (refining.has(city.id) || behind.has(city.id) || active.has(city.id)), updated_at: city.updated_at, from, to,
       events: events.slice(0, MAX_ANSWER_EVENTS), total: events.length, counts, sources,
     };
   }

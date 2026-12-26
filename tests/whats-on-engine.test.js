@@ -495,3 +495,13 @@ test("midnight in a form nobody filled in is no hour, except at a club", async (
   ] } } });
   assert.deepEqual(Object.fromEntries((await settled()).events.map(({ title, time }) => [title, time])), { Teaterkväll: null, "Oscar Mulero DJ set": "00:00" });
 });
+
+test("a city that could not be read says it is looking while it is asked again, not that nothing is on", async () => {
+  const calendar = "https://city.example/kalender";
+  const state = world({ directory: directory(calendar), pages: { [calendar]: 503 } });
+  assert.equal((await state.settled()).total, 0);
+  state.pages[calendar] = page({ events: [event("Jazz")] });
+  state.now += 11 * 60_000;
+  assert.equal((await state.whatsOn.read(PLACE)).status, "collecting");
+  assert.deepEqual(titles(await state.settled()), ["Jazz"]);
+});
