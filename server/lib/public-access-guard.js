@@ -72,6 +72,16 @@ function upstreamCostPrefix(path) {
   return UPSTREAM_COST_PREFIXES.find((prefix) => value.startsWith(prefix)) || null;
 }
 
+// `/api/whats-on` answers from a stored city and is asked again and again while
+// one is being read, so a question costs little and neither polling nor changing
+// days may be refused. What costs is a city nobody has read lately: some forty
+// pages and a handful of open-data queries. The route calls the admission check
+// with the city it is about to read; each city counts once per caller and window.
+const WHATS_ON_PATH = "/api/whats-on";
+const CITY_WINDOW_MS = 10 * 60 * 1000;
+const CITIES_PER_WINDOW = 6;
+const WHATS_ON_QUESTIONS_PER_WINDOW = 120;
+
 const DEFAULT_WINDOW_MS = 60 * 1000;
 const DEFAULT_MAX_PER_WINDOW = 20;
 // Headroom for a shared link: a handful of friends opening the app at the same
@@ -157,7 +167,8 @@ function createFixedWindowLimiter({
   }
 
   return {
-    check(key) {
+    // An item already allowed in this window is not counted again.
+    check(key, item = null) {
       const current = now();
       let entry = windows.get(key);
       if (!entry || entry.resetAt <= current) {
@@ -174,6 +185,7 @@ function createFixedWindowLimiter({
         windows.set(key, entry);
         nextSweepAt = Math.min(nextSweepAt, entry.resetAt);
       }
+      if (item !== null && entry.items?.has(item)) return { allowed: true, retryAfterSec: 0, remaining: max - entry.items.size };
       entry.count += 1;
       if (entry.count > max) {
         return {
@@ -182,6 +194,7 @@ function createFixedWindowLimiter({
           remaining: 0,
         };
       }
+      if (item !== null) (entry.items ??= new Set()).add(item);
       return { allowed: true, retryAfterSec: 0, remaining: max - entry.count };
     },
     // Test/introspection seam; never used to make decisions.
@@ -243,6 +256,20 @@ function createPublicAccessGuard({ env = process.env, now = () => Date.now() } =
   const gate = createConcurrencyGate({ max: settings.maxConcurrent });
   const mediaLimiter = createFixedWindowLimiter({ windowMs: settings.windowMs, max: settings.mediaMax, now });
 
+  const cityLimiter = createFixedWindowLimiter({ windowMs: CITY_WINDOW_MS, max: CITIES_PER_WINDOW, now });
+  const questionLimiter = createFixedWindowLimiter({ windowMs: settings.windowMs, max: WHATS_ON_QUESTIONS_PER_WINDOW, now });
+
+  function refuse(response, verdict) {
+    response
+      .status(429)
+      .set("Retry-After", String(verdict.retryAfterSec))
+      .json({
+        error: "rate_limited",
+        detail: "Too many requests from this client. Parranda paces itself to stay a good citizen of the open data it depends on.",
+        retry_after_seconds: verdict.retryAfterSec,
+      });
+  }
+
   function middleware(request, response, next) {
     if (settings.enabled && upstreamCostPrefix(request.path) === "/media/") {
       const key = clientKey(request, { mode: settings.identityMode, trustedHops: settings.trustedHops });
@@ -256,6 +283,14 @@ function createPublicAccessGuard({ env = process.env, now = () => Date.now() } =
       return;
     }
     const routed = routedPath(request.path);
+    if (settings.enabled && routed === WHATS_ON_PATH) {
+      const key = clientKey(request, { mode: settings.identityMode, trustedHops: settings.trustedHops });
+      const verdict = questionLimiter.check(key);
+      if (!verdict.allowed) { refuse(response, verdict); return; }
+      request[UPSTREAM_MISS_ADMISSION] = (city) => cityLimiter.check(key, city);
+      next();
+      return;
+    }
     if (!settings.enabled || !UPSTREAM_COST_PATHS.has(routed)) {
       next();
       return;
@@ -279,14 +314,7 @@ function createPublicAccessGuard({ env = process.env, now = () => Date.now() } =
     }));
     if (!verdict.allowed) {
       gate.release();
-      response
-        .status(429)
-        .set("Retry-After", String(verdict.retryAfterSec))
-        .json({
-          error: "rate_limited",
-          detail: "Too many requests from this client. Parranda paces itself to stay a good citizen of the open data it depends on.",
-          retry_after_seconds: verdict.retryAfterSec,
-        });
+      refuse(response, verdict);
       return;
     }
 

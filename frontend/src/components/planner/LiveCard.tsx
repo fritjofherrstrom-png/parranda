@@ -13,13 +13,16 @@ import { useLiveClock } from "./useLiveClock";
  */
 import type { Ref } from "react";
 import { ChevronRightIcon } from "../shared/icons";
+import { RingMark } from "../shared/RingMark";
 import { buttonClass, panelCard, pressable } from "../shared/ui";
 import { liveRelevanceSentence, type Lang, type Translate } from "./copy";
 import LiveEventSummary from "./LiveEventSummary";
 import EventOccurrences from "./EventOccurrences";
+import WhatsOnCard, { type WhatsOnCardProps } from "./WhatsOnCard";
 import { liveEndedSentence, liveOmittedSentence, liveRejectedSentence } from "../../lib/live-empty-copy.mjs";
 import { suggestLiveRouteEnd, type LiveRouteSuggestionContext } from "../../lib/live-stop-choice.mjs";
 import { currentPulseRows, eventBoardClock, pulseBrowseBuckets, pulseRowsWithoutOccurrence } from "../../lib/pulse-view.mjs";
+import { clockOn, eventsOn, hasBegun } from "../../lib/whats-on.mjs";
 import type { LiveEvents, PulseEvent } from "./types";
 
 /** The aside row's pill: no scale on press, and a stretched ::after target. */
@@ -52,6 +55,8 @@ export default function LiveCard({
   liveSheetTriggerRef,
   openLiveSheet,
   suggestion,
+  whatsOn = null,
+  searching = false,
 }: {
   t: Translate;
   lang: Lang;
@@ -76,6 +81,10 @@ export default function LiveCard({
   liveSheetTriggerRef: Ref<HTMLButtonElement>;
   openLiveSheet: () => void;
   suggestion?: LiveRouteSuggestionContext & { onPlan: (event: PulseEvent, label: string) => void };
+  /** What the city's calendars have for these days. */
+  whatsOn?: WhatsOnCardProps | null;
+  /** Those calendars are still being read, and nothing is found in them yet. */
+  searching?: boolean;
 }) {
   const browse = pulseBrowseBuckets(liveEvents, wovenIds);
   const now = useLiveClock([...pulseBuckets.tonight, ...pulseBuckets.thisWeek, ...browse.tonight]);
@@ -84,7 +93,7 @@ export default function LiveCard({
   const shownDate = liveEvents?.selected_date ?? null;
   const viewerToday = new Date(now).toLocaleDateString("en-CA");
   const evening = new Date(now).getHours() >= 17;
-  const boardTitle = mode === "near_me"
+  const boardTitle = whatsOn ? "Live" : mode === "near_me"
     ? t("Live nära dig", "Live near you")
     : anchorLabel
       ? t(`Live i ${anchorLabel}`, `Live in ${anchorLabel}`)
@@ -96,12 +105,17 @@ export default function LiveCard({
   // Ended rows leave before the cut to four, so what is still ahead (also
   // from below the server's highlights) takes their place.
   const listedRows = pulseRowsWithoutOccurrence([...pulseBuckets.tonight, ...browse.tonight], offer?.event.live_occurrence_id);
-  const boardRows = currentPulseRows(listedRows, now, shownDate).slice(0, 4);
-  const allEnded = listedRows.length > 0 && boardRows.length === 0 && !offer && wovenNames.length === 0 &&
-    (pulseState === "ok" || pulseState === "partial");
   // Ended rows were listings too: a day that is over is not a day without events.
   const hasSelectedDayListings = offer || listedRows.length > 0 || wovenNames.length > 0 ||
     Boolean(liveEvents?.browse?.tonight?.hidden_count);
+  // The calendars take the place of this card's own rows and states when they
+  // have something ahead on this very day, or when the card has nothing itself.
+  // Other days' events never hide what is known about this one.
+  const calendarsLead = whatsOn ? !hasSelectedDayListings ||
+    eventsOn(whatsOn.answer.events, whatsOn.dayIso).some((event) => !hasBegun(event, clockOn(whatsOn.dayIso, whatsOn.clock().now))) : false;
+  const boardRows = calendarsLead ? [] : currentPulseRows(listedRows, now, shownDate).slice(0, 4);
+  const allEnded = listedRows.length > 0 && boardRows.length === 0 && !offer && wovenNames.length === 0 &&
+    (pulseState === "ok" || pulseState === "partial");
   const hasWeekListings = pulseBuckets.thisWeek.length > 0 || browse.thisWeek.length > 0;
   const omitted = liveOmittedSentence(liveEvents, lang);
   const showSelectedDayStatus = shownDate && !omitted && !hasSelectedDayListings && hasWeekListings &&
@@ -116,13 +130,15 @@ export default function LiveCard({
   // a source-health sentence. With none of those it is an aside row like
   // Blitz's — dot, name, the way into the sheet — and makes no claim about
   // listings ("hidden" means no query has run yet).
-  const hasBody = boardRows.length > 0 || Boolean(offer && suggestion) || wovenNames.length > 0 ||
+  // What this card says about its own sources gives way to the wider reading.
+  const ownStates = !calendarsLead && !searching;
+  const hasBody = !ownStates || Boolean(whatsOn) || boardRows.length > 0 || Boolean(offer && suggestion) || wovenNames.length > 0 ||
     Boolean(showDay && dayflow?.weather?.headline) || Boolean(clothing) ||
     ["uncovered", "pending", "soft_empty", "rejected_empty", "unavailable", "partial"].includes(pulseState) ||
     Boolean(showSelectedDayStatus) || allEnded || Boolean(omitted) || Boolean(pulseSources);
   // A day with nothing to list keeps its sentence, not a panel to hold it: the
   // same fill as the rows around it, as tall as what it says.
-  const quiet = hasBody && boardRows.length === 0 && !(offer && suggestion) && wovenNames.length === 0 &&
+  const quiet = hasBody && !whatsOn && boardRows.length === 0 && !(offer && suggestion) && wovenNames.length === 0 &&
     !(showDay && dayflow?.weather?.headline) && !clothing;
   const stateCopy = quiet ? QUIET_STATE_COPY : STATE_COPY;
   // One control opens the sheet: a pill in the heading row, in Live's colour,
@@ -133,7 +149,7 @@ export default function LiveCard({
   // deepens under the pointer like Blitz's, while focus still rings the
   // pill. That pill must not scale on press: a scaled button would contain
   // the layer and shrink the target under the finger.
-  const explore = showExplore ? (
+  const explore = showExplore && !whatsOn ? (
     <button
       type="button"
       ref={liveSheetTriggerRef}
@@ -207,6 +223,12 @@ export default function LiveCard({
       {/* Honest source-health states — coverage only says sources exist HERE;
           pulseHealthState says whether collection actually succeeded. Raw
           backend reason tokens never reach product copy. */}
+      {searching && (
+        <p role="status" className={`${stateCopy} flex items-center gap-2`}>
+          <RingMark />{t("Letar i stadens kalendrar", "Looking through the city's calendars")}
+        </p>
+      )}
+      {ownStates && <>
       {pulseState === "uncovered" && (
         <p className={stateCopy}>
           {t("Vi har inga verifierade evenemangskällor för området ännu. Det kan ändå hända saker här.", "We don't have verified event sources for this area yet. There may still be events here.")}
@@ -238,6 +260,7 @@ export default function LiveCard({
           {t("Inga verifierade evenemang för den valda dagen.", "No verified events for the selected day.")}
         </p>
       )}
+      </>}
 
       {offer && suggestion && (
         <div data-live-route-suggestion="" className="mt-4 flex flex-col gap-2 border-t-line border-parranda-live/15 pt-4">
@@ -281,10 +304,10 @@ export default function LiveCard({
           </ul>
         </div>
       )}
-      {omitted && (
+      {!calendarsLead && omitted && (
         <p className={pulseState === "omitted" ? stateCopy : "mt-3 text-13 leading-relaxed text-parranda-ink-meta"}>{omitted}</p>
       )}
-      {pulseState === "partial" && (
+      {!calendarsLead && pulseState === "partial" && (
         <p className="mt-3 text-13 leading-relaxed text-parranda-ink-meta">
           {liveEvents?.acquisition?.source_health?.reasons?.includes("source_collection_truncated")
             ? t("Vissa kalendrar kunde bara läsas delvis — fler händelser kan finnas hos källan.", "Some calendars were only partly read — more events may be listed at the source.")
@@ -292,11 +315,12 @@ export default function LiveCard({
         </p>
       )}
 
-      {pulseSources && (
+      {!calendarsLead && pulseSources && (
         <p className={`${quiet ? "mt-1" : "mt-4"} text-11 leading-relaxed text-parranda-ink-meta`}>
           {t("Källa", "Source")}: {pulseSources}
         </p>
       )}
+      {whatsOn && <WhatsOnCard {...whatsOn} beside={!calendarsLead} />}
     </section>
   );
 }

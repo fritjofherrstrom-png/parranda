@@ -343,6 +343,9 @@
 
    The basemap itself is drawn in the theme's palette (route-map-style.mjs);
    these rules only dress the controls in the same paper and ink. */
+/* The pins are layers of their own; without this a browser may paint them on
+   top of an open sheet. */
+.route-map-frame { isolation: isolate; }
 .route-map-frame .maplibregl-map {
   background: rgb(var(--p-color-paper));
   font-family: var(--p-font-body), "Helvetica Neue", Arial, sans-serif;
