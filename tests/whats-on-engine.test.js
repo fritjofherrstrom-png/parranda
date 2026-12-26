@@ -475,3 +475,16 @@ test("a city where every page is out of reach at once is asked again before anyt
   for (const { url } of sites) Object.defineProperty(state.pages, url, { enumerable: true, get: () => { if (down) throw new Error("source_public_address_required"); return page({ events: [event(`Kväll hos ${new URL(url).hostname}`, { url: `${url}/1` })] }); } });
   assert.equal((await state.settled()).total, 4);
 });
+
+test("cities asked for at the same time are all read further, in turns", async () => {
+  let open = 0, most = 0;
+  const houses = async ({ name }) => { most = Math.max(most, open += 1); await new Promise((resolve) => setTimeout(resolve, 5)); open -= 1; return [{ url: `https://hall-${name.toLowerCase()}.example/`, label: `Hall ${name}`, shows: "stage", at: null }]; };
+  const towns = ["Aby", "Bby", "Cby", "Dby", "Eby", "Fby"].map((place, at) => ({ ...PLACE, place, lat: 50 + at * 2 }));
+  const pages = Object.fromEntries(towns.map(({ place }) => [`https://hall-${place.toLowerCase()}.example/`, { events: [event(`Kväll i ${place}`, { url: `https://hall-${place.toLowerCase()}.example/1` })] }]));
+  const { whatsOn, settled } = world({ pages, register: { places: async () => [], houses } });
+  const first = await Promise.all(towns.map((town) => settled(town)));
+  assert.ok(first.some(({ refining }) => refining), "says that more is coming, also while it waits its turn");
+  for (let turn = 0; turn < 200 && (await Promise.all(towns.map((town) => whatsOn.read(town)))).some(({ refining }) => refining); turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual((await Promise.all(towns.map((town) => whatsOn.read(town)))).map(({ total }) => total), [1, 1, 1, 1, 1, 1]);
+  assert.ok(most <= 3, `at most three at a time, not ${most}`);
+});

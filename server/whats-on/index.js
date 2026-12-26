@@ -40,6 +40,7 @@ const AHEAD_DAYS = 14;
 const RETRY_MS = 10 * 60 * 1000;
 // What the first collection had no room for is read in a few more, on demand.
 const MORE_MS = 10 * 60 * 1000;
+const BEHIND_AT_ONCE = 3;
 const MAX_PASSES = 6;
 // Read behind the answer, where nobody waits: more pages at a time.
 const PAGES_BEHIND = 70;
@@ -107,6 +108,7 @@ function createWhatsOn({
   const active = new Map(); // city id -> { city, venues, window, started }
   const queue = [];
   const refining = new Map(); // city id -> the way to stop reading its events' own pages
+  const behind = new Map(); // city id -> a city waiting for its turn to be read further
   const answers = new Map();
   const tables = new Map(); // city id -> its venues, least recently used first
   let running = 0;
@@ -167,9 +169,23 @@ function createWhatsOn({
     save();
     const events = Object.values(city.sources).reduce((sum, source) => sum + source.events.length, 0);
     log?.(`whats-on: ${city.id} read, ${pages} pages and ${details?.read || 0} events' own, ${events} listings kept`);
-    if ((register || (details?.left > 0 && details.read > 0)) && refining.size < CITIES_AT_ONCE) goOn({ city, venues, window, today, focus, placeRef, onChange: save });
+    if (register || (details?.left > 0 && details.read > 0)) {
+      behind.delete(city.id);
+      behind.set(city.id, { city, venues, window, today, focus, placeRef, onChange: save });
+      while (behind.size > MAX_QUEUE * 2) behind.delete(behind.keys().next().value);
+      goOnWithNext();
+    }
   }
 
+  // Cities asked for at the same time take turns; none is passed over.
+  function goOnWithNext() {
+    for (const [id, job] of behind) {
+      if (refining.size >= BEHIND_AT_ONCE) return;
+      if (refining.has(id)) continue;
+      behind.delete(id);
+      goOn(job);
+    }
+  }
   // The houses only the register knows, and the pages there was no time for,
   // read on behind the answer.
   function goOn(job) {
@@ -177,7 +193,7 @@ function createWhatsOn({
     refining.set(id, stop);
     readOn(job, stop.signal)
       .catch((error) => log?.(`whats-on: ${id} could not go on: ${error.message}`))
-      .finally(() => { if (refining.get(id) === stop) refining.delete(id); });
+      .finally(() => { if (refining.get(id) === stop) refining.delete(id); goOnWithNext(); });
   }
   async function readOn({ city, venues, window, today, focus, placeRef, onChange }, stop) {
     if (register) {
@@ -213,6 +229,7 @@ function createWhatsOn({
     const job = { city, venues, window, placeRef, focus };
     refining.get(city.id)?.abort();
     refining.delete(city.id);
+    behind.delete(city.id);
     active.set(city.id, job);
     store.remember(city);
     queue.push(job);
@@ -372,7 +389,7 @@ function createWhatsOn({
     const counts = {};
     for (const { category } of events) counts[category] = (counts[category] || 0) + 1;
     return {
-      contract: CONTRACT, status: window ? "ready" : "collecting", refining: Boolean(window) && (refining.has(city.id) || active.has(city.id)), updated_at: city.updated_at, from, to,
+      contract: CONTRACT, status: window ? "ready" : "collecting", refining: Boolean(window) && (refining.has(city.id) || behind.has(city.id) || active.has(city.id)), updated_at: city.updated_at, from, to,
       events: events.slice(0, MAX_ANSWER_EVENTS), total: events.length, counts, sources,
     };
   }
