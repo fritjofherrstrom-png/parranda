@@ -61,6 +61,19 @@ test('no translation language receives automatic precedence over a competing pri
   }
 });
 
+test('a world city by its name in the reader’s own language is not asked about against a village', async () => {
+  const within = (row, code) => ({ ...row, address: { ...row.address, country: code, country_code: code } });
+  const capital = within(city(120, 'Rom', { name: 'Roma', 'name:sv': 'Rom', 'name:en': 'Rome' }, .856, 41.89, 12.48), 'it');
+  const village = within(city(121, 'Rom', { name: 'Rom' }, .526, 46.29, .12), 'fr');
+  for (const rows of [[capital, village], [village, capital]]) {
+    assert.deepEqual((await intake('Rom', rows, 'sv')).anchor, { lat: 41.89, lng: 12.48 });
+    assert.equal((await intake('Rom', rows, 'en')).anchor, null, 'an English reader calls it Rome, and is asked');
+  }
+  const town = within(city(122, 'Rom', { name: 'Rom' }, .62, 46.29, .12), 'fr');
+  assert.equal((await intake('Rom', [capital, town], 'sv')).anchor, null, 'a rival of some size is asked about');
+  assert.equal((await intake('Rom', [capital, within(village, 'se')], 'sv')).anchor, null, 'so is one where the reader’s language is spoken');
+});
+
 test('multiple translated identities stay ambiguous even when neither has the typed primary name', async () => {
   const leader = city(111, 'Shared', { name: 'Primärort', 'name:fr': 'Shared' }, .85);
   const rival = city(112, 'Shared', { name: 'Annan ort', 'name:en': 'Shared' }, .42, 51.5, 7.3);

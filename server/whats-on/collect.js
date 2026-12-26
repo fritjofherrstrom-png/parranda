@@ -15,6 +15,7 @@ const { addReading, sourceRow, touches } = require("./city-store");
 const { addDays } = require("./raw-event");
 
 const COLLECTION_MS = 90_000;
+const UNANSWERED_MS = 9 * 60_000;
 const MAX_PAGES = 40;
 const PAGES_AT_ONCE = 6;
 const SAVE_EVERY_MS = 10_000;
@@ -200,12 +201,16 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     async function weekly(name, load, { needed = true } = {}) {
       const known = city.seeds[name];
       if (known && now() - known.at < WEEK_MS) return known.rows;
+      // The passes that follow one another behind an answer do not each wait
+      // for a service that has just not answered.
+      if (now() - (city.unanswered?.[name] || 0) < UNANSWERED_MS) { unfinished ||= needed; return known?.rows || null; }
       try {
         const rows = await Promise.race([load(), over]);
         city.seeds[name] = { at: now(), rows };
         return rows;
       } catch (error) {
         unfinished ||= needed;
+        if (!stop?.aborted) city.unanswered = { ...city.unanswered, [name]: now() };
         log?.(`whats-on: ${name} failed: ${error.message}`);
         return known?.rows || null;
       }
@@ -294,7 +299,8 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
       }
     }
     const more = unfinished || [...(city.seeds.venues?.rows || []), ...registered()].some(({ url }) => !isRefusedHost(url) && !known.has(hostOf(url)) && !city.sources[`venue:${hostOf(url)}`]?.last);
-    return { answered, more, pages };
+    const silent = !answered && [...touched].every(isPassing) ? touched.size : 0;
+    return { answered, silent, more, pages };
   };
 }
 

@@ -79,7 +79,7 @@ const PRICE_ONLY = new RegExp(`^(?=.*\\d)(?=.*${CURRENCY})(?:(?:fra|fran|from|ab
 const TONGUE = "(?:dansk?|da|eng(?:elsk|lish|lisch|elska)?|en|svenska?|sv|swedish|norsk?|deutsche?|german|de|fransk?|french|francais|fr|spansk?|spanish|espanol|es|italiano?|original|orig|org|japanese|castellano|catala|portugues)";
 const SPEECH = "(?:tale|tekst(?:et)?|tal|text(?:ad|ning)?|undertext(?:er)?|sprache?|fassung|untertiteln?|subs?|subtitles?|subtitled|spoken|audio|version|ov|omu|omeu|omdu|vost(?:fr|f)?|legendado|legendada|dobrado|dobrada|dubbed|dublado|dublada)";
 const VERSION_ONLY = new RegExp(`^(?=.*(?<![a-z])${SPEECH}(?![a-z]))(?=.*(?<![a-z])(?:${TONGUE}|omu|omeu|omdu|vost(?:fr|f)?)(?![a-z]))(?:(?:${TONGUE}|${SPEECH}|mit|m|med|with|utan|uden|uten|no|ingen|[2-4]d|imax|atmos)(?![a-z])|[.,/|()&+·\\s-])+$`, "u");
-const ABOUT_ONE = /^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
+const ABOUT_ONE = /^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^(?:italiano|inglese|francese|english|francais|deutsch|espanol|versione originale|lingua originale)$|^(?:stagione|saison|season|temporada|spielzeit|sasong|saeson|sesong)(?: \p{L}+)? 20\d\d(?:[/–-]\d{2,4})?$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
 const isAboutOne = text => { const plain = fold(text); return ABOUT_ONE.test(plain) || PRICE_ONLY.test(plain) || VERSION_ONLY.test(plain); };
 
 function isTitle(text) {
@@ -89,6 +89,8 @@ function isTitle(text) {
   return !/^(?:https?:|www\.)|^[\w-]+(?:\.[\w-]+)*\.[a-z]{2,12}\s*[→»>]?$|[{}]|cookie|javascript/i.test(text) && !(text.length > 90 && /[.…]$/.test(text));
 }
 
+// "Exposition du 15 octobre 2026 au 21 février 2027" says what and when, and has no name.
+const KIND_AND_DAYS = /^(?:(?:exposition|exhibition|ausstellung|utstallning|udstilling|utstilling|mostra|exposicion|exposicao|tentoonstelling|concert|konzert|konsert|koncert|concerto|concierto|spectacle|show|vom|von|bis|du|au|le|les|dal|al|del|from|to|until|fran|fra|till|til|och|og|und|et|and|e|y|de|a|jusqu|van|tot|met)(?: |$))+$/u;
 // "Fri 15 Jan – Jazz night" is called "Jazz night"; a bare date is no title at all.
 function titleWithoutDate(text, context) {
   if (text.length < 40 && isOnlyMonth(text, context)) return "";
@@ -98,7 +100,7 @@ function titleWithoutDate(text, context) {
   const rest = dates.reduceRight((value, date) => value.slice(0, date.at) + value.slice(date.stop), text);
   const clocks = findClocks(rest, context);
   const bare = clocks.reduceRight((value, clock) => value.slice(0, clock.at) + value.slice(clock.end), rest);
-  if ((bare.match(/\p{L}/gu) || []).length < 4) return "";
+  if ((bare.match(/\p{L}/gu) || []).length < 4 || KIND_AND_DAYS.test(fold(bare).replace(/[^\p{L}]+/gu, " ").trim())) return "";
   if (dates[0].at === 0) return text.slice(dates[0].stop).replace(/^[\s\-–—|:·•,.]+/, "") || text;
   // "King Lear – 26 Dec" says its day after a dash.
   const last = dates.at(-1), before = text.slice(0, last.at);

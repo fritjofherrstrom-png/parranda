@@ -40,6 +40,7 @@
 
 const { isValidCoordinate } = require("../planner/agnostic-place-intake");
 const { normalizeNominatimSpatialScope, pointWithinTrustedSpatialScope } = require("./spatial-scope");
+const { discoveryLocaleForCountryCode } = require("../pulse-sources/source-discovery-locales");
 const { createWikidataPlaceResolver } = require("./wikidata-place-resolver");
 const { createSourceCache } = require("./source-cache");
 const { createSharedRateGate } = require("./shared-rate-gate");
@@ -76,6 +77,12 @@ const REVERSE_ZOOM = 10;
 // clear leader from genuine near-ties — never to exceed "medium" confidence.
 const JUNK_IMPORTANCE_FLOOR = 0.2;
 const AMBIGUITY_MARGIN = 0.1;
+// "Rom" from a Swedish reader is the capital of Italy, not the French village:
+// a city known the world over, far ahead, by its name in the reader's language.
+// Athens to an English reader may be the one in Georgia: a rival where that
+// language is spoken is still asked about.
+const WORLD_CITY_IMPORTANCE = 0.7;
+const WORLD_CITY_LEAD = 0.3;
 
 function clampInt(value, min, max, fallback) {
   const n = Number(value);
@@ -237,6 +244,9 @@ function toRawCandidate(result) {
     // The display name can follow accept-language; primary-name evidence is
     // independent of the reader's language and includes attested local forms.
     own_names: primaryNames(result),
+    names_by_language: Object.fromEntries(Object.entries(result.namedetails || {})
+      .filter(([key, value]) => /^name:[a-z]{2}$/.test(key) && typeof value === "string" && value.length <= 200)
+      .map(([key, value]) => [key.slice(5), normalizeNameForMatch(value)])),
     // Provider display labels can include additional divisions and postcodes.
     // Keep those source-owned qualifiers so a shared canonical label works too.
     admin_names: [...new Set([...ADMIN_NAME_FIELDS.map(key => normalizeNameForMatch(result.address?.[key])),
@@ -400,8 +410,15 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
     const ownName = candidate => matchesGeographicQuery({ ...candidate,
       matching_names: candidate.own_names || [],
     }, query);
+    const readersLanguage = String(context.language || "").slice(0, 2);
+    const worldCity = leader.names_by_language?.[readersLanguage] === normalizedQuery &&
+      leader.spatial_scope?.kind === "settlement" && leader.importance >= WORLD_CITY_IMPORTANCE &&
+      identities.slice(1).every(({ importance, admin_context: where }) => {
+        const spoken = discoveryLocaleForCountryCode(where?.country_code)?.language_hints || [];
+        return leader.importance - importance >= WORLD_CITY_LEAD && spoken.length > 0 && !spoken.some((hint) => hint.startsWith(readersLanguage));
+      });
     const translatedLeader = !String(query).includes(",") && !ownName(leader) &&
-      identities.length > 1;
+      identities.length > 1 && !worldCity;
     const leads = Boolean(runnerUp) &&
       identities.every((candidate) => candidate.importance !== null) &&
       leader.importance >= JUNK_IMPORTANCE_FLOOR &&
@@ -574,7 +591,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v9",
+    namespace: "place-resolver-nominatim-v10",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,

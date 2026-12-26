@@ -43,6 +43,10 @@ const MORE_MS = 10 * 60 * 1000;
 const MAX_PASSES = 6;
 // Read behind the answer, where nobody waits: more pages at a time.
 const PAGES_BEHIND = 70;
+const OUR_OWN_LINE = 4;
+const SECOND_TRY_MS = 15_000;
+const PROMOTER_HOUSES = 12;
+const PROMOTER_A_DAY = 6;
 const HOUSE_OF_TOWN = /^(?:musikhuset|kon[sc]erthuset|konserthus|konzerthaus|philharmonie|stadsteatern|stadthalle|kulturhuset)\s+(\p{Lu}[^,]+)$/iu;
 const HOUSES_MS = 7 * 24 * 60 * 60 * 1000;
 const REGISTER_MS = 170_000;
@@ -147,7 +151,13 @@ function createWhatsOn({
     const save = () => { store.save(city, today); venues.save(); };
     const before = covering(city, window);
     const passes = before && now() - before.at < FRESH_MS ? before.passes + 1 : 1;
-    const { answered, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save });
+    let { answered, silent, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save });
+    // Every page of a city failing at once is our own line, not the city: a
+    // moment later it is asked again, before anybody is told nothing is on.
+    if (silent >= OUR_OWN_LINE) {
+      await sleep(SECOND_TRY_MS);
+      ({ answered, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save }));
+    }
     save();
     const details = await readDetails?.({ city, venues, window, today, focus, onChange: save }).catch((error) => { log?.(`whats-on: the events' own pages failed: ${error.message}`); return null; });
     const unread = more || (details?.left > 0 && details.read > 0);
@@ -271,6 +281,21 @@ function createWhatsOn({
     return !event.dates && event.ends_on && daysBetween(event.starts_on, event.ends_on) > PERMANENT_DAYS;
   }
 
+  /**
+   * A party promoter found among the houses sells tables in eighty of them, and
+   * would fill New Year's Eve alone. Its first few of each day stay.
+   */
+  function shared(events, houses) {
+    const venuesOf = new Map(), given = new Map();
+    for (const { link_host: host, venue } of events) if (houses.has(host)) venuesOf.set(host, (venuesOf.get(host) || new Set()).add(nameKey(venue || "")));
+    return events.filter(({ link_host: host, days }) => {
+      if (!(venuesOf.get(host)?.size >= PROMOTER_HOUSES)) return true;
+      const slots = days.map((day) => `${host} ${day}`), free = slots.some((slot) => (given.get(slot) || 0) < PROMOTER_A_DAY);
+      if (free) for (const slot of slots) given.set(slot, (given.get(slot) || 0) + 1);
+      return free;
+    });
+  }
+
   function merged(city, venues, query) {
     const key = JSON.stringify([city.id, query.point, query.from, query.to]);
     const known = answers.get(key);
@@ -304,7 +329,8 @@ function createWhatsOn({
         if (!off) perSource.set(source, (perSource.get(source) || 0) + 1);
       }
     }
-    const events = mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today })
+    const houses = new Set(Object.values(city.sources).filter(({ kind }) => kind === "venue").map(({ host }) => host.replace(/^www\./, "")));
+    const events = shared(mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today }), houses)
       // What the day plan asks for it by, once it says where and when it is.
       .map((event) => ({ ...event, plan_id: event.lat !== null && (event.kind === "running" || event.time || event.times) ? planIdOf(event.id) : null }));
     const sources = Object.values(city.sources).filter((source) => source.status).map((source) => {

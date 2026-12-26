@@ -453,3 +453,25 @@ test("a house named for another town is there, and what the register calls a cin
   assert.deepEqual(titles(answer), ["Hemma", "Klubb", "The Blood Countess"]);
   assert.equal(answer.events.find(({ title }) => title === "The Blood Countess").category, "film");
 });
+
+test("a promoter found among the houses does not fill the day alone, a tourist office may", async () => {
+  const parties = Array.from({ length: 30 }, (_, at) => event(`Nyårsfest nummer ${at}`, { starts_on: "2026-12-31", venue: `Klubb ${String.fromCharCode(65 + at)}x`, url: `https://promoter.example/${at}` }));
+  const many = Array.from({ length: 30 }, (_, at) => event(`Program ${at} om något`, { starts_on: "2026-12-31", venue: `Sal ${String.fromCharCode(65 + at)}y`, url: `https://city.example/${at}` }));
+  const { whatsOn, settled, quiet } = world({
+    directory: directory("https://city.example/kalender"),
+    pages: { "https://city.example/kalender": { events: many }, "https://promoter.example/": { events: parties } },
+    register: { places: async () => [], houses: async () => [{ url: "https://promoter.example/", label: "Promoter", shows: null, at: null }] },
+  });
+  await settled();
+  await quiet();
+  const hosts = Map.groupBy((await whatsOn.read(PLACE)).events, ({ link_host: host }) => host);
+  assert.deepEqual([hosts.get("city.example").length, hosts.get("promoter.example").length], [30, 6]);
+});
+
+test("a city where every page is out of reach at once is asked again before anything is said", async () => {
+  const sites = ["one", "two", "three", "four"].map((name) => ({ url: `https://${name}.example/kalender`, label: name, place: "Ystad" }));
+  let down = true;
+  const state = world({ sleep: async (ms) => { if (ms >= 15_000) down = false; await new Promise(setImmediate); }, directory: { places: [{ lat: PLACE.lat, lng: PLACE.lng, calendars: sites }] } });
+  for (const { url } of sites) Object.defineProperty(state.pages, url, { enumerable: true, get: () => { if (down) throw new Error("source_public_address_required"); return page({ events: [event(`Kväll hos ${new URL(url).hostname}`, { url: `${url}/1` })] }); } });
+  assert.equal((await state.settled()).total, 4);
+});

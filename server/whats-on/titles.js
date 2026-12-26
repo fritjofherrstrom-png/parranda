@@ -13,12 +13,13 @@ const { fold } = require("./categories");
 const SAID = {
   called_off: "installt|installd|cancell?ed|abgesagt|entfallt|annulee?s?|cancelad[oa]s?|annullat[oa]|aflyst|avlyst|peruttu|odwolan[eya]|afgelast|odpovedan[oa]?|zruseno|otkazan[oa]?|cancel[·.]?lat|中止|公演中止",
   sold_out: "sold[ -]?out|slutsal[dt]a?|utsal[dt]a?|ausverkauft|agotad[oa]s?|esgotad[oa]s?|uitverkocht|udsolgt|utsolgt|loppuunmyyty|razprodano|rasprodano|vyprodano|wyprzedane|esaurit[oi]|exhaurit|epuise|tickets? (?:not|no longer) available|(?:hier )?keine tickets verfugbar|fully booked|fullbokad|完売|満席|予約終了",
-  few_left: "(?:nagra )?fatal (?:platser |biljetter )?kvar|fa (?:platser|biljetter) kvar|(?:only )?(?:a )?few tickets (?:left|remaining)|last (?:few )?tickets|limited (?:tickets|availability)|(?:nur noch )?(?:wenige|rest)(?:karten| karten| tickets| platze)(?: verfugbar)?|dernieres places|ultim[oa]s (?:entradas|bilhetes|lugares)|ultimi biglietti|laatste (?:kaarten|tickets)|fa billetter tilbage|残りわずか|残席わずか",
+  few_left: "(?:nagra )?fatal (?:platser |biljetter )?kvar|fa (?:platser|biljetter) kvar|(?:only )?(?:a )?few tickets (?:left|remaining)|last (?:few )?tickets|dernieres places(?: disponibles)?|ultim[ei] posti|ultimas (?:entradas|localidades)|letzte (?:karten|tickets)|limited (?:tickets|availability)|(?:nur noch )?(?:wenige|rest)(?:karten| karten| tickets| platze)(?: verfugbar)?|dernieres places|ultim[oa]s (?:entradas|bilhetes|lugares)|ultimi biglietti|laatste (?:kaarten|tickets)|fa billetter tilbage|残りわずか|残席わずか",
   moved: "flyttas|flyttad|flyttat|framflytta[dst]|uppskjut(?:en|et|s)|postponed|rescheduled|verschoben|verlegt|reportee?s?|aplazad[oa]|adiad[oa]|rinviat[oa]|verplaatst|uitgesteld|flyttet|udsat|utsatt|siirretty|prestavljeno|odgodeno|prelozeno|przelozon[ey]|延期",
   open: "予約受付中|受付中|biljetter finns|tickets available|on sale now|book now",
 };
 const ANY = Object.values(SAID).join("|");
 const states = Object.entries(SAID).map(([state, words]) => [state, new RegExp(`^(?:${words})$`, "u")]);
+const ONLY_SAID = new RegExp(`^(?:${ANY})[\\s!.]*$`, "u");
 // Said on its own: in brackets, before a colon or dash, or after one.
 const BRACKETED = new RegExp(`[\\[(【*]+\\s*(${ANY})\\s*[!.]*\\s*[\\])】*]+`, "u");
 const LEADING = new RegExp(`^\\s*(${ANY})\\s*[!.]*\\s*[:|–—-]+\\s*`, "u");
@@ -70,7 +71,9 @@ const VENUE_LABELS = /^\s*(?:[《【［[(（]\s*)?(?:集合場所|会場|開催�
 function readVenue(printed) {
   if (!printed) return printed;
   // "Location Zeitz MOCAA": the word before the name is the page's own heading.
-  const text = printed.replace(VENUE_LABELS, "").replace(/^(?:location|venue)\s+(?=\p{Lu})/iu, "").split(/\s*[(（]?〒/u)[0];
+  // "Giorni di chiusura: lunedì" is when it is shut, not where it is.
+  if (/(?:chiusura|closing days?|opening hours|oppettider|offnungszeiten|ruhetag|horario)/i.test(fold(printed)) || ONLY_SAID.test(fold(printed))) return null;
+  const text = printed.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, "").split(/\s+·\s+/u)[0].replace(VENUE_LABELS, "").replace(/^(?:location|venue)\s+(?=\p{Lu})/iu, "").split(/\s*[(（]?〒/u)[0];
   const [first] = text.split(/\s+[|｜]\s+/u);
   // "Konsert | Lilla salen" is what it is, then where.
   if (KIND.test(first)) return printed;

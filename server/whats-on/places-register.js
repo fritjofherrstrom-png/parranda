@@ -63,6 +63,12 @@ function doors({ streets, numbers }) {
   return named.flatMap((street) => [...new Set(numbers.map(nameKey))].flatMap((number) => [`${street} ${number}`, `${number} ${street}`]));
 }
 
+// "dac.dk" is the Danish Architecture Center, "nikolajkunsthal.dk" Nikolaj Kunsthal.
+function isNamedLike(name, host) {
+  const site = host.split(".")[0].replace(/[^a-z0-9]/g, ""), words = nameKey(name).split(" ");
+  return site.length > 2 && (words.join("").includes(site) || words.map((word) => word[0]).join("") === site);
+}
+
 /** The one spot these rows tell of, or null when they stand apart. */
 function oneSpot(rows) {
   const best = rows.toSorted((a, b) => b.confidence - a.confidence)[0];
@@ -117,7 +123,8 @@ ${qualify}ORDER BY ${order} LIMIT ${MAX_ROWS}`;
     const picked = KINDS.map(({ words: own, most, shows }) => [...sites.values()].filter(([first]) => own.includes(first.category))
       .sort(([a], [b]) => haversineKm(point, a) - haversineKm(point, b)).slice(0, most)
       .map((all) => {
-        const [row] = all;
+        // Of several names for one site, the one the site itself goes by.
+        const row = all.find((other) => isNamedLike(other.name, other.host)) || all.toSorted((a, b) => b.confidence - a.confidence)[0];
         // One site for several houses says of none of them where its events are.
         const alone = all.every((other) => haversineKm(row, other) <= SAME_SPOT_KM);
         return { url: alone ? new URL("/", row.url).href : row.url, label: String(row.name).slice(0, 80), shows: alone ? (row.category in SHOWS ? SHOWS[row.category] : shows) : null, at: alone ? [row.lat, row.lng] : null };

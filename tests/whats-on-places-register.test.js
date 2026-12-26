@@ -23,14 +23,17 @@ test("houses with a site of their own, one of each kind in turn, shared and fore
     row("Opera", { category: "opera_and_ballet", websites: ["https://opera.example/"], lat: 57.72 }),
     row("Kino Nord", { category: "movie_theater", websites: ["https://kino.example/nord"] }),
     row("Kino Syd", { category: "movie_theater", websites: ["https://kino.example/syd"], lat: 57.68 }),
+    row("Pavilion abroad", { category: "museum", websites: ["https://dac.example/"], confidence: 0.999 }), row("Danish Architecture Center", { category: "museum", websites: ["https://dac.example/"], confidence: 0.95 }),
     row("Only on social media", { category: "music_venue", websites: ["https://www.facebook.com/hall"] }),
     row("Only in an encyclopedia", { category: "museum", websites: ["https://en.wikipedia.org/wiki/Museum"] }),
     row("No licence", { category: "museum", websites: ["https://closed.example/"], licenses: ["Proprietary"] }),
   ], seen).houses(POINT);
   assert.deepEqual(houses.map(({ url, shows, at }) => [url, shows, Boolean(at)]), [
-    ["https://www.jazz.example/", "music", true], ["http://play.example/", "stage", true], ["https://kino.example/nord", null, false],
+    ["https://www.jazz.example/", "music", true], ["http://play.example/", "stage", true], ["https://dac.example/", null, true], ["https://kino.example/nord", null, false],
     ["https://rock.example/", "music", true], ["https://opera.example/", "stage", true]]);
+  assert.equal(houses[2].label, "Danish Architecture Center", "the name the site goes by");
   assert.equal(seen[0].options.background, true, "the day planner goes first");
+  assert.match(seen[0].sql, /QUALIFY row_number\(\) OVER \(PARTITION BY CASE/, "a large city's concert halls leave room for its museums");
 });
 
 test("hundreds of names and doors are one question, and a name in two places is neither", async () => {

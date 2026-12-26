@@ -1,3 +1,8 @@
+// Name lookups and file reads share four threads by default. Calendars read
+// behind an answer fill them, and a visitor's place lookup then waits seconds
+// for its turn. Has to be set before anything uses the pool.
+process.env.UV_THREADPOOL_SIZE ||= "32";
+
 const os = require("node:os");
 
 const { buildApp } = require("./server/app");
