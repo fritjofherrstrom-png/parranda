@@ -141,3 +141,16 @@ test('previous language-biased cache verdict cannot answer the corrected primary
   const restarted = createNominatimPlaceResolver({ ...options, fetcher: async () => { throw new Error('unexpected provider read'); } });
   assert.deepEqual(await restarted('Brussel', { language: 'nl' }), corrected, 'the corrected decision survives restart');
 });
+
+test('a place by its whole name in the town the reader named is found, however little known', async () => {
+  const row = (id, name, town, lat) => ({
+    name, namedetails: { name }, display_name: `${name}, 103, Alcântara, ${town}, Portugal`, lat: String(lat), lon: '-9.178', importance: .0001,
+    osm_type: 'way', osm_id: id, category: 'tourism', type: 'attraction', addresstype: 'tourism',
+    address: { suburb: 'Alcântara', city: town, country: 'Portugal', country_code: 'pt' }, boundingbox: ['38.702', '38.704', '-9.180', '-9.177'],
+  });
+  const works = row(130, 'LX Factory', 'Lissabon', 38.703);
+  assert.deepEqual((await intake('LX Factory, Lissabon', [works], 'sv')).anchor, { lat: 38.703, lng: -9.178 });
+  assert.deepEqual((await intake('LX Factory, Lissabon', [row(131, 'LX Factory Parking', 'Lissabon', 38.701), works], 'sv')).anchor, { lat: 38.703, lng: -9.178 });
+  assert.equal((await intake('LX Factory, Porto', [works], 'sv')).anchor, null, 'not in another town');
+  assert.equal((await intake('LX Factory', [works], 'sv')).anchor, null, 'nor on its bare name');
+});

@@ -446,6 +446,13 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
     return sorted.map(candidate => ({ ...candidate, confidence: "low" }));
   }
 
+  // "LX Factory, Lissabon": the whole name, in the town the reader named, once.
+  // How famous it is says nothing about whether it was meant.
+  if (context.purpose !== "event_venue" && String(query || "").includes(",")) {
+    const named = sorted.filter((candidate) => matchesGeographicQuery(candidate, query));
+    if (named.length === 1) return sorted.map((candidate) => ({ ...candidate, confidence: candidate === named[0] ? "medium" : "low" }));
+  }
+
   if (sorted.length === 1) {
     const only = sorted[0];
     const conf = only.importance !== null && only.importance < JUNK_IMPORTANCE_FLOOR ? "low" : "medium";
@@ -591,7 +598,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v10",
+    namespace: "place-resolver-nominatim-v11",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,

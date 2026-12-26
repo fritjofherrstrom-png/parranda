@@ -222,9 +222,11 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // Two stops at one address never buy that spine either; coverage, also
   // partial, and avoiding a third meal are still worth them. A chosen walking
   // distance also comes first: there the pair keeps its later place in lead.
+  // An evening place in a day that is over by the afternoon fills a role on
+  // paper and leaves hours of nothing before it, so one lunch goes first too.
   const neutral = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [
-    ...(context.targetKm > 0 ? [lead[0], ...needs, ...trip, ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
-      : [lead[0], ...needs, ...trip, lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
+    ...(context.targetKm > 0 ? [lead[0], ...needs, ...trip, ...shut, lead[5], diagnostics.spine_role_count, ...lead.slice(1)]
+      : [lead[0], ...needs, ...trip, lead[1], ...shut, lead[3], lead[4], lead[5], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
     utilityOf(entries, () => 1), ...tail];
   if (!priority.length) return pick(neutral)?.entries.map(({ item }) => item) ?? selected;
   // Within this bounded pool, protect the first-ranked interest's exact count
