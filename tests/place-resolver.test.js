@@ -595,6 +595,43 @@ test("pure: a queued distinct query honors Retry-After after a 429 without retry
   assert.deepEqual(slept, [3000], "the already-queued query waits out the provider cooldown");
 });
 
+test("pure: a service that refuses this address is left alone for longer each time, and nobody waits", async () => {
+  let clock = 0;
+  let refusing = true;
+  const slept = [];
+  const calls = [];
+  const r = createNominatimPlaceResolver({
+    fetcher: async (url) => {
+      calls.push(new URL(url).searchParams.get("q"));
+      return refusing ? jsonResponse(629, []) : jsonResponse(200, [nominatim("Back", 1, 1, 0.5)]);
+    },
+    minIntervalMs: 0, now: () => clock, sleep: async (ms) => { slept.push(ms); clock += ms; },
+  });
+  const ask = async (query) => (await r.resolveWithStatus(query)).status;
+  assert.equal(await ask("a"), "unavailable");
+  assert.equal(await ask("b"), "unavailable");
+  assert.deepEqual(calls, ["a"], "nothing is sent during the pause");
+  clock += 60_000;
+  assert.equal(await ask("c"), "unavailable");
+  clock += 60_000;
+  assert.equal(await ask("d"), "unavailable");
+  assert.deepEqual(calls, ["a", "c"], "the second refusal pauses twice as long");
+  clock += 60_000;
+  refusing = false;
+  assert.equal(await ask("e"), "ok");
+  assert.equal(await ask("f"), "ok");
+  assert.deepEqual(slept, []);
+});
+
+test("pure: a question the service cannot read does not pause the next one", async () => {
+  const calls = [];
+  const r = createNominatimPlaceResolver({
+    fetcher: async (url) => { calls.push(url); return jsonResponse(calls.length === 1 ? 400 : 200, []); }, minIntervalMs: 0,
+  });
+  assert.equal((await r.resolveWithStatus("a")).status, "unavailable");
+  assert.equal((await r.resolveWithStatus("b")).status, "ok");
+});
+
 test("pure: provider cooldown falls back safely and clamps an excessive Retry-After", async () => {
   for (const testCase of [
     { status: 503, headers: {}, expected: 5000 },

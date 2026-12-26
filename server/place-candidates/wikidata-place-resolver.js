@@ -9,16 +9,21 @@
  * become medium-confidence. Distant exact namesakes remain ambiguous unless
  * open-knowledge evidence clearly identifies one geographic cluster; fuzzy
  * hits stay low. A point never invents regional bounds.
+ *
+ * "Kalmar, Sverige" is asked as Kalmar, and kept only where the source itself
+ * says the place lies in the country that was named.
  */
 
+const { parsePlaceRef } = require("./place-ref");
 const { createSourceCache } = require("./source-cache");
 const { fromProviderResult } = require("./place-resolver-status");
 
 const DEFAULT_ENDPOINT = "https://www.wikidata.org/w/api.php";
-const DEFAULT_USER_AGENT = "Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)";
+const DEFAULT_USER_AGENT = "Parranda/1.0";
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 8;
+const REGION_LEVELS = 3;
 const MAX_LANGUAGES = 3;
 const MAX_QUERY_LEN = 200;
 const EARTH_GLOBE = "http://www.wikidata.org/entity/Q2";
@@ -46,7 +51,7 @@ function createWikidataPlaceResolver({
   const boundedTimeoutMs = clampInt(timeoutMs, 50, 30000, DEFAULT_TIMEOUT_MS);
   const configuredLanguages = normalizeLanguages(languages);
   const cache = createSourceCache({
-    namespace: "wikidata-place-resolver-v4",
+    namespace: "wikidata-place-resolver-v6",
     dir: cacheDir,
     ...(Number.isFinite(cacheTtlMs) ? { ttlMs: cacheTtlMs } : {}),
   });
@@ -58,26 +63,51 @@ function createWikidataPlaceResolver({
     const query = normalizeQuery(rawQuery);
     if (!query) return { status: 'ok', candidates: [] };
     const searchLanguages = normalizeLanguages([context.language, ...configuredLanguages]);
-    const key = `${normalizeName(query)}:${searchLanguages.join(".")}`;
+    const parts = query.split(",").map((part) => part.trim()).filter(Boolean);
+    const key = `${parts.map(normalizeName).join(",")}:${searchLanguages.join(".")}`;
+    const ask = (more) => fetchCandidates({ query, searchLanguages, fetcher, endpoint, userAgent, timeoutMs: boundedTimeoutMs, limit: boundedLimit, ...more });
     const result = await cache.get(
       key,
-      () => fetchCandidates({
-        query,
-        searchLanguages,
-        fetcher,
-        endpoint,
-        userAgent,
-        timeoutMs: boundedTimeoutMs,
-        limit: boundedLimit,
-      }),
+      async () => {
+        const whole = await ask();
+        if (parts.length < 2 || whole.candidates.some(({ confidence }) => confidence === "medium")) return whole;
+        const inCountry = await ask({ query: parts[0], regions: parts.slice(1, -1), country: parts.at(-1), limit: MAX_LIMIT });
+        return inCountry.candidates.length || !inCountry.ok ? inCountry : whole;
+      },
       { shouldStore: (value) => value?.ok === true },
     );
     return clone(fromProviderResult(result));
   };
+
+  // The same identity a link carries, when the source holds it too: the one
+  // inhabited place whose own record names this OSM relation. Anything less is
+  // no answer, never "not found": the map, not this source, knows its objects.
+  resolveWikidataPlace.lookupRef = async (rawRef, context = {}) => {
+    const osmRef = parsePlaceRef(rawRef)?.osmRef;
+    const relation = /^relation\/(\d+)$/.exec(osmRef || "")?.[1];
+    if (!relation) return { status: "unavailable" };
+    const searchLanguages = normalizeLanguages([context.language, ...configuredLanguages]);
+    const result = await cache.get(`relation-${relation}:${searchLanguages.join(".")}`, async () => {
+      const signal = AbortSignal.timeout(boundedTimeoutMs);
+      const found = await fetchJson(fetcher, apiUrl(endpoint, {
+        action: "query", list: "search", srsearch: `haswbstatement:P402=${relation}`, srlimit: "2", format: "json",
+      }), userAgent, signal);
+      const ids = Array.isArray(found.data?.query?.search) ? found.data.query.search.map((row) => row?.title).filter(isQid) : [];
+      if (ids.length !== 1) return { ok: false };
+      const { entities } = await getEntities({ ids, languages: searchLanguages, fetcher, endpoint, userAgent, signal });
+      const entity = entities[ids[0]];
+      const stated = (entity?.claims?.P402 || []).some((claim) => claim?.rank !== "deprecated" && claim?.mainsnak?.datavalue?.value === relation);
+      const place = stated && mapEntity(entity, { searchRank: 0 }, "", searchLanguages);
+      if (!place || !place.population) return { ok: false };
+      const [candidate] = classifyMappedCandidates([{ ...place, exact_match: true }]);
+      return { ok: true, candidate: { ...candidate, osm_ref: osmRef, osm_class: "boundary" } };
+    }, { shouldStore: (value) => value?.ok === true });
+    return result?.ok ? { status: "resolved", candidate: clone(result.candidate) } : { status: "unavailable" };
+  };
   return resolveWikidataPlace;
 }
 
-async function fetchCandidates({ query, searchLanguages, fetcher, endpoint, userAgent, timeoutMs, limit }) {
+async function fetchCandidates({ query, country = null, regions = [], searchLanguages, fetcher, endpoint, userAgent, timeoutMs, limit }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let successfulResolutionRound = false;
@@ -109,6 +139,24 @@ async function fetchCandidates({ query, searchLanguages, fetcher, endpoint, user
       }
       if ([...byId.values()].some((candidate) => candidate.exact_match)) break;
     }
+    if (country) {
+      for (const [id, candidate] of byId) if (!candidate.exact_match) byId.delete(id);
+      const known = await getEntities({
+        ids: [...byId.values()].flatMap((candidate) => candidate.countries),
+        languages: searchLanguages, props: "labels|aliases", fetcher, endpoint, userAgent, signal: controller.signal,
+      });
+      if (!known.ok) return { ok: false, candidates: [] };
+      const isNamed = (id) => namesOf(known.entities[id]).some((name) => normalizeName(name) === normalizeName(country));
+      for (const [id, candidate] of byId) if (!candidate.countries.some(isNamed)) byId.delete(id);
+      if (regions.length && byId.size) {
+        const within = await withinRegions([...byId.values()], regions, (ids) => getEntities({ ids, props: "labels|aliases|claims", fetcher, endpoint, userAgent, signal: controller.signal }));
+        if (!within) return { ok: false, candidates: [] };
+        // "Las Vegas, New Mexico, USA" is not the larger one in Nevada. When no
+        // region is confirmed, what is found is a suggestion, never the answer.
+        if (!within.size) return { ok: successfulResolutionRound && !failedRound, candidates: classifyMappedCandidates([...byId.values()]).map((candidate) => ({ ...candidate, confidence: "low" })) };
+        for (const id of byId.keys()) if (!within.has(id)) byId.delete(id);
+      }
+    }
   } catch (_error) {
     return { ok: false, candidates: [] };
   } finally {
@@ -119,6 +167,25 @@ async function fetchCandidates({ query, searchLanguages, fetcher, endpoint, user
     ok: successfulResolutionRound && !failedRound,
     candidates: classifyMappedCandidates([...byId.values()]),
   };
+}
+
+// The candidates that lie in one of the named regions, by the areas Wikidata
+// places them in, a few levels up. Null when the source did not answer.
+async function withinRegions(candidates, regions, load) {
+  const wanted = regions.map((region) => ` ${normalizeName(region)} `);
+  const found = new Set();
+  let areas = new Map(candidates.map((candidate) => [candidate.wikidata_ref, candidate.areas]));
+  for (let level = 0; level < REGION_LEVELS; level += 1) {
+    const { ok, entities } = await load([...areas.values()].flat());
+    if (!ok) return null;
+    for (const [id, ids] of areas) {
+      const names = ids.flatMap((area) => namesOf(entities[area])).map((name) => ` ${normalizeName(name)} `);
+      if (names.some((name) => wanted.some((region) => name.includes(region)))) found.add(id);
+    }
+    areas = new Map([...areas].filter(([id]) => !found.has(id)).map(([id, ids]) => [id, ids.flatMap((area) => currentItems(entities[area]?.claims?.P131))]));
+    if (![...areas.values()].flat().length) break;
+  }
+  return found;
 }
 
 async function searchEntities({ query, language, fetcher, endpoint, userAgent, signal, limit }) {
@@ -141,15 +208,14 @@ async function searchEntities({ query, language, fetcher, endpoint, userAgent, s
   return { ok: true, rows };
 }
 
-async function getEntities({ ids, languages, fetcher, endpoint, userAgent, signal }) {
+async function getEntities({ ids, languages, props = "labels|claims|sitelinks", fetcher, endpoint, userAgent, signal }) {
   const uniqueIds = [...new Set(ids.filter(isQid))].slice(0, MAX_LIMIT);
   if (!uniqueIds.length) return { ok: true, entities: {} };
   const url = apiUrl(endpoint, {
     action: "wbgetentities",
     ids: uniqueIds.join("|"),
-    props: "labels|claims|sitelinks",
-    languages: languages.join("|"),
-    languagefallback: "1",
+    props,
+    ...(languages ? { languages: languages.join("|"), languagefallback: "1" } : {}),
     format: "json",
   });
   const payload = await fetchJson(fetcher, url, userAgent, signal);
@@ -205,6 +271,8 @@ function mapEntity(entity, hit, query, languages) {
     exact_match: exactMatch,
     search_rank: hit.searchRank,
     population: latestPopulation(entity.claims?.P1082),
+    countries: currentItems(entity.claims?.P17),
+    areas: currentItems(entity.claims?.P131),
     languages: entity.sitelinks && typeof entity.sitelinks === "object"
       ? Object.keys(entity.sitelinks).filter((site) => /^[a-z_]+wiki$/.test(site) && site !== "commonswiki").length : 0,
     // The source's own words for which place this is, so two of one name can be told apart.
@@ -237,6 +305,8 @@ function classifyMappedCandidates(mapped) {
         exact_match: _exactMatch,
         search_rank: _searchRank,
         population: _population,
+        countries: _countries,
+        areas: _areas,
         languages: _languages,
         ...publicCandidate
       } = candidate;
@@ -300,6 +370,18 @@ function preferredExactGroup(groups) {
   const corroborated = groups.filter((group) => group.length > 1);
   if (corroborated.length === 1) return corroborated[0];
   return null;
+}
+
+// The countries or areas a place lies in now: a claim with an end date is history.
+function currentItems(claims) {
+  return (Array.isArray(claims) ? claims : [])
+    .filter((claim) => claim?.rank !== "deprecated" && !claim?.qualifiers?.P582)
+    .map((claim) => claim?.mainsnak?.datavalue?.value?.id)
+    .filter(isQid);
+}
+
+function namesOf(entity) {
+  return [...Object.values(entity?.labels || {}), ...Object.values(entity?.aliases || {}).flat()].map((name) => name?.value);
 }
 
 function latestPopulation(claims) {
