@@ -488,3 +488,10 @@ test("cities asked for at the same time are all read further, in turns", async (
   assert.deepEqual((await Promise.all(towns.map((town) => whatsOn.read(town)))).map(({ total }) => total), [1, 1, 1, 1, 1, 1]);
   assert.ok(most <= 3, `at most three at a time, not ${most}`);
 });
+
+test("midnight in a form nobody filled in is no hour, except at a club", async () => {
+  const { settled } = world({ directory: directory("https://city.example/kalender"), pages: { "https://city.example/kalender": { events: [
+    event("Teaterkväll", { url: "https://city.example/1", time: "00:00", category: "stage" }), event("Oscar Mulero DJ set", { url: "https://city.example/2", time: "00:00", category: "nightlife" }),
+  ] } } });
+  assert.deepEqual(Object.fromEntries((await settled()).events.map(({ title, time }) => [title, time])), { Teaterkväll: null, "Oscar Mulero DJ set": "00:00" });
+});

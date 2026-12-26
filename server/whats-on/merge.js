@@ -272,7 +272,9 @@ function toAnswer(entry, origin) {
   const category = categoryOf(event, entry.shows);
   // Months of single days at a museum read as a run, though the days are known.
   // So does an exhibition without an hour: it is open those days, not missing its time.
-  const clocked = entry.times.some(({ time }) => time);
+  // Midnight is what a form says when nobody filled in the hour, except at a club.
+  const times = entry.times.map((slot) => (slot.time === "00:00" && category !== "nightlife" ? { ...slot, time: null, end_time: null } : slot));
+  const clocked = times.some(({ time }) => time);
   const running = entry.running || (category === "exhibition" ? !clocked || entry.sessions.length > LONG_RUN_SESSIONS : entry.sessions.length > LONG_RUN_SESSIONS && !entry.time);
   const distance = entry.point ? Math.round(haversineKm(origin, entry.point) * 10) / 10 : null;
   return {
@@ -281,7 +283,7 @@ function toAnswer(entry, origin) {
     low: isLowInterest(event), doubted: entry.doubted,
     event: {
       id: stableId(`${entry.key}|${entry.venueKey}`), title: entry.title, category, kind: running ? "running" : "dated", days_named: !entry.running,
-      days: entry.days, starts_on: entry.starts_on, ends_on: running || entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(entry.times, entry.days),
+      days: entry.days, starts_on: entry.starts_on, ends_on: running || entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(times, entry.days),
       venue: entry.venue, address: entry.address, lat: entry.point?.lat ?? null, lng: entry.point?.lng ?? null, distance_km: distance,
       price: entry.price, url: entry.url, link_host: new URL(entry.url).hostname.replace(/^www\./, ""),
       tickets: ["sold_out", "few_left"].includes(entry.state) ? entry.state : null, checked_at: entry.checked_at ? new Date(entry.checked_at).toISOString() : null,

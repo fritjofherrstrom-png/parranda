@@ -38,6 +38,8 @@ function isMeal(candidate) {
   return preferenceFit(candidate).coveredPreferences.includes('food');
 }
 
+// A glass before dinner, or after it, is an evening and not two meals in a row.
+const isPlate = candidate => isMeal(candidate) && !isBar(candidate);
 const isPause = candidate => preferenceFit(candidate).coveredPreferences.includes('coffee');
 const adjacent = (stops, is) => stops.slice(1).filter((stop, index) => is(stop) && is(stops[index])).length;
 
@@ -180,7 +182,9 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // A day that is over by the afternoon has one lunch. Asked for food, it has a
     // table when there is one: a bakery is a snack. A third café is one too many.
     const tables = entries.filter(({ item }) => isTable(item)).length;
-    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, tables - 1) : 0) + (tableAhead && !tables && meals ? 1 : 0) +
+    // A bar that opens at five would leave it empty until then.
+    const bars = entries.filter(({ item }) => isBar(item)).length;
+    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, tables - 1) + bars : 0) + (tableAhead && !tables && meals ? 1 : 0) +
       Math.max(0, entries.filter(({ item }) => isPause(item)).length - 2) : 0;
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.
@@ -256,7 +260,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
 // quarter of its length.
 const MEAL_SPACING_EXTRA_KM = 0.6;
 const EASY_WALK_KM = 3;
-const routeMeals = route => (Array.isArray(route?.main_stops) ? route.main_stops : []).map(isMeal);
+const routeMeals = route => (Array.isArray(route?.main_stops) ? route.main_stops : []).map(isPlate);
 const hasAdjacentMeals = meals => meals.some((meal, index) => meal && index > 0 && meals[index - 1]);
 const servedIntents = (stops, key) => new Set(stops.flatMap(stop => Array.isArray(stop?.[key]) ? stop[key] : []));
 
@@ -389,8 +393,8 @@ function orderBalancedDay(request) {
       ...timeScore(candidate),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
-      -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
-      -(isMeal(candidate[0]) && isMeal(candidate[1]) ? 1 : 0),
+      -adjacent(candidate, isPlate),
+      -(isPlate(candidate[0]) && isPlate(candidate[1]) ? 1 : 0),
       -adjacent(candidate, isPause),
       ...(mealtimes ? mealtimes.score(candidate) : []),
       -chainKm(candidate),
