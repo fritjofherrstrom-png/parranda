@@ -123,6 +123,12 @@ test("the page says it is looking for about two minutes, and asks for a few more
   assert.deepEqual([...all].sort((a, b) => a - b), all, "the pauses only grow");
 });
 
+test("a day opens its own evening's page", () => {
+  const url = (day) => `https://tickets.example.org/aladdin-${day}`;
+  const event = { id: "a", title: "Aladdin", days: ["2026-12-28", "2026-12-31"], url: url(28), links: { "2026-12-28": url(28), "2026-12-31": url(31) } };
+  assert.deepEqual(["2026-12-28", "2026-12-31"].map((day) => eventsOn([event], day)[0].url), [url(28), url(31)]);
+});
+
 test("a day shows its own clock when the days differ", () => {
   const event = { id: "a", title: "Hamlet", days: ["2026-12-26", "2026-12-31", "2027-01-01"], time: null, end_time: null,
     times: { "2026-12-26": { time: "20:15", end_time: "22:15" }, "2026-12-31": { time: "20:00", end_time: null } } };

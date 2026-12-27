@@ -290,19 +290,48 @@ const FEEDS = [
   },
 ];
 
-// A thousand rows is as deep as the interface goes.
+// The evenings of one show at one hour are one listing, each with its own page.
+function byShow(events) {
+  const shows = new Map();
+  for (const event of events) {
+    const key = JSON.stringify([event.title, event.venue, event.time, event.cancelled, event.ends_on, event.dates]);
+    const show = shows.get(key);
+    if (show && !event.dates && !event.ends_on) show.evenings.set(event.starts_on, event.url);
+    else shows.set(show ? Symbol(key) : key, { event, evenings: new Map([[event.starts_on, event.url]]) });
+  }
+  return [...shows.values()].map(({ event, evenings }) => {
+    if (evenings.size < 2) return event;
+    const links = Object.fromEntries([...evenings].sort(([a], [b]) => a.localeCompare(b))), dates = Object.keys(links);
+    return { ...event, starts_on: dates[0], url: links[dates[0]], dates, links };
+  });
+}
+
+// A thousand rows is as deep as one question goes: three days of New York. The
+// next one begins at the day the last ended on.
+const DEEPEST_ROW = 1_000;
 const ticketmaster = (key) => ({
   id: "ticketmaster", label: "Ticketmaster", home: "https://www.ticketmaster.com/", kind: "tickets",
-  covers: { lat: 0, lng: 0, km: Infinity }, max_pages: 10,
+  covers: { lat: 0, lng: 0, km: Infinity }, max_pages: 45, max_requests: 45, max_events: 8_000, gather: byShow,
   pages: (q) => [query("https://app.ticketmaster.com/discovery/v2/events.json", {
-    apikey: key, latlong: `${q.point.lat.toFixed(3)},${q.point.lng.toFixed(3)}`, radius: NEAR_KM, unit: "km", locale: "*", sort: "date,asc", size: 100,
+    apikey: key, latlong: `${q.point.lat.toFixed(3)},${q.point.lng.toFixed(3)}`, radius: NEAR_KM, unit: "km", locale: "*", sort: "date,asc", size: 200,
     localStartDateTime: `${q.from}T00:00:00,${q.to}T23:59:59`,
   })],
   next(reply, address) {
-    const { number, totalPages } = reply?.page || {};
+    const { number, totalPages, size = 200 } = reply?.page || {};
     const url = new URL(address);
-    url.searchParams.set("page", String(number + 1));
-    return number + 1 < totalPages ? url.href : null;
+    if (!(number + 1 < totalPages)) return null;
+    if ((number + 1) * size < DEEPEST_ROW) {
+      url.searchParams.set("page", String(number + 1));
+      return url.href;
+    }
+    const [from, to] = url.searchParams.get("localStartDateTime").split(",").map((stamp) => stamp.slice(0, 10));
+    const last = day(reply._embedded?.events?.at(-1)?.dates?.start?.localDate);
+    // One day of more than a thousand rows: on with the next.
+    const begins = last && last > from ? last : addDays(from, 1);
+    if (begins > to) return null;
+    url.searchParams.set("localStartDateTime", `${begins}T00:00:00,${to}T23:59:59`);
+    url.searchParams.delete("page");
+    return url.href;
   },
   rows: (reply) => reply?._embedded?.events,
   event(row) {
@@ -333,7 +362,8 @@ async function readFeed(feed, q, { get, signal, memory = {}, onPage = () => {} }
   let failure = null;
   let answered = false;
   let more = false;
-  const events = [];
+  let cut = false;
+  const events = [], gathered = () => (feed.gather ? feed.gather(events) : events);
   const readBody = async (address) => {
     if (requests >= (feed.max_requests || MAX_FEED_REQUESTS)) return null;
     requests += 1;
@@ -348,7 +378,7 @@ async function readFeed(feed, q, { get, signal, memory = {}, onPage = () => {} }
   };
   for (const first of await feed.pages(q, read)) {
     let address = first;
-    for (let page = 0; address && page < feed.max_pages && events.length < MAX_FEED_EVENTS; page += 1) {
+    for (let page = 0; address && page < feed.max_pages && events.length < (feed.max_events || MAX_FEED_EVENTS); page += 1) {
       const body = await readBody(address);
       if (!body) break;
       try {
@@ -361,14 +391,15 @@ async function readFeed(feed, q, { get, signal, memory = {}, onPage = () => {} }
         }
         for (const row of rows) events.push(...[feed.event(row, q)].flat().filter(Boolean).map(rawEvent).filter(Boolean));
         address = feed.next?.(reply, address) || null;
-        onPage(events);
+        onPage(gathered());
       } catch {
         failure = { status: "failed", reason: "unexpected_reply" };
         break;
       }
     }
+    cut ||= Boolean(address);
   }
-  return { status: events.length ? "ok" : answered && !failure ? "empty" : failure?.status || "empty", reason: failure?.reason || null, complete: !failure && !more, more, events };
+  return { status: events.length ? "ok" : answered && !failure ? "empty" : failure?.status || "empty", reason: failure?.reason || null, complete: !failure && !more && !cut, more, events: gathered() };
 }
 
 module.exports = { FEEDS, NEAR_KM, feedsFor, readFeed };

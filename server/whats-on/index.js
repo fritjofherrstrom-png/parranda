@@ -9,6 +9,7 @@
  * twelve hours is refreshed behind the answer it still gives.
  */
 
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { haversineKm } = require("../candidates/area-intelligence");
@@ -22,13 +23,13 @@ const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
 const { PLACES, REST, createDetails, pageOf } = require("./details");
 const { countryAround, largeTown, otherCountry } = require("./large-towns");
-const { mergeListings } = require("./merge");
+const { mergeListings, withinDays } = require("./merge");
 const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
 const { createPageReader } = require("./page-reader");
 const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
-const { createAddressMap, createMapService, createVenueMap, createWikidata } = require("./sources");
+const { createAddressMap, createMapService, createVenueMap, createWikidata, directoryCalendars } = require("./sources");
 const { isAboutTheHouse, isEventName } = require("./page-events");
 const { readAddress, readNames, readTitle } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
@@ -151,6 +152,7 @@ function createWhatsOn({
     const end = addDays(today, AHEAD_DAYS);
     return to <= end ? { from: today, to: end } : { from: from < today ? today : from, to };
   }
+  const calendarsOf = (city) => { const urls = directoryCalendars(directory, city).map(({ url }) => url).sort().join(" "); return urls && createHash("sha1").update(urls).digest("hex").slice(0, 12); };
   const covering = (city, { from, to }) => city.windows.filter((window) => window.from <= from && window.to >= to).sort((a, b) => b.at - a.at)[0] || null;
 
   function startNext() {
@@ -182,6 +184,7 @@ function createWhatsOn({
     const unread = more || (details?.left > 0 && details.read > 0);
     city.windows = [...city.windows.filter((old) => !(old.from >= window.from && old.to <= window.to)), { ...window, at: now(), ok: answered, passes, more: unread && passes < MAX_PASSES }];
     if (answered) city.updated_at = new Date(now()).toISOString();
+    city.calendars = calendarsOf(city);
     city.revision += 1;
     save();
     const events = Object.values(city.sources).reduce((sum, source) => sum + source.events.length, 0);
@@ -336,14 +339,40 @@ function createWhatsOn({
     });
   }
 
+  /**
+   * What is on between two days. A city's lists are laid together once, for all
+   * the days read ahead, and each question gets its days of that: whether two
+   * lists mean one event must not depend on the week somebody looks at, for the
+   * day plan asks for a single day of what the page has shown for seven.
+   */
   function merged(city, venues, query) {
+    const today = todayIn(city), span = covering(city, query) || windowFor(query, today);
+    const whole = mergedWithin(city, venues, { ...query, from: [span.from, query.from].sort()[0], to: [span.to, query.to].sort()[1] });
+    const asked = `${query.from} ${query.to}`;
+    if (!whole.asked.has(asked)) whole.asked.set(asked, cut(city, whole, query));
+    return whole.asked.get(asked);
+  }
+
+  function cut(city, whole, query) {
+    const events = whole.events.map((event) => withinDays(event, query.from, query.to)).filter(({ days }) => days.length)
+      // What the day plan asks for it by, once it says where and when it is.
+      .map((event) => ({ ...event, plan_id: event.lat !== null && (event.kind === "running" || event.time || event.times) ? planIdOf(event.id) : null }));
+    const perSource = new Map();
+    for (const { event, stored } of whole.read) if (touches(event, query.from, query.to)) perSource.set(stored, (perSource.get(stored) || 0) + 1);
+    const sources = Object.values(city.sources).filter((source) => source.status).map((source) => {
+      const count = perSource.get(source) || 0;
+      return { label: source.label, host: source.host, url: source.url, events: count, status: count ? "ok" : source.status === "ok" ? "empty" : source.status };
+    }).sort((a, b) => b.events - a.events);
+    return { events, sources };
+  }
+
+  function mergedWithin(city, venues, query) {
     const key = JSON.stringify([city.id, query.point, query.from, query.to]);
     const known = answers.get(key);
     if (known?.revision === city.revision) return known;
     const area = { city, venues, own: city.names.map(nameKey), point: query.point, km: (city.population || Infinity) < SMALL_PLACE ? NEAR_SMALL_PLACE_KM : NEAR_KM };
     const today = todayIn(city);
-    const listings = [];
-    const perSource = new Map();
+    const listings = [], read = [];
     const isElsewhere = !EAST_ASIA.has(String(city.country || "").toUpperCase());
     // "Blue Hall, BERLIN" is the Blue Hall to somebody in Berlin.
     const cityNames = new Set(city.names.map(fold));
@@ -375,18 +404,12 @@ function createWhatsOn({
           event: house ? { ...event, venue: house.venue } : event, source, point: place.point, off, state: said.state || own.state,
           checked_at: own.checked ? page.at : null, names: page?.facts?.names || [], doubted: Boolean(own.missing) && source.host === new URL(listed.url).hostname,
         });
-        if (!off) perSource.set(stored, (perSource.get(stored) || 0) + 1);
+        if (!off) read.push({ event, stored });
       }
     }
     const houses = new Set(Object.values(city.sources).filter(({ kind }) => kind === "venue").map(({ host }) => host.replace(/^www\./, "")));
-    const events = shared(mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today }), houses)
-      // What the day plan asks for it by, once it says where and when it is.
-      .map((event) => ({ ...event, plan_id: event.lat !== null && (event.kind === "running" || event.time || event.times) ? planIdOf(event.id) : null }));
-    const sources = Object.values(city.sources).filter((source) => source.status).map((source) => {
-      const count = perSource.get(source) || 0;
-      return { label: source.label, host: source.host, url: source.url, events: count, status: count ? "ok" : source.status === "ok" ? "empty" : source.status };
-    }).sort((a, b) => b.events - a.events);
-    const answer = { revision: city.revision, events, sources };
+    const events = shared(mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today }), houses);
+    const answer = { revision: city.revision, events, read, asked: new Map() };
     answers.delete(key);
     answers.set(key, answer);
     while (answers.size > KEPT_ANSWERS) answers.delete(answers.keys().next().value);
@@ -411,7 +434,8 @@ function createWhatsOn({
 
     const span = { from: from < today ? today : from, to };
     const window = covering(city, span);
-    const age = window ? now() - window.at : Infinity;
+    // A calendar added to the directory is read now, not when the city is due.
+    const age = window && (city.calendars ?? "") === calendarsOf(city) ? now() - window.at : Infinity;
     if (!window || age > (window.ok ? (window.more ? MORE_MS : FRESH_MS) : RETRY_MS)) {
       const refusal = start({ city, venues, window: windowFor(query, today), placeRef: query.placeRef, focus: span }, admit);
       // What was read before is still an answer; "collecting" would not be true.

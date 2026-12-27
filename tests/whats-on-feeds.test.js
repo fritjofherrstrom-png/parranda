@@ -117,6 +117,22 @@ test("every row with a reply of nothing useful gives no event and does not break
   }
 });
 
+test("a city with more than a thousand rows is read to its last day, and a show's evenings are one listing", async () => {
+  const tickets = feedsFor({ point: QUERY.point, timezone: QUERY.timezone, keys: { ticketmaster: "test-key" } }).find((row) => row.id === "ticketmaster");
+  const evening = (date) => ({ name: "Aladdin", url: `https://www.ticketmaster.com/aladdin-${date}`, dates: { start: { localDate: date, localTime: "19:00:00" } }, _embedded: { venues: [{ name: "Amsterdam" }] } });
+  const answer = (number, totalPages, dates) => ({ page: { size: 200, number, totalPages }, _embedded: { events: dates.map(evening) } });
+  const asked = [];
+  const get = async (address) => {
+    const params = new URL(address).searchParams, from = params.get("localStartDateTime").slice(0, 10), page = Number(params.get("page") || 0);
+    asked.push(`${from} ${page}`);
+    const body = from === "2026-12-25" ? answer(page, 8, ["2026-12-26", "2026-12-28"]) : answer(page, 1, ["2026-12-28", "2026-12-31"]);
+    return { status: "ok", contentType: "application/json", body: JSON.stringify(body) };
+  };
+  const { events, complete } = await readFeed(tickets, QUERY, { get });
+  assert.deepEqual(asked, ["2026-12-25 0", "2026-12-25 1", "2026-12-25 2", "2026-12-25 3", "2026-12-25 4", "2026-12-28 0"]);
+  assert.deepEqual([events.length, complete, events[0].dates, events[0].links["2026-12-31"]], [1, true, ["2026-12-26", "2026-12-28", "2026-12-31"], "https://www.ticketmaster.com/aladdin-2026-12-31"]);
+});
+
 test("Ticketmaster is read only with a key, page by page, and never invents a clock", async () => {
   const place = { point: QUERY.point, timezone: QUERY.timezone };
   assert.equal(feedsFor(place).some((row) => row.id === "ticketmaster"), false);

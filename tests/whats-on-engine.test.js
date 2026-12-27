@@ -94,7 +94,7 @@ test("the first answer comes at once, the events in a later one", async () => {
   assert.match(id, /^[0-9a-f]{16}$/);
   assert.deepEqual(only, {
     title: "Jazz trio", category: "music", kind: "dated", days_named: true, days: ["2026-12-27"], starts_on: "2026-12-27", ends_on: null, time: "19:00", end_time: null, times: null, venue: "Theatre House", address: null,
-    lat: null, lng: null, distance_km: null, price: "120 kr", url: "https://town.example.org/Jazz%20trio", link_host: "town.example.org", tickets: null, checked_at: null, plan_id: null, source_label: "Town calendar",
+    lat: null, lng: null, distance_km: null, price: "120 kr", url: "https://town.example.org/Jazz%20trio", links: null, link_host: "town.example.org", tickets: null, checked_at: null, plan_id: null, source_label: "Town calendar",
     sources: [{ label: "Town calendar", url: "https://town.example.org/Jazz%20trio" }], year_inferred: false,
   });
 });
@@ -402,6 +402,31 @@ test("a caller let in to no more cities still gets what is stored, polls and cha
   state.now += 13 * HOUR;
   const stale = await state.whatsOn.read(PLACE, no);
   assert.deepEqual([stale.status, titles(stale)], ["ready", ["Jazz"]]);
+});
+
+test("a calendar added to the directory is read at once, not when the city is due", async (t) => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "whats-on-"));
+  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const [one, two] = ["https://town.example.org/calendar", "https://stage.example.net/calendar"];
+  const pages = { [one]: page({ events: [event("Jazz")] }), [two]: page({ events: [event("Hamlet")] }) };
+  await world({ cacheDir, directory: directory(one), pages }).settled();
+  const more = world({ cacheDir, directory: directory(one, two), pages });
+  assert.equal((await more.whatsOn.read(PLACE)).status, "ready", "what is known is given meanwhile");
+  await more.quiet();
+  assert.deepEqual(titles(await more.whatsOn.read(PLACE)), ["Hamlet", "Jazz"]);
+  const asked = more.asked.length;
+  await more.whatsOn.read(PLACE);
+  await more.quiet();
+  assert.equal(more.asked.length, asked, "and once is enough");
+});
+
+test("the day plan finds what the week showed, by the same name", async () => {
+  const calendar = "https://town.example.org/calendar", days = ["2026-12-27", "2026-12-28", "2026-12-29"];
+  const spot = { lat: PLACE.lat, lng: PLACE.lng, venue: "Theatre House" };
+  const state = world({ directory: directory(calendar), pages: { [calendar]: page({ events: [event("Hamlet", { ...spot, dates: days, clocks: { [days[1]]: { time: "19:00" }, [days[2]]: { time: "19:00" } } })] }) } });
+  const [week] = (await state.settled()).events;
+  const names = days.map((date) => state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${week.plan_id}`], date }).map((stop) => stop.time_window.local_start));
+  assert.deepEqual([week.time, names], [null, [[], ["19:00"], ["19:00"]]]);
 });
 
 test("a map nudged by a metre is the same question", async () => {

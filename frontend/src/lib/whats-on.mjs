@@ -99,6 +99,7 @@ function readEvent(event) {
     time: CLOCK.test(event.time ?? "") ? event.time : null,
     end_time: CLOCK.test(event.end_time ?? "") ? event.end_time : null,
     times: event.times && typeof event.times === "object" ? event.times : null,
+    links: event.links && typeof event.links === "object" && Object.values(event.links).every((link) => /^https?:\/\//i.test(link)) ? event.links : null,
     ends_on: isDate(event.ends_on) ? event.ends_on : null,
     days_named: event.days_named === true,
     plan_id: typeof event.plan_id === "string" ? event.plan_id : null,
@@ -120,9 +121,10 @@ export function readWhatsOn(body) {
   };
 }
 
-/** What takes place that day, each with that day's own clock when its days differ. */
+/** What takes place that day, each with that day's own clock and page when its days differ. */
 export function eventsOn(events, dayIso) {
-  return events.filter((event) => event.days.includes(dayIso)).map((event) => {
+  return events.filter((event) => event.days.includes(dayIso)).map((shown) => {
+    const event = shown.links?.[dayIso] ? { ...shown, url: shown.links[dayIso] } : shown;
     const { time, end_time: end } = event.times?.[dayIso] ?? {};
     return CLOCK.test(time ?? "") ? { ...event, time, end_time: CLOCK.test(end ?? "") ? end : null } : event;
   });

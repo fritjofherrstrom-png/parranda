@@ -143,7 +143,7 @@ function entryOf({ event, source, point, off = false, state = null, checked_at: 
     off, state, checked_at: checkedAt, doubted,
     times: days.map((date) => ({ date, time: event.clocks?.[date]?.time || time, end_time: event.clocks?.[date] ? event.clocks[date].end_time : event.end_time })),
     sessions: event.dates || [event.starts_on], starts_on: event.starts_on, ends_on: event.dates?.at(-1) || event.ends_on,
-    shows: source.shows || null, url: event.url, price: event.price, categories: event.categories, year_inferred: event.year_inferred,
+    shows: source.shows || null, url: event.url, links: Object.fromEntries(days.map((date) => [date, event.links?.[date] || event.url])), price: event.price, categories: event.categories, year_inferred: event.year_inferred,
     houseKey: nameKey(source.label), rank: LINK_RANK[source.kind] ?? 2, sources: [{ label: source.label, url: event.url, key: source.key, page: pageOf(event.url), host: new URL(event.url).hostname }],
   };
 }
@@ -159,7 +159,7 @@ function join(a, b) {
   // One page, two cards: the shorter name is the one without the dates in it.
   const { title, key, tokens } = pageOf(first.url) === pageOf(second.url) && first.key.startsWith(second.key) ? second : first;
   return {
-    ...first, title, key, tokens, venue: first.venue || second.venue, venueKey: first.venueKey || second.venueKey, address: first.address || second.address,
+    ...first, title, key, tokens, links: { ...second.links, ...first.links }, venue: first.venue || second.venue, venueKey: first.venueKey || second.venueKey, address: first.address || second.address,
     point: first.point || second.point, shows: first.shows || second.shows, time: first.time || second.time, price: first.price || second.price,
     days, daySet: new Set(days), times: [first, second].flatMap((entry) => entry.times).filter(({ date }) => days.includes(date)),
     running: dated.every((entry) => entry.running), sessions: [...new Set(dated.flatMap((entry) => entry.sessions))].sort(),
@@ -183,7 +183,8 @@ function clockTimes(times, days) {
   const first = [...byDay].map(([date, clocks]) => [date, [...clocks].sort(([a], [b]) => a.localeCompare(b))[0]]).filter(([, clock]) => clock);
   if (!first.length) return { time: null, end_time: null, times: null };
   const [, [time, end]] = first[0];
-  if (first.some(([, clock]) => clock[0] !== time)) {
+  // "19:30" of Wednesday is not the hour of a Tuesday that has none.
+  if (first.length < byDay.size || first.some(([, clock]) => clock[0] !== time)) {
     return { time: null, end_time: null, times: Object.fromEntries(first.map(([date, clock]) => [date, { time: clock[0], end_time: clock[1] }])) };
   }
   return { time, end_time: first.every(([, clock]) => clock[1] === end) ? end : null, times: null };
@@ -270,6 +271,20 @@ function joinSameHour(entries) {
   return [...new Set(entries.map(now))];
 }
 
+/** A seller has a page for every evening: the first day's is the event's, and `links` the others' when they differ. */
+function linksOf(links, days, url) {
+  const own = days.map((day) => [day, links?.[day] || url]), first = own[0]?.[1] || url;
+  return { url: first, links: own.some(([, link]) => link !== first) ? Object.fromEntries(own) : null };
+}
+
+/** The same event within fewer days: its days, the clock those share and the page of each. */
+function withinDays(event, from, to) {
+  const days = event.days.filter((day) => from <= day && day <= to);
+  if (days.length === event.days.length) return event;
+  const slots = days.map((date) => ({ date, ...(event.times ? event.times[date] || { time: null } : { time: event.time, end_time: event.end_time }) }));
+  return { ...event, days, ...clockTimes(slots, days), ...linksOf(event.links, days, event.url) };
+}
+
 const stableId = (text) => createHash("sha1").update(text).digest("hex").slice(0, 16);
 
 function toAnswer(entry, origin) {
@@ -282,6 +297,8 @@ function toAnswer(entry, origin) {
   const times = entry.times.map((slot) => (slot.time === "00:00" && category !== "nightlife" ? { ...slot, time: null, end_time: null } : slot));
   const clocked = times.some(({ time }) => time);
   const running = entry.running || (category === "exhibition" ? !clocked || entry.sessions.length > LONG_RUN_SESSIONS : entry.sessions.length > LONG_RUN_SESSIONS && !entry.time);
+  // Another shop's link does not go under this one's name.
+  const host = (url) => new URL(url).host, links = Object.fromEntries(Object.entries(entry.links).filter(([, url]) => host(url) === host(entry.url)));
   const distance = entry.point ? Math.round(haversineKm(origin, entry.point) * 10) / 10 : null;
   return {
     span,
@@ -291,7 +308,7 @@ function toAnswer(entry, origin) {
       id: stableId(`${entry.key}|${entry.venueKey}`), title: entry.title, category, kind: running ? "running" : "dated", days_named: !entry.running,
       days: entry.days, starts_on: entry.starts_on, ends_on: running || entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(times, entry.days),
       venue: entry.venue, address: entry.address, lat: entry.point?.lat ?? null, lng: entry.point?.lng ?? null, distance_km: distance,
-      price: entry.price, url: entry.url, link_host: new URL(entry.url).hostname.replace(/^www\./, ""),
+      price: entry.price, ...linksOf(links, entry.days, entry.url), link_host: new URL(entry.url).hostname.replace(/^www\./, ""),
       tickets: ["sold_out", "few_left"].includes(entry.state) ? entry.state : null, checked_at: entry.checked_at ? new Date(entry.checked_at).toISOString() : null,
       source_label: entry.sources[0].label, sources: entry.sources.map(({ label, url }) => ({ label, url })), year_inferred: entry.year_inferred,
     },
@@ -326,4 +343,4 @@ function mergeListings(listings, { from, to, origin, cityNames = [], language = 
   });
 }
 
-module.exports = { mergeListings };
+module.exports = { mergeListings, withinDays };

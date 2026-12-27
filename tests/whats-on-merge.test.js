@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mergeListings } = require("../server/whats-on/merge");
+const { mergeListings, withinDays } = require("../server/whats-on/merge");
 
 const SOURCES = {
   venue: { key: "venue:hall", label: "The Hall", kind: "venue" }, feed: { key: "feed:x", label: "City feed", kind: "feed" },
@@ -85,6 +85,23 @@ test("two cards that lead to one page are one event, and a third source still jo
   const [emil] = merge([["Emil i Lönneberga Intiman 27 dec – 30 dec", "https://a.example.org/emil"], ["Emil i Lönneberga", "https://a.example.org/emil#main"]]
     .map(([title, url]) => listing("venue", { ...run, title, url })));
   assert.equal(emil.title, "Emil i Lönneberga");
+});
+
+test("an hour known for Wednesday is not said of a Tuesday without one", () => {
+  const [play] = merge([listing("venue", { title: "Happy New Lear", dates: ["2026-12-29", "2026-12-30", "2026-12-31"], clocks: { "2026-12-30": { time: "19:30", end_time: null }, "2026-12-31": { time: "19:30", end_time: null } } })]);
+  assert.deepEqual([play.time, Object.keys(play.times)], [null, ["2026-12-30", "2026-12-31"]]);
+  assert.deepEqual([withinDays(play, "2026-12-30", "2026-12-31").time, withinDays(play, "2026-12-29", "2026-12-29").time, withinDays(play, "2026-12-29", "2026-12-29").days], ["19:30", null, ["2026-12-29"]]);
+  assert.deepEqual(withinDays(play, "2027-01-01", "2027-01-02").days, []);
+});
+
+test("every evening has its own page at the seller, and another shop's is not lent to it", () => {
+  const evening = (day, more = {}) => listing("tickets", { title: "Aladdin", venue: "New Amsterdam Theatre", time: "19:00", starts_on: day, url: `https://tickets.example.org/aladdin-${day}`, ...more });
+  const [play] = merge([evening("2026-12-28"), evening("2026-12-30"), evening("2026-12-31")]);
+  assert.deepEqual([play.url, play.links["2026-12-31"]], ["https://tickets.example.org/aladdin-2026-12-28", "https://tickets.example.org/aladdin-2026-12-31"]);
+  const later = withinDays(play, "2026-12-30", "2026-12-31"), last = withinDays(play, "2026-12-31", "2026-12-31");
+  assert.deepEqual([later.url, last.url, last.links], ["https://tickets.example.org/aladdin-2026-12-30", "https://tickets.example.org/aladdin-2026-12-31", null]);
+  const [own] = merge([listing("venue", { title: "Aladdin", venue: "New Amsterdam Theatre", time: "19:00", dates: ["2026-12-28", "2026-12-30"], url: "https://theatre.example.org/aladdin" }), evening("2026-12-31")]);
+  assert.deepEqual([own.url, own.links], ["https://theatre.example.org/aladdin", null]);
 });
 
 test("days with different clocks say each day's own", () => {

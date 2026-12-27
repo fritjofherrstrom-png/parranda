@@ -22,6 +22,8 @@ export interface WhatsOnEvent {
   distance_km: number | null;
   price: string | null;
   url: string;
+  /** The page of each day, when a seller has one for every evening. */
+  links: Record<string, string> | null;
   link_host: string;
   source_label: string;
   sources: { label: string; url: string }[];
