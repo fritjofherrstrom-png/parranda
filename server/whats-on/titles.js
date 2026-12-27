@@ -77,6 +77,8 @@ const VENUE_LABELS = /^\s*(?:[《【［[(（]\s*)?(?:集合場所|会場|開催�
 // What a page's menu or a paragraph about the way there leaves in the field.
 const NO_HOUSE = /^\[\w+ |^the .{3,40} is held |skip to content|open menu|see event details|^contact us$|^kontakt$|^informacje$|^trwa pobieranie|^loading\W*$|^położenie na mapie$|^(?:show|view|see) (?:on )?(?:the )?map$|^visa (?:på )?karta|^[a-z0-9-]+\.(?:com|org|net|info|eu|se|no|dk|fi|is|de|at|ch|nl|be|fr|it|es|pt|cat|ie|uk|pl|cz|jp|za)$/i;
 const A_COUNT = /^\d{1,3} \p{Ll}{3,}$/u; // "18 ljudspår" are what an audio guide has
+// A showtime and subtitle format can slip into the place field on a film page.
+const SCREENING = /^(?:[01]?\d|2[0-3]):[0-5]\d\s+(?:OmU|OmeU|OmdU|OV|OF)$/i;
 const WAY_THERE = /^(\p{Lu}.{2,60}?) (?:is (?:located|situated|on level)|befindet sich|se encuentra|si trova|se trouve)(?!\p{L}).*$/u;
 // "Operahus" in a tourist office's list is a shelf, not the opera's name; "Operan" would be one.
 const ONLY_A_KIND = /^(?:experiences?|attractions?|operahus|teater|theat(?:er|re)|teatro|th[eé][aâ]tre|museum|mus[eé]e|museo|konserthus|konzerthaus|concert hall|kyrka|church|kirche|iglesia|[eé]glise|chiesa|restaurang(?:er)?|restaurants?|bars?|pubs?|galleri(?:er)?|galler(?:y|ies)|galerien?|galer[ií]a|arena|biograf(?:er)?|cinemas?|kino|nattklubb(?:ar)?|(?:night)?clubs?|park(?:er)?|parks|hotell?|hotels|b[aå]tturer|rundturer|boat tours?|sightseeing|attraktion(?:er)?|attractions?|sev[aä]rdhet(?:er)?|shopping|caf[eé]s?|venues?|event ?venues?|location|scen|bibliotek|library|bibliothek|various(?: venues| locations| places)?|lieux?|about|verschiedene orte|(?:flera|olika) platser|plusieurs lieux|varios lugares|luoghi vari)$/iu;
@@ -96,7 +98,7 @@ function readVenue(printed) {
   // "Konsert | Lilla salen" is what it is, then where.
   if (KIND.test(first)) return printed;
   const name = (first.trim().length >= 3 ? first : text).replace(WAY_THERE, "$1").replace(/[\s,、・|［[(（]+$/u, "").trim();
-  if (NO_HOUSE.test(name) || A_COUNT.test(name) || ONLY_A_KIND.test(name) || (name.length > LONG_FOR_A_HOUSE && (/^\p{Ll}/u.test(name) || name.split(/\s+/).length > 13))) return null;
+  if (NO_HOUSE.test(name) || A_COUNT.test(name) || SCREENING.test(name) || ONLY_A_KIND.test(name) || (name.length > LONG_FOR_A_HOUSE && (/^\p{Ll}/u.test(name) || name.split(/\s+/).length > 13))) return null;
   return (name.match(/[\p{L}\p{N}]/gu) || []).length >= 2 ? name : printed;
 }
 

@@ -90,7 +90,7 @@ const COMMON_IN_VENUES = new Set(("the des les del della det den der die das and
   "library bibliothek bibliotek biblioteket biblioteca bibliotheque bibliotheek kirjasto municipal municipale public opera national nacional nazionale " +
   "theatre theater teater teatern teatro teatre auditorium auditorio concert konzerthaus konserthus konserthuset hall halle sala salle salen saal salong salon " +
   "museum museu museo musee museet gallery galerie galleria galeria galleri centre center centro zentrum cultural culturel culturelle culturale kulturhus kulturhuset kulturhaus " +
-  "house park parken parque parc arena stadium club escola school ecole").split(" "));
+  "house park parken parque parc arena stadium club escola school ecole kino cinema biograf").split(" "));
 
 // One house under two names: every word of the shorter is in the longer, or
 // every word of it that tells one house from another.
@@ -129,11 +129,23 @@ const oneHour = (a, b) => a.times.some(({ date, time }) => time && b.times.some(
 
 const tellingWords = ({ tokens }) => [...tokens].filter((word) => word.length > 3 || !/[a-zа-яα-ω]/.test(word)).length;
 
+// Some cinemas also publish the same film page under a children's programme.
+function sharedScreeningPage(a, b) {
+  const left = new URL(a.url), right = new URL(b.url);
+  return left.pathname !== "/" && left.pathname === right.pathname && left.search === right.search &&
+    (left.hostname.endsWith(`.${right.hostname}`) || right.hostname.endsWith(`.${left.hostname}`));
+}
+
 function sameEvent(a, b) {
   if (!a.days.some((date) => b.daySet.has(date)) || !similarTitles(a, b)) return false;
   const km = a.point && b.point ? haversineKm(a.point, b.point) : null;
   if (a.venueKey && b.venueKey) {
     if (similarVenues(a, b)) return km === null || km <= SAME_HOUSE_KM || (a.key === b.key && km <= SAME_TOWN_KM && oneWeek(a, b));
+    // Neighbouring cinemas often have the same film at the same hour.
+    if (a.shows === "film" && b.shows === "film") {
+      return km !== null && km <= NEXT_DOOR_KM && a.key === b.key && sharedScreeningPage(a, b) &&
+        (oneHour(a, b) || hasNoHour(a) || hasNoHour(b));
+    }
     // One exhibition in the lists of a museum's two houses.
     if (a.key === b.key && a.running && b.running && a.starts_on === b.starts_on && a.ends_on === b.ends_on && km <= SAME_HOUSE_KM) return true;
     // "New Year's Eve" at two clubs in one street is two parties.
@@ -364,13 +376,17 @@ function toAnswer(entry, origin) {
   // Another shop's link does not go under this one's name.
   const host = (url) => new URL(url).host, links = Object.fromEntries(Object.entries(entry.links).filter(([, url]) => host(url) === host(entry.url)));
   const distance = entry.point ? Math.round(haversineKm(origin, entry.point) * 10) / 10 : null;
+  // Strip a repeated start only for display. It still distinguishes the
+  // cinema's separate ticket links and the corresponding choices in the day.
+  const clocks = clockTimes(times, entry.days);
+  const title = clocks.time && entry.title.startsWith(`${clocks.time} `) ? entry.title.slice(clocks.time.length).trim() : entry.title;
   return {
     span,
     vague: entry.running && entry.shortest > VAGUE_RUN_DAYS && !DAILY_FOR_LONG.has(category),
     low: isLowInterest(event), doubted: entry.doubted,
     event: {
-      id: stableId(`${entry.key}|${entry.venueKey}`), title: entry.title, category, kind: running ? "running" : "dated", days_named: !entry.running,
-      days: entry.days, starts_on: entry.starts_on, ends_on: running || entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clockTimes(times, entry.days),
+      id: stableId(`${entry.key}|${entry.venueKey}`), title, category, kind: running ? "running" : "dated", days_named: !entry.running,
+      days: entry.days, starts_on: entry.starts_on, ends_on: running || entry.ends_on > entry.starts_on ? entry.ends_on : null, ...clocks,
       venue: entry.venue, address: entry.address, lat: entry.point?.lat ?? null, lng: entry.point?.lng ?? null, distance_km: distance,
       price: entry.price, ...linksOf(links, entry.days, entry.url), link_host: new URL(entry.url).hostname.replace(/^www\./, ""),
       tickets: ["sold_out", "few_left"].includes(entry.state) ? entry.state : null, checked_at: entry.checked_at ? new Date(entry.checked_at).toISOString() : null,

@@ -492,6 +492,8 @@ function createWhatsOn({
    * The events a traveller has put in their day, as stops, from what this
    * server has read itself. One that is no longer found is left out: its page
    * may have gained a venue since, so its link and its title also find it.
+   * Screenings share film titles and pages across times and cinemas. Only
+   * the original choice id can identify one after a cancellation.
    */
   function chosen(input, { ids, date }) {
     const query = readQuery({ ...input, from: date, to: date });
@@ -501,10 +503,11 @@ function createWhatsOn({
     return ids.flatMap((id) => {
       const known = city.chosen?.[id];
       const event = events.find((row) => row.plan_id && choiceId(row.plan_id, date) === id) ||
-        (known && events.find((row) => row.plan_id && (row.url === known.url || fold(row.title) === fold(known.title)) && row.days.includes(date)));
+        (known && events.find((row) => row.plan_id && row.category !== "film" && row.days.includes(date) &&
+          (row.url === known.url || fold(row.title) === fold(known.title))));
       const stop = chosenStop(event, { id, date, timezone: city.timezone });
       if (!stop) return [];
-      if (!known) {
+      if (!known && event.category !== "film") {
         city.chosen = { ...Object.fromEntries(Object.entries(city.chosen || {}).filter(([old]) => old.slice(5, 15) >= todayIn(city)).slice(-200)), [id]: { url: event.url, title: event.title } };
         store.save(city, todayIn(city));
       }

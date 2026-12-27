@@ -28,8 +28,12 @@ const ROOM_WORD = /(^|\s)(scen[ea]?|stage|hall|salen?|salle|sala|saal|room|studi
 // room alone finds no house.
 const ONLY_A_ROOM = /^(?:(?:stora|lilla|nya|main|large|small|great|upper|lower|gro(?:ss|ß)e[rs]?|kleine[rs]?|grande|petite?|gran|grote|kleine|velky|maly) )?(?:scen(?:e|en)?|stage|hall|salen?|salle|sala|saal|sal|buhne|room|studio|foajen?|parkettfoyer|foyer|zaal|galerie|gallery|galleria|venue|haus|blackbox|black box|cafe|bar|plan|plats)(?: (?:\d{1,2}|[a-h]))?$/;
 
+// Folded labels such as "ホールＤ５" or "1º Andar" identify a room within a
+// building. Keep them with the host and out of city-wide map lookups.
+const INTERNAL_LOCATION = /^(?:ホール ?(?:[a-z]\d{0,2}|\d{1,2})|koncertsalen|konsertsalen|studiescenen|\d{1,2}(?:st|nd|rd|th) floor|ground floor|\d{1,2}o? andar|res do chao)$/u;
+const roomOnly = (key) => ONLY_A_ROOM.test(key) || INTERNAL_LOCATION.test(key);
 const nameKey = (value) => fold(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key) && !ONLY_A_ROOM.test(key);
+const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key) && !roomOnly(key);
 
 const isRoom = (name) => nameKey(name).includes(" ") && ROOM_WORD.test(nameKey(name));
 
@@ -152,7 +156,10 @@ function createVenueTable({ dir = null, city }) {
     }
     return null;
   }
-  const namePoint = (name) => pointOf(addresses, [`name:${nameKey(name)}`]);
+  function namePoint(name) {
+    const key = nameKey(name);
+    return roomOnly(key) ? null : pointOf(addresses, [`name:${key}`]);
+  }
   // "Zeitz MOCAA" is the one "Zeitz Museum of Contemporary Art Africa (MOCAA)".
   function housePoint(label) {
     const words = nameKey(label).split(" ");
@@ -173,9 +180,11 @@ function createVenueTable({ dir = null, city }) {
   function houseOf(event, source) {
     // "Performance | Main stage": the room comes last.
     const [, room = event.venue] = event.venue?.match(KIND_AND_ROOM) || [];
+    // An unresolved second place field may name a different building.
+    if (event.address && INTERNAL_LOCATION.test(nameKey(room))) return null;
     // "CAPITOL 2" is the second screen of the Capitol.
     const isNumbered = Boolean(room) && nameKey(room).replace(/ (?:\d{1,2}|[a-h])$/, "") === nameKey(source.label);
-    if (event.city || (room && !isNumbered && !ROOM.test(nameKey(room)) && !ONLY_A_ROOM.test(nameKey(room)))) return null;
+    if (event.city || (room && !isNumbered && !ROOM.test(nameKey(room)) && !roomOnly(nameKey(room)))) return null;
     const found = source.wide ? null : houseNamed(source.label) || (source.at ? { lat: source.at[0], lng: source.at[1] } : null);
     return found && { venue: room && !isNumbered ? `${source.label}, ${room}` : room || source.label, point: found };
   }

@@ -185,6 +185,25 @@ test("the big stage is the theatre's, not the amusement park's stage of the same
   assert.deepEqual(answer.events.map((row) => [row.title, row.venue, row.lat]).sort(), [["Aida", "Stora scenen, Operan", 55.43], ["Wicked", "Operan, Stora scenen", 55.43]]);
 });
 
+test("a screening time with a subtitle code cannot displace the cinema or change the start", async () => {
+  const url = "https://cinema.example/";
+  const pages = { [url]: page({ events: [event("Night Train", { time: "19:15", venue: "11:45 OmU", url: url + "night" })] }) };
+  const answer = await world({ pages, venues: [hall("Park Cinema", url, 55.43)] }).settled();
+  assert.deepEqual(answer.events.map(({ venue, time, lat }) => [venue, time, lat]), [["Park Cinema", "19:15", 55.43]]);
+});
+
+test("a numbered hall belongs to the mapped building that published the concert", async () => {
+  const url = "https://arts.example/";
+  const pages = { [url]: page({ events: [event("Spring Concert", { time: "18:00", venue: "ホールE1", url: url + "concert" })] }) };
+  const map = [{ tags: { name: "ホールE1" }, lat: 55.45, lon: 13.84 }, { tags: { name: "文化会館" }, lat: 55.43, lon: 13.82 }];
+  const state = world({ pages, map, directory: { places: [{ ...PLACE, calendars: [{ label: "文化会館", url }] }] } });
+  const [concert] = (await state.settled()).events;
+  assert.deepEqual([concert.venue, concert.lat, concert.lng], ["文化会館, ホールE1", 55.43, 13.82]);
+  const date = "2026-12-27";
+  const stops = state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${concert.plan_id}`], date });
+  assert.deepEqual(stops.map(({ lat, lng, time_window }) => [lat, lng, time_window.local_start]), [[55.43, 13.82, "18:00"]]);
+});
+
 test("three streets on one spot is a postcode, not a place", async () => {
   const at = (number, lat, lng) => event(`Play ${number} by somebody`, { venue: `Theatre ${"ABCD"[number]}`, address: `${number + 1} West ${40 + number}th Street`, lat, lng });
   const answer = await world({ directory: directory("https://town.example.org/"), pages: { "https://town.example.org/": page({ events: [at(0, 55.44, 13.81), at(1, 55.44, 13.81), at(2, 55.44, 13.81), at(3, 55.431, 13.822)] }) } }).settled();
@@ -456,6 +475,23 @@ test("the day plan finds what the week showed, by the same name", async () => {
   const [week] = (await state.settled()).events;
   const names = days.map((date) => state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${week.plan_id}`], date }).map((stop) => stop.time_window.local_start));
   assert.deepEqual([week.time, names], [null, [[], ["19:00"], ["19:00"]]]);
+});
+
+test("a missing screening cannot silently move a saved choice to another showing of the film", async () => {
+  const date = "2026-12-27", calendar = "https://town.example.org/calendar";
+  const show = (time) => event(`${time} Night Train (OmU)`, {
+    venue: "Palace Cinema", categories: ["Film"], lat: PLACE.lat, lng: PLACE.lng, time, url: `https://palace.example/tickets/${time}`,
+  });
+  const state = world({ directory: directory(calendar), pages: { [calendar]: page({ events: [show("15:15"), show("17:00")] }) } });
+  const first = (await state.settled()).events.find((row) => row.time === "15:15");
+  const chosen = () => state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${first.plan_id}`], date });
+  assert.deepEqual(chosen().map((stop) => stop.time_window.local_start), ["15:15"]);
+  state.pages[calendar] = page({ events: [{ ...show("15:15"), cancelled: true }, show("17:00")] });
+  state.now += 13 * HOUR;
+  await state.whatsOn.read(PLACE);
+  await state.quiet();
+  assert.deepEqual((await state.whatsOn.read(PLACE)).events.map((row) => row.time), ["17:00"]);
+  assert.deepEqual(chosen().map((stop) => stop.time_window.local_start), []);
 });
 
 test("a map nudged by a metre is the same question", async () => {
