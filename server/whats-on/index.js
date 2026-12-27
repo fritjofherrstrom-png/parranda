@@ -36,7 +36,7 @@ const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
 const CONTRACT = "whats_on_v1";
 const MAX_DAYS = 14;
-const MAX_ANSWER_EVENTS = 600;
+const MAX_ANSWER_EVENTS = 1_000;
 const CITIES_AT_ONCE = 2;
 const MAX_QUEUE = 8;
 const AHEAD_DAYS = 14;

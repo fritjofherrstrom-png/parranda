@@ -300,11 +300,11 @@ test("a page that cannot be read, and a city with nothing, end in an honest answ
   assert.deepEqual([nothing.status, nothing.total, nothing.sources], ["ready", 0, []]);
 });
 
-test("at most six hundred events are sent, the counts tell of all", async () => {
+test("at most a thousand events are sent, the counts tell of all", async () => {
   const calendar = "https://town.example.org/calendar";
-  const events = Array.from({ length: 700 }, (_, index) => event(`Concert number${index}`, { venue: `House number${index}` }));
+  const events = Array.from({ length: 1_100 }, (_, index) => event(`Concert number${index}`, { venue: `House number${index}` }));
   const answer = await world({ directory: directory(calendar), pages: { [calendar]: page({ events }) } }).settled();
-  assert.deepEqual([answer.events.length, answer.total, answer.counts], [600, 700, { music: 700 }]);
+  assert.deepEqual([answer.events.length, answer.total, answer.counts], [1_000, 1_100, { music: 1_100 }]);
 });
 
 test("what a calendar cancels or moves is not shown the old way after a refresh", async () => {

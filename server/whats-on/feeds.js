@@ -23,6 +23,7 @@ const { addDays, clock, day, daysBetween, localParts, plain, rawEvent } = requir
 const NEAR_KM = 25;
 const MAX_FEED_REQUESTS = 14;
 const MAX_FEED_EVENTS = 1_200;
+const NO_ANSWER = /^(?:unreachable|timeout|http_5\d\d)$/;
 const BERLIN_API = "https://api-v2.kulturdaten.berlin/api";
 
 const query = (address, params) => `${address}?${new URLSearchParams(params)}`;
@@ -367,7 +368,10 @@ async function readFeed(feed, q, { get, signal, memory = {}, onPage = () => {} }
   const readBody = async (address) => {
     if (requests >= (feed.max_requests || MAX_FEED_REQUESTS)) return null;
     requests += 1;
-    const reply = await get(address, { signal, accept: "application/json, application/xml;q=0.9, */*;q=0.5" });
+    const ask = () => get(address, { signal, accept: "application/json, application/xml;q=0.9, */*;q=0.5" });
+    let reply = await ask();
+    // One line that breaks on page eleven must not cost the rest of the week.
+    if (NO_ANSWER.test(reply.reason || "") && !signal?.aborted) reply = await ask();
     if (reply.status !== "ok") { failure = reply; return null; }
     answered = true;
     return reply.body;
@@ -399,6 +403,8 @@ async function readFeed(feed, q, { get, signal, memory = {}, onPage = () => {} }
     }
     cut ||= Boolean(address);
   }
+  // Half a list is read again with the next pages, not in half a day.
+  more ||= cut && events.length > 0 && NO_ANSWER.test(failure?.reason || "");
   return { status: events.length ? "ok" : answered && !failure ? "empty" : failure?.status || "empty", reason: failure?.reason || null, complete: !failure && !more && !cut, more, events: gathered() };
 }
 

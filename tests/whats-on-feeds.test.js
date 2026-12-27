@@ -133,6 +133,22 @@ test("a city with more than a thousand rows is read to its last day, and a show'
   assert.deepEqual([events.length, complete, events[0].dates, events[0].links["2026-12-31"]], [1, true, ["2026-12-26", "2026-12-28", "2026-12-31"], "https://www.ticketmaster.com/aladdin-2026-12-31"]);
 });
 
+test("a page that does not answer is asked once more, and half a list is not taken for the whole", async () => {
+  const tickets = feedsFor({ point: QUERY.point, timezone: QUERY.timezone, keys: { ticketmaster: "test-key" } }).find((row) => row.id === "ticketmaster");
+  const show = (name) => ({ name, url: `https://www.ticketmaster.com/${name}`, dates: { start: { localDate: "2026-12-28" } } });
+  const reading = async (fails) => {
+    let asked = 0;
+    const get = async (address) => {
+      const page = Number(new URL(address).searchParams.get("page") || 0);
+      if (page === 1 && (asked += 1) <= fails) return { status: "failed", reason: "unreachable" };
+      return { status: "ok", contentType: "application/json", body: JSON.stringify({ page: { size: 200, number: page, totalPages: 3 }, _embedded: { events: [show(`show-${page}`)] } }) };
+    };
+    const { events, complete, more } = await readFeed(tickets, QUERY, { get });
+    return [events.length, complete, more];
+  };
+  assert.deepEqual([await reading(1), await reading(2)], [[3, true, false], [1, false, true]]);
+});
+
 test("Ticketmaster is read only with a key, page by page, and never invents a clock", async () => {
   const place = { point: QUERY.point, timezone: QUERY.timezone };
   assert.equal(feedsFor(place).some((row) => row.id === "ticketmaster"), false);
