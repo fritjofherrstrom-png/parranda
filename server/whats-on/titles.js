@@ -54,7 +54,9 @@ const isShouted = (text) => /\p{Lu}{2}/u.test(text || "") && !/\p{Ll}/u.test(tex
 // Two words may be initials, unless the list shouts everything it prints.
 function calm(text, least = 3) {
   const words = text.match(/\p{L}[\p{L}'’]*/gu) || [];
-  if (words.length < least || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) || /\p{Ll}/u.test(text) || !/\p{Lu}/u.test(text)) return text;
+  // "THEATRE MOGADOR": words this long are no initials.
+  const areWords = words.length === 2 && words.every((word) => word.length >= 5 || SMALL.has(word.toLowerCase())) && words.some((word) => word.length >= 5);
+  if ((words.length < least && !areWords) || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) || /\p{Ll}/u.test(text) || !/\p{Lu}/u.test(text)) return text;
   let first = true;
   return text.replace(/[\p{L}\p{N}][\p{L}\p{N}'’.&/+]*/gu, (word, at) => {
     const starts = first || /[:|–—(!?."“«]\s*$/u.test(text.slice(0, at));
@@ -77,7 +79,7 @@ const NO_HOUSE = /^\[\w+ |^the .{3,40} is held |skip to content|open menu|see ev
 const A_COUNT = /^\d{1,3} \p{Ll}{3,}$/u; // "18 ljudspår" are what an audio guide has
 const WAY_THERE = /^(\p{Lu}.{2,60}?) (?:is (?:located|situated|on level)|befindet sich|se encuentra|si trova|se trouve)(?!\p{L}).*$/u;
 // "Operahus" in a tourist office's list is a shelf, not the opera's name; "Operan" would be one.
-const ONLY_A_KIND = /^(?:operahus|teater|theat(?:er|re)|teatro|th[eé][aâ]tre|museum|mus[eé]e|museo|konserthus|konzerthaus|concert hall|kyrka|church|kirche|iglesia|[eé]glise|chiesa|restaurang(?:er)?|restaurants?|bars?|pubs?|galleri(?:er)?|galler(?:y|ies)|galerien?|galer[ií]a|arena|biograf(?:er)?|cinemas?|kino|nattklubb(?:ar)?|(?:night)?clubs?|park(?:er)?|parks|hotell?|hotels|b[aå]tturer|rundturer|boat tours?|sightseeing|attraktion(?:er)?|attractions?|sev[aä]rdhet(?:er)?|shopping|caf[eé]s?|venues?|event ?venues?|location|scen|bibliotek|library|bibliothek|various(?: venues| locations| places)?|lieux?|about|verschiedene orte|(?:flera|olika) platser|plusieurs lieux|varios lugares|luoghi vari)$/iu;
+const ONLY_A_KIND = /^(?:experiences?|attractions?|operahus|teater|theat(?:er|re)|teatro|th[eé][aâ]tre|museum|mus[eé]e|museo|konserthus|konzerthaus|concert hall|kyrka|church|kirche|iglesia|[eé]glise|chiesa|restaurang(?:er)?|restaurants?|bars?|pubs?|galleri(?:er)?|galler(?:y|ies)|galerien?|galer[ií]a|arena|biograf(?:er)?|cinemas?|kino|nattklubb(?:ar)?|(?:night)?clubs?|park(?:er)?|parks|hotell?|hotels|b[aå]tturer|rundturer|boat tours?|sightseeing|attraktion(?:er)?|attractions?|sev[aä]rdhet(?:er)?|shopping|caf[eé]s?|venues?|event ?venues?|location|scen|bibliotek|library|bibliothek|various(?: venues| locations| places)?|lieux?|about|verschiedene orte|(?:flera|olika) platser|plusieurs lieux|varios lugares|luoghi vari)$/iu;
 const LONG_FOR_A_HOUSE = 70;
 
 /**

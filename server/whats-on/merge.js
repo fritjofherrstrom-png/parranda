@@ -303,6 +303,38 @@ function joinSameHour(entries) {
   return [...new Set(entries.map(now))];
 }
 
+/**
+ * "Six" and "Six: The Musical" in one theatre at seven are one show, also in one
+ * list: nothing else begins in that house then whose name holds all of its words.
+ */
+function joinNamedLonger(entries) {
+  const slots = new Map();
+  for (const entry of entries) {
+    entry.said = new Set(nameKey(String(entry.title).replace(/['’]/g, "")).split(" ").filter(Boolean));
+    for (const { date, time } of entry.times) if (time && entry.venueKey) {
+      const slot = `${date} ${time}`;
+      if (!slots.has(slot)) slots.set(slot, new Set());
+      slots.get(slot).add(entry);
+    }
+  }
+  const into = new Map();
+  const now = (entry) => { while (into.has(entry)) entry = into.get(entry); return entry; };
+  const holds = (one, other) => other.said.size > 0 && other.said.size <= one.said.size && [...other.said].every((word) => one.said.has(word));
+  for (const members of slots.values()) {
+    const at = [...members];
+    for (const [index, a] of at.entries()) for (const b of at.slice(index + 1)) {
+      const [one, other] = [now(a), now(b)];
+      if (one === other || !(holds(one, other) || holds(other, one))) continue;
+      if (one.point && other.point && haversineKm(one.point, other.point) > SAME_HOUSE_KM) continue;
+      if (one.venueKey !== other.venueKey && !((one.point && other.point) && similarVenues(one, other))) continue;
+      const whole = { ...join(one, other), said: one.said.size < other.said.size ? one.said : other.said };
+      into.set(one, whole);
+      into.set(other, whole);
+    }
+  }
+  return [...new Set(entries.map(now))];
+}
+
 /** A seller has a page for every evening: the first day's is the event's, and `links` the others' when they differ. */
 function linksOf(links, days, url) {
   const own = days.map((day) => [day, links?.[day] || url]), first = own[0]?.[1] || url;
@@ -365,7 +397,7 @@ function mergeListings(listings, { from, to, origin, cityNames = [], language = 
   const entries = listings.map((listing) => entryOf(listing, { from, to, towns, townWords, reading })).filter((entry) => entry.days.length);
   const notices = entries.filter((entry) => entry.off);
   const held = entries.filter((entry) => !entry.off).map((entry) => withoutDaysOff(entry, notices)).filter(Boolean);
-  const answers = joinSameHour(groupEntries(held)).map((entry) => toAnswer(entry, origin)).filter(({ vague }) => !vague);
+  const answers = joinNamedLonger(joinSameHour(groupEntries(held))).map((entry) => toAnswer(entry, origin)).filter(({ vague }) => !vague);
   answers.sort((a, b) => score(b) - score(a) || a.event.days[0].localeCompare(b.event.days[0]) || a.event.title.localeCompare(b.event.title));
   const seen = new Map();
   return answers.map(({ event }) => {

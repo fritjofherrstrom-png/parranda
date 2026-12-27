@@ -102,7 +102,7 @@ test("a film museum's year and maker leave the name, small words are small, and 
   assert.equal(readTitle("January 1, 2027 – January 2, 2027 Pop Off The New Year January 1, 2027 – January 2, 2027 Read more → January 1").title, "Pop Off The New Year");
   assert.deepEqual(["5pm: Yi Yi", "8.15pm: Paris, Texas", "Octopus - OCTOPUS - théâtre immersif", "Simsalabim! - Die Zaubershow - Die Zaubershow", "Trailer - Lemkin och Lauterpacht", "Trailer Park Boys", "9 to 5"].map((title) => readTitle(title).title), ["Yi Yi", "Paris, Texas", "Octopus - théâtre immersif", "Simsalabim! - Die Zaubershow", "Lemkin och Lauterpacht", "Trailer Park Boys", "9 to 5"]);
   assert.equal(readTitle("December 31, 1999 the play").title, "December 31, 1999 the play");
-  assert.deepEqual([readNames("POTTED POTTER", "THEATRE DU GYMNASE"), readNames("MONSIEUR FRAIZE", "Le Point Virgule")].map(({ title, venue }) => [title, venue]), [["Potted Potter", "Theatre du Gymnase"], ["MONSIEUR FRAIZE", "Le Point Virgule"]]);
+  assert.deepEqual([readNames("POTTED POTTER", "THEATRE DU GYMNASE"), readNames("MONSIEUR FRAIZE", "Le Point Virgule")].map(({ title, venue }) => [title, venue]), [["Potted Potter", "Theatre du Gymnase"], ["Monsieur Fraize", "Le Point Virgule"]]);
   assert.deepEqual(["Operahus", "Båtturer", "Operan", "Teatern", "Stora Teatern", "Berghain"].map(readVenue), [null, null, "Operan", "Teatern", "Stora Teatern", "Berghain"]);
   assert.deepEqual(["The Art Gallery is located on Level 3 and can be accessed by the lift", "0 BOOK YOUR PRIVATE PARTY WITH US! Skip to Content Open Menu", "Contact Us", "reproduir aquest contingut només es pot visualitzar des de la web del museu"].map(readVenue), ["The Art Gallery", null, null, null]);
   assert.equal(readAddress("Museumsplatz 1 1070 Wien T. +43-1-52189-0 office@museum.example"), "Museumsplatz 1 1070 Wien");
@@ -112,6 +112,7 @@ test("a film museum's year and maker leave the name, small words are small, and 
 });
 
 test("a house is its name, without label, postal address or slogan", () => {
+  assert.deepEqual(["THEATRE MOGADOR", "LE CONTRESCARPE", "MAAT MUSEU", "BNF", "VEGA", "Experiences"].map((venue) => readNames("Hamlet", venue).venue), ["Theatre Mogador", "Le Contrescarpe", "MAAT MUSEU", "BNF", "VEGA", null]);
   assert.equal(readVenue("Venue: Kulturhuset"), "Kulturhuset");
   assert.deepEqual(["18 ljudspår", "12 rue", "54 Below", "Loading Bay", "Loading...", "Trwa pobieranie", "· Galería Alarcón"].map(readVenue), [null, null, "54 Below", "Loading Bay", null, null, "Galería Alarcón"]);
   assert.deepEqual(["plan 4", "täglich, 10:00 – 19:00 Uhr", "s/n)", "Online", "Daily Street 4"].map(readAddress), [null, null, null, null, "Daily Street 4"]);

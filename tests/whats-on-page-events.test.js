@@ -155,7 +155,7 @@ test("a department store's coupons, postage and calendar squares are not somethi
 });
 
 test("showtimes, support groups and term courses are not something on", () => {
-  assert.deepEqual(["Showtimes →", "Now playing", "Premiär 5 mars", "AA- Rhinelander", "Corsi Bambini Monosettimanali", "Aarhus Festuge", "Premiär: Hamlet", "NaNa Live"].map(isEventName), [false, false, false, false, false, true, true, true]);
+  assert.deepEqual(["Closed", "VIP Bowling Lane Add On - Ripe - Not a Concert Ticket", "Closed Circuit", "Private Lives", "Showtimes →", "Now playing", "Premiär 5 mars", "AA- Rhinelander", "Corsi Bambini Monosettimanali", "Aarhus Festuge", "Premiär: Hamlet", "NaNa Live"].map(isEventName), [false, false, true, true, false, false, false, false, false, true, true, true]);
 });
 
 test("the link of a calendar square names the month the square leaves out", () => {

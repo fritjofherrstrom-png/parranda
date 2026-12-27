@@ -202,6 +202,14 @@ test("one show a seller writes under two names of the house is one, and two part
   assert.deepEqual(parties.map(({ venue }) => venue).sort(), ["Hell's Kitchen", "The Node"]);
 });
 
+test("one show under a longer and a shorter name, in one house at one hour, is one", () => {
+  const at = (title, time, fields = {}) => listing("tickets", { title, time, venue: "Lena Horne Theatre", url: `https://tickets.example.org/${encodeURIComponent(title)}`, ...fields }, { lat: 45.76, lng: 4.83 });
+  assert.deepEqual(merge([at("Six", "19:00"), at("Six: The Musical", "19:00"), at("August Wilson's Seven Guitars", "20:00"), at("August Wilsons Seven Guitars", "20:00")]).map(({ title }) => title).sort(), ["August Wilson's Seven Guitars", "Six"]);
+  assert.equal(merge([at("Six", "19:00"), at("Six: The Musical", "21:00")]).length, 2, "at another hour it may be another show");
+  assert.equal(merge([at("Six", "19:00"), at("Sixteen Candles", "19:00")]).length, 2);
+  assert.equal(merge([at("Six", "19:00"), listing("tickets", { title: "Six: The Musical", time: "19:00", venue: "Belasco Theatre", url: "https://tickets.example.org/b" }, { lat: 45.7601, lng: 4.83 })]).length, 2);
+});
+
 test("a list that names the house knows better than whose site it was read on", () => {
   const show = { title: "Wilhelm Kåge och Shoji Hamada", starts_on: "2026-04-23", ends_on: "2027-01-10" };
   const rows = merge([
