@@ -27,6 +27,8 @@ const EMPTY_COUNT_MS = 6 * 60 * 60 * 1000;
 // A site that did not answer says nothing about what is on: it is asked again soon.
 const isPassing = ({ status, reason }) => status === "failed" && /^(?:timeout|unreachable|http_5\d\d)$/.test(reason || "");
 const MAX_REMEMBERED_PAGES = 4;
+// A site that turned out to be another town's is not asked again for a while.
+const ELSEWHERE_MS = 60 * 24 * 60 * 60 * 1000;
 
 // How soon a page is read, and how many further pages of the same calendar.
 const TURN = { directory: { order: 0, hops: 8 }, tourism: { order: 1, hops: 3 }, place: { order: 1, hops: 3 }, venue: { order: 2, hops: 2 } };
@@ -120,6 +122,8 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
       if (open.has(source) || resting(source, now()) || readLately(source, window, now())) return;
       const { hops } = TURN[source.kind];
       const good = source.pages.filter((url) => enqueue(source, { url, role: "calendar", hops, order, remembered: true }));
+      // Read before anyone asked where the site says it is.
+      if (good.length && source.kind === "venue" && !source.here) enqueue(source, { url: source.url, role: "address", hops: 0, order: order - 0.1 });
       if (!good.length) enqueue(source, { url: source.url, role: source.kind === "directory" ? "calendar" : "home", hops, order });
     }
 
@@ -134,7 +138,21 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         if (job.remembered) forget(job);
         return;
       }
-      const result = await readPage({ url: reply.url, body: reply.body, contentType: reply.contentType, language: city.language, timezone: city.timezone, today });
+      // The map and Wikidata keep the address of a house that has moved, closed
+      // or lent its name: its own first page says which town it is in.
+      const asksWhere = source.kind === "venue" && !source.here && ["home", "address"].includes(job.role);
+      const result = await readPage({
+        url: reply.url, body: reply.body, contentType: reply.contentType, language: city.language, timezone: city.timezone, today,
+        ...(asksWhere ? { city: { ...point, names: city.names } } : {}),
+      });
+      if (result.elsewhere) {
+        Object.assign(source, { events: [], pages: [], rest_until: now() + ELSEWHERE_MS });
+        Object.assign(state, { found: 0, failure: { status: "elsewhere", reason: result.elsewhere } });
+        city.revision += 1;
+        return;
+      }
+      if (asksWhere) source.here = true;
+      if (job.role === "address" || resting(source, now())) return;
       if (result.events.length) {
         state.found += result.events.length;
         lay(source, result.events, { calendar });
@@ -290,7 +308,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     const answered = [...touched].some((source) => ["ok", "empty"].includes(source.status));
     if (answered) {
       for (const source of touched) {
-        if (source.status === "ok") continue;
+        if (["ok", "elsewhere"].includes(source.status)) continue;
         if (isPassing(source)) unfinished = true;
         if (source.emptied_at && now() - source.emptied_at < EMPTY_COUNT_MS) continue;
         source.empties += 1;

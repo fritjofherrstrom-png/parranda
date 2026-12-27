@@ -237,7 +237,7 @@ test("a site in the directory is not read again as the place's own site or as a 
 
 test("what a house lists without a place, or in one of its rooms, is at the house", async () => {
   const calendar = "https://hall.example.org/program";
-  const events = [event("Quartet"), event("Trio", { venue: "Konsert | Lilla salen" }), event("On tour", { venue: "Unknown house" }), event("Away", { city: "Malmö" }), event("Duo", { venue: "Ystads gamla konserthus, YSTAD" })];
+  const events = [event("Quartet"), event("Trio", { venue: "Konsert | Lilla salen" }), event("On tour", { venue: "Unknown house" }), event("Away", { city: "Lillköping" }), event("Duo", { venue: "Ystads gamla konserthus, YSTAD" })];
   const own = { places: [{ name: "Ystad", country: "SE", lat: 55.43, lng: 13.82, radius_km: 15, language: "sv", calendars: [{ url: calendar, label: "Ystads Konserthus" }] }] };
   const map = [{ tags: { name: "Ystads gamla konserthus" }, lat: 55.431, lon: 13.821 }];
   const { events: found } = await world({ directory: own, pages: { [calendar]: page({ events }) }, map }).settled();
@@ -452,6 +452,53 @@ test("a house named for another town is there, and what the register calls a cin
   const answer = await whatsOn.read(PLACE);
   assert.deepEqual(titles(answer), ["Hemma", "Klubb", "The Blood Countess"]);
   assert.equal(answer.events.find(({ title }) => title === "The Blood Countess").category, "film");
+});
+
+test("a house whose own site says another town is left out, also when it was read before anyone asked", async () => {
+  const register = { places: async () => [], houses: async () => [["Natural History", "https://museum.example/"], ["The Barn", "https://barn.example/"]].map(([label, url]) => ({ url, label, shows: null, at: [55.43, 13.82] })) };
+  const asked = [];
+  const pages = {
+    "https://museum.example/": { calendars: ["https://museum.example/on"] }, "https://museum.example/on": { events: [event("Dinosaurs")] },
+    "https://barn.example/": { calendars: ["https://barn.example/on"] }, "https://barn.example/on": { events: [event("Barn dance")] },
+  };
+  let judging = false;
+  const state = world({ pages, register, readPage: ({ url, body, city }) => {
+    if (city) asked.push([url, city.names[0]]);
+    return { ...page(JSON.parse(body)), elsewhere: judging && city && url === "https://museum.example/" ? "london" : null };
+  } });
+  await state.settled();
+  await state.quiet();
+  assert.deepEqual(titles(await state.whatsOn.read(PLACE)), ["Barn dance", "Dinosaurs"]);
+  assert.deepEqual(asked.sort(), [["https://barn.example/", "Ystad"], ["https://museum.example/", "Ystad"]], "only a house's first page is asked, once");
+  judging = true;
+  const again = world({ pages, register, readPage: ({ url, body, city }) => ({ ...page(JSON.parse(body)), elsewhere: city && url === "https://museum.example/" ? "london" : null }) });
+  await again.settled();
+  await again.quiet();
+  const answer = await again.whatsOn.read(PLACE);
+  assert.deepEqual(titles(answer), ["Barn dance"]);
+  assert.equal(answer.sources.find(({ host }) => host === "museum.example").status, "elsewhere");
+  assert.ok(!again.asked.includes("https://museum.example/on"), "its calendar is not read");
+});
+
+test("a listing in another country, or in a club's house in another town, is not here", async () => {
+  const { settled } = world({
+    directory: directory("https://gallery.example/shows", "https://club.example/"),
+    pages: {
+      "https://gallery.example/shows": { events: [event("Black Bed", { venue: "MUNCH Oslo, Norway" }), event("Moon", { venue: "Galleri Norr, Ystad, Sweden" }), event("Light", { venue: "Norra huset, Sverige" })] },
+      "https://club.example/": { events: [event("Improv Glasgow", { venue: "Glasgow" }), event("Improv Ystad", { venue: "Ystad" }), event("Quiz", { venue: "Havanna" })] },
+    },
+  });
+  const answer = await settled({ ...PLACE, country: undefined });
+  assert.deepEqual(titles(answer), ["Improv Ystad", "Light", "Moon", "Quiz"]);
+  assert.equal(answer.events.find(({ title }) => title === "Improv Ystad").venue, null, "the town is not its house");
+});
+
+test("a house that only names itself all year, and hours in the address field, are not shown", async () => {
+  const { settled } = world({
+    directory: directory("https://museum.example/on"),
+    pages: { "https://museum.example/on": { events: [event("Town calendar", { ends_on: "2027-03-01" }), event("Fält", { ends_on: "2027-03-01", address: "täglich, 10:00 – 19:00 Uhr" })] } },
+  });
+  assert.deepEqual((await settled()).events.map(({ title, address }) => [title, address]), [["Fält", null]]);
 });
 
 test("a promoter found among the houses does not fill the day alone, a tourist office may", async () => {

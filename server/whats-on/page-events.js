@@ -2,6 +2,7 @@
 
 const { parse, parseFragment } = require("parse5");
 const { addDays, dateContext, daysBetween, findClocks, findDates, findMonth, fold, heldOn, isOnlyDay, isOnlyMonth, onHeldDays, readDateText, readOccasion, readStamp, weekdayOf, withoutSaleDays } = require("./event-dates");
+const { siteElsewhere } = require("./large-towns");
 
 // Reads the events of any calendar page without a model. Each layer gives the same
 // kind of event; they are merged so that the richest description of an event wins.
@@ -53,7 +54,7 @@ const sameSite = (left, right) => {
 };
 
 const NOT_TITLES = new RegExp(`^(?:${[
-  "(?:read|show|see|view|learn|find out|load|discover) (?:more|all|less|details?|event|dates?).*", "more(?: info(?:rmation)?| details| about.*)?", "(?:buy|get|book)(?: your)?(?: tickets?| now| here| online)?", "tickets?(?: & info| kaufen)?", "book(?:ing)?", "details?", "explore related.*", "related .*(?:images?|events?|articles?|exhibitions?)", "info(?:rmation)?", "sold out", "free(?: entry| admission)?", "share", "save", "add to calendar.*", "(?:event )?website", "calendar overview", "kalender(?:over(?:blik|sigt)|oversikt|ubersicht)", "arrangementer", "begivenheder", "forestillinger", "forestallningar", "utstallningar", "udstillinger", "konserter", "koncerter", "konzerte", "ausstellungen", "vorstellungen", "exhibitions?", "concerts", "performances", "screenings", "exposiciones", "conciertos", "expositions", "spectacles", "mostre", "spettacoli", "concerti", "register", "rsvp", "cancelled", "next", "prev(?:ious)?", "back", "close", "menu", "today", "all events?", "events?", "calendar", "map", "home", "contact",
+  "(?:read|show|see|view|learn|find out|load|discover) (?:more|all|less|details?|event|dates?).*", "more(?: info(?:rmation)?| details| about.*)?", "(?:buy|get|book)(?: your)?(?: tickets?| now| here| online)?", "tickets?(?: (?:&|and) info(?:rmation)?| kaufen)?", "book(?:ing)?", "details?", "explore related.*", "related .*(?:images?|events?|articles?|exhibitions?)", "info(?:rmation)?", "sold out", "free(?: entry| admission)?", "share", "save", "add to calendar.*", "(?:event )?website", "now (?:playing|showing|on)", "coming soon", "show ?times?(?: (?:and|&) tickets)?", "(?:full )?(?:live music )?listings", "calendar overview", "kalender(?:over(?:blik|sigt)|oversikt|ubersicht)", "arrangementer", "begivenheder", "forestillinger", "forestallningar", "utstallningar", "udstillinger", "konserter", "koncerter", "konzerte", "ausstellungen", "vorstellungen", "exhibitions?", "concerts", "performances", "screenings", "exposiciones", "conciertos", "expositions", "spectacles", "mostre", "spettacoli", "concerti", "register", "rsvp", "cancelled", "next", "prev(?:ious)?", "back", "close", "menu", "today", "all events?", "events?", "calendar", "map", "home", "contact",
   "(?:salong(?:en)?|saal|sala|salle|sal|screen|scen|zaal|auditorium|screening room)(?: ?[\\da-e]{1,2})?", "(?:bio|kino|biograf|cinema) ?\\d{1,2}", "las mer.*", "lank till .*", "driftinformation", "visa (?:mer|alla).*", "(?:kop )?biljett(?:er)?", "boka(?: nu| biljett(?:er)?)?", "mer info(?:rmation)?", "till (?:evenemanget|biljetter).*", "evenemang", "kalender", "slutsalt", "fullsatt", "(?:fatal|fa) (?:platser|biljetter) kvar", "(?:few|last|limited) tickets.*", "installt", "fri entre",
   "mehr(?: erfahren| lesen| infos?| dazu)?", "weiterlesen", "zur? (?:veranstaltung|ticket|web).*", "karten(?: kaufen)?", "ausverkauft", "veranstaltungen", "programm", "anmelden", "abgesagt",
   "(?:lire|voir|en savoir) (?:la suite|plus|tout).*", "en savoir \\+", "reserver", "billetterie", "acheter.*", "complet", "gratuit", "agenda",
@@ -79,7 +80,7 @@ const PRICE_ONLY = new RegExp(`^(?=.*\\d)(?=.*${CURRENCY})(?:(?:fra|fran|from|ab
 const TONGUE = "(?:dansk?|da|eng(?:elsk|lish|lisch|elska)?|en|svenska?|sv|swedish|norsk?|deutsche?|german|de|fransk?|french|francais|fr|spansk?|spanish|espanol|es|italiano?|original|orig|org|japanese|castellano|catala|portugues)";
 const SPEECH = "(?:tale|tekst(?:et)?|tal|text(?:ad|ning)?|undertext(?:er)?|sprache?|fassung|untertiteln?|subs?|subtitles?|subtitled|spoken|audio|version|ov|omu|omeu|omdu|vost(?:fr|f)?|legendado|legendada|dobrado|dobrada|dubbed|dublado|dublada)";
 const VERSION_ONLY = new RegExp(`^(?=.*(?<![a-z])${SPEECH}(?![a-z]))(?=.*(?<![a-z])(?:${TONGUE}|omu|omeu|omdu|vost(?:fr|f)?)(?![a-z]))(?:(?:${TONGUE}|${SPEECH}|mit|m|med|with|utan|uden|uten|no|ingen|[2-4]d|imax|atmos)(?![a-z])|[.,/|()&+·\\s-])+$`, "u");
-const ABOUT_ONE = /^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^(?:italiano|inglese|francese|english|francais|deutsch|espanol|versione originale|lingua originale)$|^(?:stagione|saison|season|temporada|spielzeit|sasong|saeson|sesong)(?: \p{L}+)? 20\d\d(?:[/–-]\d{2,4})?$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
+const ABOUT_ONE = /^open post by .*$|^(?:winter|summer|sommer|sommar|jul|weihnachts|christmas)[ -]?(?:pause|paus|break|uppehall|ferien|sperre)$|^(?:betriebsferien|spielfrei|ingen forestallning|no performance|relache|chiuso|private event|closed for a private event)$|^(?:©|\(c\) |(?:foto|photo|bild|image|billede|bilde)(?:graf|grafi|credit)?s?\s*[:©]).*$|^abo(?:nnement)?s? \d+$|^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^(?:italiano|inglese|francese|english|francais|deutsch|espanol|versione originale|lingua originale)$|^(?:stagione|saison|season|temporada|spielzeit|sasong|saeson|sesong)(?: \p{L}+)? 20\d\d(?:[/–-]\d{2,4})?$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
 const isAboutOne = text => { const plain = fold(text); return ABOUT_ONE.test(plain) || PRICE_ONLY.test(plain) || VERSION_ONLY.test(plain); };
 
 function isTitle(text) {
@@ -151,7 +152,9 @@ function readTree(html) {
     // Site builders name a field for their own filters and tests: fs-list-field="title".
     const words = wordsOf(`${attrs.class || ""} ${attrs.itemprop || ""} ${attrs["fs-list-field"] || attrs["fs-cmsfilter-field"] || attrs["fs-cmssort-field"] || attrs["data-testid"] || ""}`);
     // <html class="cookies-not-set"> tells the state of the page, not that all of it is a banner.
-    const skipped = hidden || SKIPPED.has(tag) || !["html", "body", "main"].includes(tag) && CONSENT.test(`${attrs.class || ""} ${attrs.id || ""}`);
+    // A panel that opens over the page: what a subscription holds, a booking form.
+    const popup = attrs.tabindex === "-1" && /(?:^|\s)(?:offcanvas|modal)(?:\s|$)/.test(attrs.class || "");
+    const skipped = hidden || popup || SKIPPED.has(tag) || !["html", "body", "main"].includes(tag) && CONSENT.test(`${attrs.class || ""} ${attrs.id || ""}`);
     const element = { tag, attrs, parent, words, index: page.elements.length, last: 0, from: page.runs.length, to: 0, kids: [], skipped };
     page.elements.push(element);
     if (parent) parent.kids.push(element);
@@ -965,7 +968,9 @@ function cardLink(page, { element, card, title, isShared = () => false }) {
   const links = page.links.filter(link => inside(link, card) && isPage(link) && !isShared(link) && !/^#/.test(link.attrs.href)
     && ![VENUE_CLASS, CATEGORY_CLASS].some(test => test.test(link.words)) && !/(?:facebook|twitter|x|instagram|google|pinterest|linkedin|whatsapp)\.com|maps\.|\.ics|ical=/i.test(absolute(link.attrs.href, page.url) || ""));
   // A ticket shop linked from the card is not where the event was read.
-  return (links.find(link => sameSite(absolute(link.attrs.href, page.url), page.url)) || (own && isPage(own) ? own : null))?.attrs.href || linkByName(page, title);
+  const here = links.filter(link => sameSite(absolute(link.attrs.href, page.url), page.url));
+  // The names on the bill come before the link to the evening itself.
+  return (here.find(link => !isPerson(pathOf(absolute(link.attrs.href, page.url)))) || here[0] || (own && isPage(own) ? own : null))?.attrs.href || linkByName(page, title);
 }
 
 // A card may print its place larger than its name: when the address spells the
@@ -1000,7 +1005,7 @@ function shareLinks(page, { members }) {
 const isList = (path, page) => path !== pathOf(page.url) && path.length > 1 && (pathOf(page.url).startsWith(path.replace(/\/?$/, "/")) || CALENDAR_CORE.test(fold(path.split("/").filter(Boolean).at(-1) || "")));
 const LODGING = /[?&]check-?in=/i;
 // The cast below a performance: a list of names with pages of their own.
-const PERSON_PATH = /\/(?:kuenstler(?:innen)?|kunstler(?:innen)?|artists?|artistes?|artistas?|artisti|people|persons?|personen|personer|cast|ensemble|besetzung|mitwirkende|medverkande|konstnarer|skadespelare|actors?|performers?|musicians?|musiker|interpretes?|composers?|komponister|speakers?|directors?|regisseure?|equipe|team)\/[^/]+/;
+const PERSON_PATH = /\/(?:acts?|kuenstler(?:innen)?|kunstler(?:innen)?|artists?|artistes?|artistas?|artisti|people|persons?|personen|personer|cast|ensemble|besetzung|mitwirkende|medverkande|konstnarer|skadespelare|actors?|performers?|musicians?|musiker|interpretes?|composers?|komponister|speakers?|directors?|regisseure?|equipe|team)\/[^/]+/;
 const isPerson = path => PERSON_PATH.test(fold(path));
 const isNews = path => (NEWS_PATH.test(path) || /\/20\d\d\/\d\d(?:\/\d\d)?\//.test(path)) && !EVENT_PATH.test(path);
 
@@ -1435,15 +1440,19 @@ function readBody({ url, body, contentType, language, timezone, today }) {
   return { page, layers: { json_ld: readJsonLd(page, own), embedded_json: readEmbedded(embeddedValues(page), page, own), cards: readCards(page, reading) }, next: nextLink(page) };
 }
 
-function readPageEvents({ url, body, contentType = "", language = null, timezone = null, today }) {
+// The words of a page as printed, its footer included: that is where a house says where it is.
+const printedText = body => body.replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+function readPageEvents({ url, body, contentType = "", language = null, timezone = null, today, city = null }) {
   const base = absolute(url, url);
-  if (!base) return { events: [], layer: null, next: null, calendars: [], feeds: [] };
+  if (!base) return { events: [], layer: null, next: null, calendars: [], feeds: [], elsewhere: null };
   const { page, layers, next = null } = readBody({ url: base, body, contentType, language, timezone, today });
   const events = withoutHeadings(withoutTranslations(joinOccurrences(mergeLayers(layers)), page)).map(event => upcoming(event, today)).filter(Boolean)
     .sort((a, b) => a.starts_on.localeCompare(b.starts_on) || (a.time || "").localeCompare(b.time || "") || a.title.localeCompare(b.title)).slice(0, MAX_EVENTS);
   const share = layer => events.filter(event => event.layer === layer).length;
   const layer = events.length ? LAYERS.reduce((best, name) => (share(name) > share(best) ? name : best)) : null;
-  return { events: events.map(publicEvent), layer, next, calendars: calendarLinks(page), feeds: announcedFeeds(page) };
+  const elsewhere = city && /^\s*</.test(String(body)) ? siteElsewhere({ text: printedText(String(body)), html: String(body) }, city) : null;
+  return { events: events.map(publicEvent), layer, next, calendars: calendarLinks(page), feeds: announcedFeeds(page), elsewhere };
 }
 
 module.exports = {

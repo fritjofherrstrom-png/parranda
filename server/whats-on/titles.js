@@ -41,8 +41,8 @@ function alike(text) {
   return [...text].map((sign) => { const plain = fold(sign); return plain.length === sign.length ? plain : sign.toLowerCase().length === sign.length ? sign.toLowerCase() : sign; }).join("");
 }
 
-const KEEP_CAPITALS = /^(?:[IVXLCDM]+|DJS?|MC|VIP|NYE|NYC|UK|USA|US|EU|TV|FM|AM|PM|EP|LP|CD|DVD|LED|XXL|XL|VR|AI|BBC|ABBA|AC\/DC|LGBTQ?\+?|LGBTQIA\+?|BYOB|RSVP|Q&A|A\/V|3D|4DX|IMAX|THX|HD|4K|SK|FC|IF|IK|BK|HK|FF|AB|GMBH|E\.?V\.?)$/;
-const SMALL = new Set("a an and at by for from in of on or the to with vs och i på med av för till en ett und mit von der die das im am zu et de du des la le les aux au en pour avec y del los las el con para por e do da dos das na no em com di il lo gli del della".split(" "));
+const KEEP_CAPITALS = /^(?:(?!(?:DI|MI|CI|LI|MIX|DIM|CIVIL|VIVID|LIVID)$)[IVXLCDM]+|DJS?|MC|VIP|NYE|NYC|UK|USA|US|EU|TV|FM|AM|PM|EP|LP|CD|DVD|LED|XXL|XL|VR|AI|BBC|ABBA|AC\/DC|LGBTQ?\+?|LGBTQIA\+?|BYOB|RSVP|Q&A|A\/V|3D|4DX|IMAX|THX|HD|4K|SK|FC|IF|IK|BK|HK|FF|AB|GMBH|E\.?V\.?)$/;
+const SMALL = new Set("a al an and at by for from in of on or the to with vs och i på med av för till en ett und mit von der die das im am zu et de du des la le les aux au en pour avec y del los las el con para por e do da dos das na no em com di il lo gli del della".split(" "));
 
 // A name shouted from the first letter to the last is written as names are.
 function calm(text) {
@@ -93,6 +93,15 @@ function readTitle(printed) {
   return found;
 }
 
+// "Monkey Business 1931, Norman Z. McLeod" is how a film museum writes a film.
+const FILM_AND_MAKER = /^(\P{Nd}.{1,80}?) ((?:19|20)\d\d), (?:\p{Lu}[\p{L}.'’-]*(?: |$|, )){2,6}(?:[Dd]avor: .*|(?:\+|with|mit) .*)?$/u;
+
+/** An address, unless hours or a telephone stand in its field. */
+function readAddress(printed) {
+  if (!printed) return null;
+  return /\d{1,2}[:.]\d\d\s*(?:uhr\s*)?(?:[–—-]|bis|to|a|al|till)\s*\d{1,2}[:.]\d\d|\d{1,2}[:.]\d\d\s*uhr|^\s*(?:t(?:el)?\.?|phone|telefon)?\s*[:.]?\s*\+?\d[\d\s/()-]{6,}/iu.test(printed) && !/^\s*\d{1,5}\s+\p{L}/u.test(printed) ? null : printed;
+}
+
 function cleaned(printed) {
   // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
   let text = String(printed || "").trim().replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "");
@@ -109,8 +118,9 @@ function cleaned(printed) {
     if (said !== "open") state = ["moved", "called_off"].includes(state) ? state : said || state;
     text = rest;
   }
-  const title = calm(trimmed(text));
+  const film = FILM_AND_MAKER.exec(trimmed(text));
+  const title = calm(film && Number(film[2]) < new Date().getFullYear() ? `${film[1]} (${film[2]})` : trimmed(text));
   return { title: title || String(printed || "").trim(), state };
 }
 
-module.exports = { readTitle, readVenue };
+module.exports = { readAddress, readTitle, readVenue };

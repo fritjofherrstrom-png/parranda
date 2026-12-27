@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { readOwnPage, withOwnPage } = require("../server/whats-on/own-page");
 const { rawEvent } = require("../server/whats-on/raw-event");
-const { readTitle, readVenue } = require("../server/whats-on/titles");
+const { readAddress, readTitle, readVenue } = require("../server/whats-on/titles");
 const { categoryOf } = require("../server/whats-on/categories");
 const { addressKey, createVenueTable } = require("../server/whats-on/venues");
 const { createDetails } = require("../server/whats-on/details");
@@ -66,6 +66,15 @@ test("what a ticket seller writes into a name leaves it and becomes a fact", () 
   assert.equal(readTitle("11:00 - 17:00 Heimili Ingibjargar").title, "Heimili Ingibjargar");
   assert.equal(readTitle("19:30 | Swan Lake").title, "Swan Lake");
   assert.equal(readTitle("9:30 Club Night").title, "9:30 Club Night");
+});
+
+test("a film museum's year and maker leave the name, small words are small, and hours are no address", () => {
+  assert.equal(readTitle("Monkey Business 1931, Norman Z. McLeod").title, "Monkey Business (1931)");
+  assert.equal(readTitle("Before Sunrise 1995, Richard Linklater Davor: Oidhche Sheanchais 1935, Robert Flaherty").title, "Before Sunrise (1995)");
+  assert.equal(readTitle("Blade Runner 2049, Denis Villeneuve").title, "Blade Runner 2049, Denis Villeneuve");
+  assert.equal(readTitle("CONCERTO DI CAPODANNO").title, "Concerto di Capodanno");
+  assert.equal(readTitle("HENRY VIII OPENS HERE").title, "Henry VIII Opens Here");
+  assert.deepEqual(["Di – So, 10:00 – 18:00 Uhr", "01/521 10 Montag bis Donnerstag", "Lothringerstraße 20, 1030, Wien", "2 Rutland Place", "08012 Barcelona", null].map(readAddress), [null, null, "Lothringerstraße 20, 1030, Wien", "2 Rutland Place", "08012 Barcelona", null]);
 });
 
 test("a house is its name, without label, postal address or slogan", () => {

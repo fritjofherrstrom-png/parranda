@@ -142,6 +142,13 @@ test('previous language-biased cache verdict cannot answer the corrected primary
   assert.deepEqual(await restarted('Brussel', { language: 'nl' }), corrected, 'the corrected decision survives restart');
 });
 
+test('what a country calls its own city is that city’s name, whatever the map titles it', async () => {
+  const within = (row, code) => ({ ...row, address: { ...row.address, country: code, country_code: code } });
+  const capital = within(city(140, 'Edinburgh', { name: 'City of Edinburgh', 'name:en': 'Edinburgh', 'name:sv': 'Edinburgh' }, .78, 55.95, -3.19), 'gb');
+  const town = within(city(141, 'Edinburgh', { name: 'Edinburgh' }, .45, 39.35, -85.97), 'us');
+  for (const language of ['en', 'sv', 'de']) assert.deepEqual((await intake('Edinburgh', [town, capital], language)).anchor, { lat: 55.95, lng: -3.19 }, language);
+});
+
 test('a place by its whole name in the town the reader named is found, however little known', async () => {
   const row = (id, name, town, lat) => ({
     name, namedetails: { name }, display_name: `${name}, 103, Alcântara, ${town}, Portugal`, lat: String(lat), lon: '-9.178', importance: .0001,

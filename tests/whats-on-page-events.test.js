@@ -370,7 +370,7 @@ test("datedUrl uses only what the page or its interface shows", () => {
 });
 
 test("broken or empty input gives an empty answer", () => {
-  const nothing = { events: [], layer: null, next: null, calendars: [], feeds: [] };
+  const nothing = { events: [], layer: null, next: null, calendars: [], feeds: [], elsewhere: null };
   assert.deepEqual(read(""), nothing);
   assert.deepEqual(read(null), nothing);
   assert.deepEqual(read("{broken", { contentType: "application/json" }), nothing);
@@ -469,4 +469,29 @@ test("the calendar is found behind a long note, in the site's one language, and 
   assert.deepEqual(calendars([["/sv/besok/", "Besök"], ["/sv/event/", "Event"], ["/en/event/", "Event"], ["/sv/mat/", "Mat"]]), ["https://venue.example/sv/event/"]);
   assert.deepEqual(calendars([["/aktuelt", "Det sker"], ["/om", "Om"]]), ["https://venue.example/aktuelt"]);
   assert.deepEqual(calendars([["/filmprogram/", "Film"]]), ["https://venue.example/filmprogram/"]);
+});
+
+test("a photo's credit and what a subscription holds are not events", () => {
+  const { events } = read(`<html lang="de"><body>
+    <div class="card"><a href="/e/fuehrung"><figure><img src="a.jpg"><figcaption>© Niko Havranek</figcaption></figure></a><a href="/e/fuehrung"><h3>Guided Tour in English</h3><p>27.12.2026, 14:00 Uhr</p></a></div>
+    <div class="card"><a href="/e/schimmer"><figure><img src="b.jpg"><figcaption>Foto: Alek Kawka</figcaption></figure></a><a href="/e/schimmer"><h3>Schimmer</h3><p>28.12.2026, 16:00 Uhr</p></a></div>
+    <div class="card"><a href="/e/faust"><h3>La Damnation de Faust</h3><p>29.12.2026, 19:00 Uhr</p></a><button>Abo 24</button>
+      <div class="offcanvas offcanvas-end" tabindex="-1"><h5>Abo 24</h5><table><tr><td>21. September 2027</td><td><a href="/e/tannhaeuser">Tannhäuser</a></td></tr></table></div></div>
+  </body></html>`);
+  assert.deepEqual(events.map(({ title, starts_on: day, time }) => [title, day, time]), [["Guided Tour in English", "2026-12-27", "14:00"], ["Schimmer", "2026-12-28", "16:00"], ["La Damnation de Faust", "2026-12-29", "19:00"]]);
+});
+
+test("an evening is its own name and link, not the names on its bill", () => {
+  const card = (town, name, day, acts) => `<article class="card"><span class="venue-pill">${town}</span><h3>${name}</h3><time datetime="2026-12-${day}T20:00:00">${day} Dec 2026</time><p>Starts: 20:00 - 22:05</p>
+    <ul aria-label="Performing acts">${acts.map((act) => `<li><a href="/acts/${act.toLowerCase().replace(/ /g, "-")}">${act}</a></li>`).join("")}</ul>
+    <a href="/performance/${day}/${name.toLowerCase().replace(/ /g, "-")}/${town.toLowerCase()}">Tickets and Info</a></article>`;
+  const { events } = read(`<html lang="en"><body>${card("Edinburgh", "Hogmanay Special", 27, ["Bruce Devlin", "Robin Grainger", "Stu Murphy"])}${card("Glasgow", "Improv Show", 28, ["Jo Caulfield", "Ray Bradshaw"])}${card("Edinburgh", "Best of Scottish", 29, ["Susan Morrison", "Jay Lafferty"])}</body></html>`);
+  assert.deepEqual(events.map(({ title, venue, time, url }) => [title, venue, time, new URL(url).pathname]), [
+    ["Hogmanay Special", "Edinburgh", "20:00", "/performance/27/hogmanay-special/edinburgh"], ["Improv Show", "Glasgow", "20:00", "/performance/28/improv-show/glasgow"], ["Best of Scottish", "Edinburgh", "20:00", "/performance/29/best-of-scottish/edinburgh"]]);
+});
+
+test("a page says which town it is in only when asked, footer included", () => {
+  const body = `<html><body><h1>The Jam House</h1><p>Birmingham's home of live music</p><footer>3-5 St Pauls Square, Birmingham, B3 1QU</footer></body></html>`;
+  assert.equal(read(body).elsewhere, null);
+  assert.equal(read(body, { city: { lat: 55.95, lng: -3.19, names: ["Edinburgh"] } }).elsewhere, "birmingham");
 });

@@ -83,6 +83,10 @@ const AMBIGUITY_MARGIN = 0.1;
 // language is spoken is still asked about.
 const WORLD_CITY_IMPORTANCE = 0.7;
 const WORLD_CITY_LEAD = 0.3;
+// Spoken in so many countries that one we know nothing about may be another.
+const FAR_SPOKEN = new Set(["en", "es", "fr", "pt", "ar"]);
+const spokenAt = (candidate) => (discoveryLocaleForCountryCode(candidate.admin_context?.country_code)?.language_hints || [])
+  .map((hint) => hint.split("-")[0]);
 
 function clampInt(value, min, max, fallback) {
   const n = Number(value);
@@ -407,15 +411,18 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
     // Popularity cannot settle competing exact identities when the leader
     // matches only a translated name. This also applies when every competing
     // match is translated; no language is evidence of which place was meant.
+    // What its own country calls it is its own name too: the map has "City of
+    // Edinburgh", and Scotland says Edinburgh.
     const ownName = candidate => matchesGeographicQuery({ ...candidate,
-      matching_names: candidate.own_names || [],
+      matching_names: [...(candidate.own_names || []), ...spokenAt(candidate).map((language) => candidate.names_by_language?.[language]).filter(Boolean)],
     }, query);
     const readersLanguage = String(context.language || "").slice(0, 2);
     const worldCity = leader.names_by_language?.[readersLanguage] === normalizedQuery &&
       leader.spatial_scope?.kind === "settlement" && leader.importance >= WORLD_CITY_IMPORTANCE &&
-      identities.slice(1).every(({ importance, admin_context: where }) => {
-        const spoken = discoveryLocaleForCountryCode(where?.country_code)?.language_hints || [];
-        return leader.importance - importance >= WORLD_CITY_LEAD && spoken.length > 0 && !spoken.some((hint) => hint.startsWith(readersLanguage));
+      identities.slice(1).every((rival) => {
+        const spoken = spokenAt(rival);
+        return leader.importance - rival.importance >= WORLD_CITY_LEAD &&
+          (spoken.length ? !spoken.includes(readersLanguage) : Boolean(rival.admin_context?.country_code) && !FAR_SPOKEN.has(readersLanguage));
       });
     const translatedLeader = !String(query).includes(",") && !ownName(leader) &&
       identities.length > 1 && !worldCity;
@@ -598,7 +605,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v11",
+    namespace: "place-resolver-nominatim-v12",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,

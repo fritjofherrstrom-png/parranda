@@ -21,6 +21,7 @@ const { categoryOf, fold, isUsable } = require("./categories");
 const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
 const { PLACES, REST, createDetails, pageOf } = require("./details");
+const { countryAround, largeTown, otherCountry } = require("./large-towns");
 const { mergeListings } = require("./merge");
 const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
@@ -28,7 +29,7 @@ const { createPageReader } = require("./page-reader");
 const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
 const { createAddressMap, createMapService, createVenueMap, createWikidata } = require("./sources");
-const { readTitle, readVenue } = require("./titles");
+const { readAddress, readTitle, readVenue } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
 const CONTRACT = "whats_on_v1";
@@ -242,6 +243,7 @@ function createWhatsOn({
   // The world's large cities as the time zones name them, and the directory's.
   const zoneCities = new Map(Intl.supportedValuesOf("timeZone").filter((zone) => zone.split("/").length === 2).map((zone) => [nameKey(zone.split("/")[1]), zone]));
   const directoryCities = Map.groupBy(directory.places, ({ name }) => nameKey(name));
+  const countryOf = (city) => (city.country ||= countryAround(city));
 
   /**
    * Where a stated town is: { here } for the city itself, also as "København K",
@@ -258,6 +260,8 @@ function createWhatsOn({
       const near = places?.find((place) => haversineKm(place, city) <= NEAR_SMALL_PLACE_KM);
       if (near) return { point: near };
       if (places || (zoneCities.has(key) && zoneCities.get(key) !== city.timezone)) return { far: true };
+      const large = largeTown(key, city);
+      if (large) return haversineKm(large, city) <= NEAR_SMALL_PLACE_KM ? { point: large } : { far: true };
     }
     return null;
   }
@@ -267,7 +271,10 @@ function createWhatsOn({
   function townOf(event, area) {
     if (event.city) return townNamed(event.city, area) || { here: isRoom(event.city) };
     // "Musikhuset Aarhus", on the page of a Copenhagen theatre that is on tour.
-    const parts = [...String(event.venue || "").split(",").slice(1), String(event.venue || "").match(HOUSE_OF_TOWN)?.[1] || ""];
+    const [house, ...after] = String(event.venue || "").split(",");
+    const parts = [...after, house.match(HOUSE_OF_TOWN)?.[1] || ""];
+    // "MUNCH Oslo, Norway" is on a Viennese gallery's list of what its artists do.
+    if (parts.length > 1 && otherCountry(after.at(-1), countryOf(area.city)) && !parts.some((part) => townNamed(part, area)?.here)) return { far: true };
     return parts.map((part) => townNamed(part.replace(/\d.*$/, ""), area)).find(Boolean) || { here: true };
   }
 
@@ -323,11 +330,17 @@ function createWhatsOn({
     const perSource = new Map();
     // "Blue Hall, BERLIN" is the Blue Hall to somebody in Berlin.
     const cityNames = new Set(city.names.map(fold));
-    const withoutCity = (venue) => (cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
+    // A club with houses in three towns writes only the town.
+    const isTown = (venue) => cityNames.has(fold(venue));
+    const withoutCity = (venue) => (isTown(venue) ? null : cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
     for (const source of Object.values(city.sources)) {
+      const inTowns = source.events.some(({ venue }) => isTown(venue));
       for (const listed of source.events) {
+        if (inTowns && !isTown(listed.venue) && townNamed(listed.venue, area)?.far) continue;
         const said = readTitle(listed.title);
-        const printed = { ...listed, title: said.title, venue: readVenue(withoutCity(listed.venue)) };
+        const printed = { ...listed, title: said.title, venue: readVenue(withoutCity(listed.venue)), address: readAddress(listed.address) };
+        // "Theatermuseum" at the Theatermuseum, all year: the house, not what is on in it.
+        if (listed.ends_on && !printed.time && nameKey(said.title) === nameKey(source.label)) continue;
         if (!touches(printed, query.from, query.to) || (printed.ends_on || printed.dates?.at(-1) || printed.starts_on) < today || lastsTooLong(printed)) continue;
         const page = city.pages?.[pageOf(listed.url)];
         const own = withOwnPage(printed, page?.facts, { category: page?.facts ? categoryOf({ ...printed, running: Boolean(printed.ends_on) }, source.shows) : null });
