@@ -84,3 +84,14 @@ test("an event from four in the afternoon on is the evening's", () => {
   assert.equal(takesEvening([stopOf({})]), false);
   assert.equal(takesEvening([stopOf({ time: "19:00", end_time: null })]), true);
 });
+
+test("an event brings no other new stops into the day", async () => {
+  const { compose, record, rows } = require("./helpers/day-composition-fixtures");
+  const records = [record("table", "restaurant", 0), ...rows("museum", "museum", 3, 1), record("park", "park", 5), ...rows("bar", "wine-bar", 3, 6), ...rows("church", "church", 3, 9)];
+  const first = await compose(records, ["food", "culture"]);
+  const standing = first.stops.slice(0, 4).map((stop) => stop.id);
+  const row = event({ id: "e9", days: ["2026-10-22"], starts_on: "2026-10-22", time: "20:00", end_time: null, lat: 55.601, lng: 13 });
+  const show = chosenStop(row, { id: choiceId(planIdOf(row.id), "2026-10-22"), date: "2026-10-22", timezone: "Europe/Stockholm" });
+  const next = await compose(records, ["food", "culture"], { chosenEvents: [show], standingStopIds: standing, pinnedStopIds: standing });
+  assert.deepEqual(next.stops.map((stop) => stop.id).sort(), [...standing, show.id].sort());
+});

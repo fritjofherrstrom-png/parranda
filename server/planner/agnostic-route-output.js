@@ -2097,6 +2097,7 @@ async function composeAgnosticRouteViaEngine({
     : later ? { date: effectiveDate, laterDay: true, fullDay: dayRhythm === 'full',
       ...(contextBlock.time.plan_end ? { endMinute: clockMinutes(contextBlock.time.plan_end) } : {}) } : null;
   async function runEngine(candidates, pins = pinnedStopIds, { mealSpacing = false, preferFirstChoice = false } = {}) {
+    const dayStands = !dayEdit && standingStopIds.length > 0 && standingStopIds.every((id) => pins?.includes(id));
     const engineCityConfig = buildAgnosticEngineCityConfig({
       anchor: origin,
       sourceCandidates: candidates,
@@ -2114,7 +2115,8 @@ async function composeAgnosticRouteViaEngine({
       // An edit keeps the extent of the day it edits.
       // A day the traveller puts an event in, or takes one out of, is that day:
       // nothing nobody asked for comes with it.
-      stopCap: dayEdit ? null : standingStopIds.length && standingStopIds.every((id) => pins?.includes(id)) ? pins.length : dayStopCap(mealContext,
+      dayStands,
+      stopCap: dayEdit ? null : dayStands && chosenEvents.length ? pins.length : dayStopCap(mealContext,
         Math.max(normalizeUserIntents(preferences).intents.length, (Array.isArray(pins) ? pins.length : 0) + ephemeralIds.size)),
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.
