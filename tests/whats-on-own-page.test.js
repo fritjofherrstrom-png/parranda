@@ -57,6 +57,16 @@ test("the page fills in the hour and the street, and never moves the day", () =>
   assert.deepEqual([other.event.starts_on, other.event.time], ["2027-01-15", null]);
 });
 
+test("a name the calendar cuts off is whole on its own page, and is never also the house", () => {
+  const named = (name, place) => read(pageWith([session("2026-12-28", "19:00", { name, location: { "@type": "Place", name: place } })]).replaceAll(">Hamlet<", `>${name}<`), ["The Hundred-Year-Old Man Who..."]);
+  const cut = listing({ title: "The Hundred-Year-Old Man Who..." });
+  const { event, checked } = withOwnPage(cut, named("The Hundred-Year-Old Man Who Climbed Out", "Playhouse"), {});
+  assert.deepEqual([event.title, event.venue, event.time, checked], ["The Hundred-Year-Old Man Who Climbed Out", "Playhouse", "19:00", true]);
+  assert.equal(withOwnPage(cut, named("The Hundred-Year-Old Man Who Climbed Out", "The Hundred-Year-Old Man Who Climbed Out"), {}).event.venue, null);
+  assert.equal(withOwnPage(cut, named("Another play", "Playhouse"), {}).event.title, cut.title);
+  assert.equal(withOwnPage(cut, named("The Hundred-Year-Old Man Who - The Playhouse", "Playhouse"), {}).event.title, "The Hundred-Year-Old Man Who");
+});
+
 test("an evening that is called off on its own page is not shown", () => {
   const off = session("2026-12-28", "19:00", { eventStatus: "https://schema.org/EventCancelled" });
   assert.equal(withOwnPage(listing({}), read(pageWith([off])), {}).event, null);

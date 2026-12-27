@@ -86,10 +86,12 @@ const ABOUT_A_DAY = /^(?:eventos? (?:para|del)|events? (?:for|on)|evenements? (?
 const WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mandag(?:ar)?|tisdag(?:ar)?|onsdag(?:ar)?|torsdag(?:ar)?|fredag(?:ar)?|lordag(?:ar)?|sondag(?:ar)?|(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|poniedzialek|wtorek|sroda|czwartek|piatek|sobota|niedziela";
 const ONLY_WEEKDAYS = new RegExp(`^(?=.*(?:${WEEKDAY}))(?:(?:${WEEKDAY}|and|och|und|et|y|e|i|till|to|bis|swieta|holidays|helgdagar|feiertage|jours feries|festivos|festivi)(?![\\p{L}])|[\\s,/&–-])+$`, "u");
 // Rooms to rent, vacancies, the shop's shelves and how to get there.
-const ABOUT_THE_HOUSE = /\/(?:jobs?|karriere|careers?|lavora-con-noi|kontakt|contact(?:-us)?|contatti|contacto|categoria-prodotto|product-category|produkt-kategorie|categoria-producto|flaechen|raeume|vermietung|room-hire|venue-hire|private-hire|table-booking|priser|oppettider)(?:\/|$|[?#])/i;
+const ABOUT_THE_HOUSE = /\/(?:shops?\/(?:info|news|blog|topics)|jobs?|karriere|careers?|lavora-con-noi|kontakt|contact(?:-us)?|contatti|contacto|categoria-prodotto|product-category|produkt-kategorie|categoria-producto|flaechen|raeume|vermietung|room-hire|venue-hire|private-hire|table-booking|priser|oppettider)(?:\/|$|[?#])/i;
 const isAboutTheHouse = url => ABOUT_THE_HOUSE.test(String(url || "").replace(/^https?:\/\/[^/]+/, ""));
 /** false for what stands among the events and is about them, or about the house. */
-const isEventName = text => { const plain = fold(text).trim(); return !ABOUT_A_DAY.test(plain) && !ONLY_WEEKDAYS.test(plain) && !ABOUT_ONE.test(plain); };
+// "1月 1日(金)" is a square of the month, coupons, points and postage are the shop's.
+const ABOUT_THE_SHOP = /^\d{1,2}月\s*\d{1,2}日(?:\s*\(.\))?$|^イベント\s*(?:\(.*\))?$|クーポン|送料|配送|ポイント(?:アップ|カード)|オンラインストア|お届け・返信/u;
+const isEventName = text => { const plain = fold(text).trim(); return !ABOUT_THE_SHOP.test(String(text).normalize("NFKC").trim()) && !ABOUT_A_DAY.test(plain) && !ONLY_WEEKDAYS.test(plain) && !ABOUT_ONE.test(plain); };
 const isAboutOne = text => { const plain = fold(text); return !isEventName(text) || PRICE_ONLY.test(plain) || VERSION_ONLY.test(plain); };
 
 function isTitle(text) {

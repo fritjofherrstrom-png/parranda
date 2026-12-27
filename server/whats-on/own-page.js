@@ -195,22 +195,36 @@ function isOver(event, own, facts) {
   return [...(facts.over || []), ...spans].some(([from, to]) => isEarlier(from, event.starts_on) && (!event.ends_on || isEarlier(to, event.ends_on)));
 }
 
+const CUT_NAME = /^(.{6,}?)\s*(?:\.{3,}|…)[\s.…]*$/u;
+/** "The Hundred-Year-Old Man Who..." in a calendar has its whole name on its own page. */
+function wholeName(title, facts) {
+  const start = CUT_NAME.exec(title)?.[1];
+  if (!start) return null;
+  const cut = start.toLowerCase();
+  const names = [...facts.listed.map((other) => other.title), ...facts.names].filter((name) => name && !CUT_NAME.test(name) && name.length > cut.length && name.length <= 160 && name.toLowerCase().startsWith(cut));
+  // "Go Out Out - The Sound House": nothing was cut, the site only signs its page.
+  if (names.some((name) => /^\s*[-–—|]\s/.test(name.slice(cut.length)))) return start;
+  return names.sort((a, b) => a.length - b.length)[0] || null;
+}
+
 /** { event | null, checked, state }: null when the page calls it off, or says it was last year. */
-function withOwnPage(event, facts, { category = null } = {}) {
-  if (!facts) return { event, checked: false, state: null };
+function withOwnPage(listing, facts, { category = null } = {}) {
+  if (!facts) return { event: listing, checked: false, state: null };
+  const whole = wholeName(listing.title, facts);
+  const event = whole ? { ...listing, title: whole } : listing;
   const days = daysOf(event);
   const own = facts.listed.filter((other) => alike(event.title, other.title));
   const listed = own.length ? own : facts.listed.length === 1 ? facts.listed : [];
   const covers = (other, day) => (other.ends_on ? other.starts_on <= day && day <= other.ends_on : daysOf(other).includes(day));
   const off = days.filter((day) => listed.some((other) => other.cancelled && covers(other, day)) && !listed.some((other) => !other.cancelled && covers(other, day)));
   // "Cancelled" on a page about one evening is about that evening.
-  if (off.length === days.length || (facts.state === "called_off" && !event.dates && facts.shown.includes(event.title))) return { event: null, checked: true, state: "called_off" };
+  if (off.length === days.length || (facts.state === "called_off" && !event.dates && (whole || facts.shown.includes(event.title)))) return { event: null, checked: true, state: "called_off" };
   if (isOver(event, own, facts)) return { event: null, checked: true, state: "over" };
   const held = days.filter((day) => !off.includes(day));
 
   const printed = new Map(facts.days.map((row) => [row.date, row]));
   const hasDay = (day) => printed.has(day) || listed.some((other) => covers(other, day)) || facts.ranges.some(([from, to]) => from <= day && day <= to);
-  const named = facts.shown.includes(event.title) || own.length > 0;
+  const named = Boolean(whole) || facts.shown.includes(event.title) || own.length > 0;
   const isInRun = (day) => event.starts_on <= day && day <= event.ends_on;
   const dayShown = event.ends_on ? hasDay(event.ends_on) || hasDay(event.starts_on) || facts.days.some(({ date }) => isInRun(date)) : held.some(hasDay);
 
@@ -245,7 +259,8 @@ function withOwnPage(event, facts, { category = null } = {}) {
   }
   const place = listed.find((other) => other.venue || other.address) || null;
   if (named) {
-    if (!event.venue) next.venue = place?.venue || facts.place?.split(/\s*,\s*/)[0] || null;
+    const isItself = (name) => nameKey(name) === nameKey(event.title);
+    if (!event.venue) next.venue = [place?.venue, facts.place?.split(/\s*,\s*/)[0]].find((name) => name && !isItself(name)) || null;
     if (!event.address) next.address = place?.address || (facts.place?.includes(",") ? facts.place.split(/\s*,\s*/).slice(1).join(", ") : null) || facts.address || null;
     if (event.lat === null) { const spot = listed.find((other) => other.lat !== null); if (spot) Object.assign(next, { lat: spot.lat, lng: spot.lng }); }
     if (!event.city && place?.city) next.city = place.city;

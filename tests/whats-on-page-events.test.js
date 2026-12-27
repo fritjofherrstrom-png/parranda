@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { datedUrl, isEventName, readPageEvents } = require("../server/whats-on/page-events");
+const { datedUrl, isAboutTheHouse, isEventName, readPageEvents } = require("../server/whats-on/page-events");
 
 const PAGE = "https://venue.example/events/";
 const read = (body, extra = {}) => readPageEvents({ url: PAGE, body, contentType: "text/html", language: "en", timezone: "Europe/Stockholm", today: "2026-12-25", ...extra });
@@ -148,6 +148,11 @@ test("RSS counts only printed event dates, never the publication date", () => {
 });
 
 // ---- Cards --------------------------------------------------------------
+
+test("a department store's coupons, postage and calendar squares are not something on", () => {
+  assert.deepEqual(["１月 １日(金)", "イベント (銀座三越)", "ワイン購入で次回使える送料値引クーポン", "オンラインストア最新掲載商品", "1月1日 新春寄席", "イベント列車の旅", "初春大歌舞伎"].map(isEventName), [false, false, false, false, true, true, true]);
+  assert.deepEqual(["https://mall.example/jp/shops/info/7720/", "https://club.example/shop/new-years-eve", "https://mall.example/shops/jazz-night"].map(isAboutTheHouse), [true, false, false]);
+});
 
 test("showtimes, support groups and term courses are not something on", () => {
   assert.deepEqual(["Showtimes →", "Now playing", "Premiär 5 mars", "AA- Rhinelander", "Corsi Bambini Monosettimanali", "Aarhus Festuge", "Premiär: Hamlet", "NaNa Live"].map(isEventName), [false, false, false, false, false, true, true, true]);
