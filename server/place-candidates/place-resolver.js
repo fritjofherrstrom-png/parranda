@@ -224,6 +224,18 @@ function normalizeBias(point) {
 
 const TOWN_TYPES = new Set(["city", "town", "village"]);
 
+/**
+ * The app is read in Swedish and English. A quarter nobody has named in those
+ * comes in its own script ("渋谷区"); the source's own Latin name is shown then.
+ */
+function latinName(result) {
+  const shown = typeof result.name === "string" ? result.name.trim() : "";
+  if (!/\p{L}/u.test(shown) || /\p{Script=Latin}/u.test(shown)) return null;
+  const names = result.namedetails || {};
+  const written = [names["name:en"], names.int_name, ...Object.entries(names).filter(([key]) => /^name:[a-z]{2,3}[-_](?:Latn|rm)$/.test(key)).map(([, value]) => value)];
+  return written.find((name) => typeof name === "string" && name.length <= 200 && /\p{Script=Latin}/u.test(name))?.split(";")[0].trim() || null;
+}
+
 function toRawCandidate(result) {
   if (!result || typeof result !== "object") return null;
   const lat = Number(result.lat);
@@ -246,6 +258,7 @@ function toRawCandidate(result) {
     importance,
     label,
     name,
+    latin_name: latinName(result),
     matching_names: matchingNames(result),
     // The display name can follow accept-language; primary-name evidence is
     // independent of the reader's language and includes attested local forms.
@@ -524,11 +537,13 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
 }
 
 function finalizeCandidate(candidate) {
+  const latin = candidate.latin_name || null;
+  const [first, ...within] = String(candidate.label || "").split(",");
   const out = {
-    label: candidate.label,
+    label: latin && first.trim() === candidate.name ? [latin, ...within].join(",") : candidate.label,
     // The place's own primary name, for a short visible title only; never
     // identity or match evidence on its own.
-    ...(candidate.name ? { name: candidate.name } : {}),
+    ...(candidate.name ? { name: latin || candidate.name } : {}),
     lat: candidate.lat,
     lng: candidate.lng,
     confidence: candidate.confidence,
@@ -617,7 +632,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v13",
+    namespace: "place-resolver-nominatim-v14",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,

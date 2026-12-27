@@ -169,3 +169,12 @@ test('a place by its whole name in the town the reader named is found, however l
   assert.equal((await intake('LX Factory, Porto', [works], 'sv')).anchor, null, 'not in another town');
   assert.equal((await intake('LX Factory', [works], 'sv')).anchor, null, 'nor on its bare name');
 });
+
+test('a quarter named only in its own script is shown by the Latin name its source gives', async () => {
+  const label = async (name, namedetails, query, language) => (await intake(query, [city(301, name, { name, ...namedetails }, .5, 35.66, 139.7)], language)).intake.resolved.label;
+  assert.equal(await label('渋谷区', { 'name:en': 'Shibuya', 'name:ja': '渋谷区' }, 'Shibuya', 'sv'), 'Shibuya, Fixture region 301');
+  assert.equal(await label('渋谷区', { 'name:en': 'Shibuya', 'name:ja': '渋谷区' }, '渋谷区', 'en'), 'Shibuya, Fixture region 301', 'typed in Japanese it is still found');
+  assert.equal(await label('Πλάκα', { 'int_name': 'Plaka' }, 'Πλάκα', 'sv'), 'Plaka, Fixture region 301');
+  assert.equal(await label('祇園', {}, '祇園', 'sv'), '祇園, Fixture region 301', 'nothing is transcribed here');
+  assert.equal(await label('Sevilla', { 'name:en': 'Seville' }, 'Sevilla', 'sv'), 'Sevilla, Fixture region 301', 'a name in Latin letters is the local one');
+});
