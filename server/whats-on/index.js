@@ -23,7 +23,7 @@ const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
 const { PLACES, REST, createDetails, pageOf } = require("./details");
 const { countryAround, largeTown, otherCountry } = require("./large-towns");
-const { mergeListings, withinDays } = require("./merge");
+const { COMMON_IN_VENUES, mergeListings, withinDays } = require("./merge");
 const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
 const { createPageReader } = require("./page-reader");
@@ -31,7 +31,7 @@ const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
 const { createAddressMap, createMapService, createVenueMap, createWikidata, directoryCalendars } = require("./sources");
 const { isAboutTheHouse, isEventName } = require("./page-events");
-const { readAddress, readNames, readTitle } = require("./titles");
+const { readAddress, readNames, readTitle, readVenue } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
 const CONTRACT = "whats_on_v1";
@@ -61,6 +61,10 @@ const isInEastAsianScript = (text) => (text.match(/[\p{Script=Han}\p{Script=Hira
 /** A house has one address, or two; a page with this many is a list of other houses. */
 const ADDRESSES_OF_A_LIST = 5;
 const NEAR_SMALL_PLACE_KM = 40;
+const TOWNS_OF_A_SELLER = 4;
+
+const plainKey = (text) => nameKey(decodeURIComponent(text)).replace(/([aou])e/g, "$1").replace(/ /g, "");
+const bareHost = (host) => String(host || "").replace(/^www\./, "");
 
 /**
  * The map gives a roof terrace the site of an agenda for the whole town: it is
@@ -69,7 +73,7 @@ const NEAR_SMALL_PLACE_KM = 40;
 function asList(source) {
   if (source.kind !== "venue") return source;
   const at = new Set(source.events.filter(({ venue }) => venue).map(({ address }) => readAddress(address)).filter((address) => /\d/.test(address || "")).map(nameKey));
-  return at.size < ADDRESSES_OF_A_LIST ? source : { ...source, kind: "directory", label: source.host.replace(/^www\./, ""), shows: null };
+  return at.size < ADDRESSES_OF_A_LIST ? source : { ...source, kind: "directory", label: bareHost(source.host), shows: null };
 }
 const SMALL_PLACE = 20_000;
 const SAME_TOWN_KM = 10;
@@ -290,7 +294,7 @@ function createWhatsOn({
   function townOf(event, area) {
     if (event.city) return townNamed(event.city, area) || { here: isRoom(event.city) };
     // "Musikhuset Aarhus", on the page of a Copenhagen theatre that is on tour.
-    const [house, ...after] = String(event.venue || "").split(",");
+    const [house, ...after] = String(event.venue || "").split(/,|\s[-–]\s(?=\p{Lu}\p{L}+$)/u);
     const parts = [...after, house.match(HOUSE_OF_TOWN)?.[1] || ""];
     // "MUNCH Oslo, Norway" is on a Viennese gallery's list of what its artists do.
     if (parts.length > 1 && otherCountry(after.at(-1), countryOf(area.city)) && !parts.some((part) => townNamed(part, area)?.here)) return { far: true };
@@ -379,6 +383,31 @@ function createWhatsOn({
     // A club with houses in three towns writes only the town.
     const isTown = (venue) => cityNames.has(fold(venue));
     const withoutCity = (venue) => (isTown(venue) ? null : cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
+    // Three theatres of one company list each other's plays: the one that has the page in its own list has the play.
+    const ownPages = new Map(), listedBy = new Map();
+    for (const stored of Object.values(city.sources)) if (stored.kind === "venue") for (const { url } of stored.events) {
+      if (bareHost(new URL(url).hostname) === bareHost(stored.host)) ownPages.set(url, stored);
+      listedBy.set(url, (listedBy.get(url) || new Set()).add(stored));
+    }
+    // The clubs of one owner share a site that is named for none of them, and a
+    // page there is one club's only when its address says so.
+    const wordsOf = ({ label }) => nameKey(label).split(" ").filter((word) => word.length > 3 && !isTown(word) && !COMMON_IN_VENUES.has(word)).map(plainKey);
+    const ownerOf = ({ url }, stored) => {
+      if (stored.kind !== "venue") return stored;
+      const owner = ownPages.get(url) || stored, houses = [...(listedBy.get(url) || [])], at = new URL(url), names = wordsOf(owner);
+      const others = houses.filter((house) => house !== owner);
+      const isItsOwn = [at.hostname, ...others.map(({ label }) => label)].some((text) => names.some((word) => plainKey(text).includes(word)));
+      if (!others.length || !names.length || isItsOwn || others.every(({ label }) => label === owner.label)) return owner;
+      return houses.find((house) => { const words = wordsOf(house); return words.length && words.every((word) => plainKey(at.pathname).includes(word)); }) || null;
+    };
+    const houseOf = (event, listed, stored) => { const owner = ownerOf(listed, stored); return owner && venues.houseOf(event, owner); };
+    // A ticket shop with an office here sells the whole country's evenings.
+    const factsOf = ({ url }) => city.pages?.[pageOf(url)]?.facts;
+    const soldIn = new Map();
+    const townsOf = (stored) => {
+      if (!soldIn.has(stored)) soldIn.set(stored, new Set(stored.events.map((event) => event.city || factsOf(event)?.listed.find((other) => other.city)?.city).filter(Boolean).map(nameKey)));
+      return soldIn.get(stored);
+    };
     for (const stored of Object.values(city.sources)) {
       const source = asList(stored);
       const inTowns = source.events.some(({ venue }) => isTown(venue));
@@ -395,19 +424,26 @@ function createWhatsOn({
         // What one page calls off is off in every list that still has it.
         const off = !own.event || listed.cancelled || ["moved", "called_off"].includes(said.state);
         const event = own.event || printed;
+        if (event.venue !== printed.venue) event.venue = readVenue(event.venue);
         if (!isUsable(off ? { ...event, cancelled: false } : event) || !touches(event, query.from, query.to)) continue;
-        const street = event.lat === null ? venues.addressPoint(event.address) || venues.addressPoint(event.venue) : null;
-        const house = event.lat === null && !street ? venues.houseOf(event, stored) : null;
+        // "Norrtullsgatan 12, Söderhamn" is no street in Stockholm.
+        const stated = event.lat === null && event.city ? townNamed(event.city, area) : { here: true };
+        if (!stated && stored.kind === "venue" && townsOf(stored).size >= TOWNS_OF_A_SELLER) continue;
+        // A part of the city nobody has told us of is still here.
+        const town = stated || { here: true };
+        const inTown = (point) => (point && (town.here || (town.point && haversineKm(town.point, point) <= SAME_TOWN_KM)) ? point : null);
+        const street = event.lat === null ? inTown(venues.addressPoint(event.address)) || inTown(venues.addressPoint(event.venue)) : null;
+        const house = event.lat === null && !street ? houseOf(event, listed, stored) : null;
         const place = within(house ? { ...event, ...house.point } : street ? { ...event, ...street } : event, stored, area);
         if (!place) continue;
         listings.push({
-          event: house ? { ...event, venue: house.venue } : event, source, point: place.point, off, state: said.state || own.state,
+          event: house ? { ...event, venue: house.venue } : event, assumed: Boolean(house), source, point: place.point, off, state: said.state || own.state,
           checked_at: own.checked ? page.at : null, names: page?.facts?.names || [], doubted: Boolean(own.missing) && source.host === new URL(listed.url).hostname,
         });
         if (!off) read.push({ event, stored });
       }
     }
-    const houses = new Set(Object.values(city.sources).filter(({ kind }) => kind === "venue").map(({ host }) => host.replace(/^www\./, "")));
+    const houses = new Set(Object.values(city.sources).filter(({ kind }) => kind === "venue").map(({ host }) => bareHost(host)));
     const events = shared(mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today }), houses);
     const answer = { revision: city.revision, events, read, asked: new Map() };
     answers.delete(key);

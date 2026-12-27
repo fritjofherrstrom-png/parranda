@@ -13,6 +13,7 @@ const { directoryCalendars, hostOf } = require("./sources");
 const { isRefusedHost } = require("./page-fetcher");
 const { addReading, sourceRow, touches } = require("./city-store");
 const { addDays } = require("./raw-event");
+const { addressKey } = require("./venues");
 
 const COLLECTION_MS = 90_000;
 const UNANSWERED_MS = 9 * 60_000;
@@ -57,6 +58,18 @@ async function furtherPage({ reply, result, window, datedUrl }) {
   return await ask(missing, window.to) || await ask(missing, missing) || result.next;
 }
 
+// A ticket seller that lacks a house's place puts it in the middle of the
+// postcode: two and twenty theatres of Broadway on one corner. Three streets on
+// one spot is no place, and the address says it better.
+function withoutSharedPoints(events) {
+  const streets = new Map();
+  for (const { lat, lng, venue, address } of events) {
+    const street = lat !== null && venue && addressKey(address);
+    if (street) streets.set(`${lat} ${lng}`, (streets.get(`${lat} ${lng}`) || new Set()).add(street.id));
+  }
+  return events.map((event) => (streets.get(`${event.lat} ${event.lng}`)?.size >= 3 ? { ...event, lat: null, lng: null } : event));
+}
+
 function createCollector({ get, readPage, datedUrl, wikidata, venueMap, directory, keys, now, log }) {
   return async function collect({ city, venues, window, today, placeRef, onChange, most = MAX_PAGES, stop = null }) {
     const limit = AbortSignal.timeout(COLLECTION_MS), signal = stop ? AbortSignal.any([limit, stop]) : limit;
@@ -69,7 +82,8 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     function learn(events) {
       for (const event of events) if (event.lat !== null) venues.learnVenue(event.venue, event);
     }
-    function lay(source, events, { complete = false, calendar = null } = {}) {
+    function lay(source, listed, { complete = false, calendar = null } = {}) {
+      const events = withoutSharedPoints(listed);
       addReading(city, source, events, { now: now(), window, complete, page: calendar && { calendar, since } });
       learn(events);
       if (now() - savedAt >= SAVE_EVERY_MS) { savedAt = now(); onChange(); }
@@ -322,4 +336,4 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
   };
 }
 
-module.exports = { FRESH_MS, MAX_PAGES, createCollector };
+module.exports = { FRESH_MS, MAX_PAGES, createCollector, withoutSharedPoints };

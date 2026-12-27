@@ -24,8 +24,12 @@ const ROOM = /^((stora|lilla|main|large|small|great|grosser?|kleiner?|grande|pet
 // "Linhartova dvorana" where a feed should name the town: a hall and some name.
 const ROOM_WORD = /(^|\s)(scen[ea]?|stage|hall|salen?|salle|sala|saal|room|studio|foyer|zaal|auditori(um|o)|dvorana|preddverje|galerija|galerie|gallery)(\s|$)/;
 
+// The map knows a "Stora scenen", and it is the amusement park's: the name of a
+// room alone finds no house.
+const ONLY_A_ROOM = /^(?:(?:stora|lilla|nya|main|large|small|great|upper|lower|gro(?:ss|ß)e[rs]?|kleine[rs]?|grande|petite?|gran|grote|kleine|velky|maly) )?(?:scen(?:e|en)?|stage|hall|salen?|salle|sala|saal|sal|buhne|room|studio|foajen?|parkettfoyer|foyer|zaal|galerie|gallery|galleria|venue|haus|blackbox|black box|cafe|bar|plan|plats)(?: (?:\d{1,2}|[a-h]))?$/;
+
 const nameKey = (value) => fold(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key);
+const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key) && !ONLY_A_ROOM.test(key);
 
 const isRoom = (name) => nameKey(name).includes(" ") && ROOM_WORD.test(nameKey(name));
 
@@ -84,7 +88,7 @@ function createVenueTable({ dir = null, city }) {
   const stored = file && readWhole(file);
   // An earlier version also wrote down the names it had not found.
   const points = (rows) => new Map(Object.entries(rows || {}).filter(([, point]) => Array.isArray(point)));
-  const venues = points(stored?.venues);
+  const venues = new Map([...points(stored?.venues)].filter(([key]) => isTelling(key)));
   const towns = points(stored?.towns);
   // 0: asked, and not on the map. 1: not in the register, and the map is still to be asked.
   const addresses = new Map(Object.entries(stored?.addresses || {}));
@@ -171,7 +175,7 @@ function createVenueTable({ dir = null, city }) {
     const [, room = event.venue] = event.venue?.match(KIND_AND_ROOM) || [];
     // "CAPITOL 2" is the second screen of the Capitol.
     const isNumbered = Boolean(room) && nameKey(room).replace(/ (?:\d{1,2}|[a-h])$/, "") === nameKey(source.label);
-    if (event.city || (room && !isNumbered && !ROOM.test(nameKey(room)))) return null;
+    if (event.city || (room && !isNumbered && !ROOM.test(nameKey(room)) && !ONLY_A_ROOM.test(nameKey(room)))) return null;
     const found = source.wide ? null : houseNamed(source.label) || (source.at ? { lat: source.at[0], lng: source.at[1] } : null);
     return found && { venue: room && !isNumbered ? `${source.label}, ${room}` : room || source.label, point: found };
   }

@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { datedUrl, readPageEvents } = require("../server/whats-on/page-events");
+const { datedUrl, isEventName, readPageEvents } = require("../server/whats-on/page-events");
 
 const PAGE = "https://venue.example/events/";
 const read = (body, extra = {}) => readPageEvents({ url: PAGE, body, contentType: "text/html", language: "en", timezone: "Europe/Stockholm", today: "2026-12-25", ...extra });
@@ -148,6 +148,18 @@ test("RSS counts only printed event dates, never the publication date", () => {
 });
 
 // ---- Cards --------------------------------------------------------------
+
+test("showtimes, support groups and term courses are not something on", () => {
+  assert.deepEqual(["Showtimes →", "Now playing", "Premiär 5 mars", "AA- Rhinelander", "Corsi Bambini Monosettimanali", "Aarhus Festuge", "Premiär: Hamlet", "NaNa Live"].map(isEventName), [false, false, false, false, false, true, true, true]);
+});
+
+test("the link of a calendar square names the month the square leaves out", () => {
+  const square = (month, weekday, day, title, slug) => `<div class="day"><div class="day-info"><div class="day-name">${weekday}</div><div class="day-number">${day}</div></div><div class="events"><div class="events-day"><div>${month}</div><div>${weekday}</div><div>${day}</div></div><a class="event" href="https://tickets.example/${slug}"><div class="event-title">${title}</div><div class="event-time">20:00</div></a></div></div>`;
+  const days = (body, language) => read(html(body), { language }).events.map(({ title, starts_on: day, dates, year_inferred: guessed }) => [title, day, dates, guessed]);
+  assert.deepEqual(days(square("juny", "Dt", 29, "Fairfly", "fairfly-20270629-2000") + square("desembre", "Dc", 30, "Sanguine", "sanguine-20261230-2045"), "ca"), [["Sanguine", "2026-12-30", null, false], ["Fairfly", "2027-06-29", null, false]]);
+  // The day a page was written is over, and another day is not this one.
+  assert.deepEqual(days(card("Night prayer", "29 December") + card("Winter ball", "30 December")).map(([, day]) => day), ["2026-12-29", "2026-12-30"]);
+});
 
 test("cards: date, venue, price, category and link are read from repeated siblings", () => {
   const more = (venue, price) => `<p class="venue">${venue}</p><p class="price">${price}</p><span class="category">Concert</span><a href="/tickets">Buy tickets</a>`;

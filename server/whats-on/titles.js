@@ -73,7 +73,8 @@ const trimmed = (text) => text.replace(/\s+([,.;:!?])(?=\s|$)/g, "$1").replace(/
 const KIND = /^\s*(?:performance|concert|show|film|f[oö]rest[aä]llning|konsert|vorstellung|konzert|spectacle|funci[oó]n|concierto|espect[aá]culo|espet[aá]culo|concerto|spettacolo|voorstelling|forestilling|esitys|konsertti)\s*$/iu;
 const VENUE_LABELS = /^\s*(?:[《【［[(（]\s*)?(?:集合場所|会場|開催場所|場所|会場名|venue|meeting point|treffpunkt|samlingsplats|plats|lokal|ort|lieu|lugar|local)\s*(?:[》】］\])）]\s*|[:：]\s*|[［[]\s*)/iu;
 // What a page's menu or a paragraph about the way there leaves in the field.
-const NO_HOUSE = /skip to content|open menu|see event details|^contact us$|^kontakt$/i;
+const NO_HOUSE = /^\[\w+ |^the .{3,40} is held |skip to content|open menu|see event details|^contact us$|^kontakt$|^informacje$|^trwa pobieranie|^loading\W*$|^położenie na mapie$|^(?:show|view|see) (?:on )?(?:the )?map$|^visa (?:på )?karta|^[a-z0-9-]+\.(?:com|org|net|info|eu|se|no|dk|fi|is|de|at|ch|nl|be|fr|it|es|pt|cat|ie|uk|pl|cz|jp|za)$/i;
+const A_COUNT = /^\d{1,3} \p{Ll}{3,}$/u; // "18 ljudspår" are what an audio guide has
 const WAY_THERE = /^(\p{Lu}.{2,60}?) (?:is (?:located|situated|on level)|befindet sich|se encuentra|si trova|se trouve)(?!\p{L}).*$/u;
 // "Operahus" in a tourist office's list is a shelf, not the opera's name; "Operan" would be one.
 const ONLY_A_KIND = /^(?:operahus|teater|theat(?:er|re)|teatro|th[eé][aâ]tre|museum|mus[eé]e|museo|konserthus|konzerthaus|concert hall|kyrka|church|kirche|iglesia|[eé]glise|chiesa|restaurang(?:er)?|restaurants?|bars?|pubs?|galleri(?:er)?|galler(?:y|ies)|galerien?|galer[ií]a|arena|biograf(?:er)?|cinemas?|kino|nattklubb(?:ar)?|(?:night)?clubs?|park(?:er)?|parks|hotell?|hotels|b[aå]tturer|rundturer|boat tours?|sightseeing|attraktion(?:er)?|attractions?|sev[aä]rdhet(?:er)?|shopping|caf[eé]s?|venues?|event ?venues?|location|scen|bibliotek|library|bibliothek|various(?: venues| locations| places)?|lieux?|about|verschiedene orte|(?:flera|olika) platser|plusieurs lieux|varios lugares|luoghi vari)$/iu;
@@ -88,12 +89,12 @@ function readVenue(printed) {
   // "Location Zeitz MOCAA": the word before the name is the page's own heading.
   // "Giorni di chiusura: lunedì" is when it is shut, not where it is.
   if (/(?:chiusura|closing days?|opening hours|oppettider|offnungszeiten|ruhetag|horario)/i.test(fold(printed)) || ONLY_SAID.test(fold(printed))) return null;
-  const text = printed.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, "").split(/\s+·\s+/u)[0].replace(VENUE_LABELS, "").replace(/^(?:location|venue)\s+(?=\p{Lu})/iu, "").split(/\s*[(（]?〒/u)[0];
+  const text = printed.replace(/^[\p{Extended_Pictographic}\uFE0F\s·•*–—-]+(?=[\p{L}\p{N}])/u, "").split(/\s+·\s+/u)[0].replace(VENUE_LABELS, "").replace(/^(?:location|venue)\s+(?=\p{Lu})/iu, "").split(/\s*[(（]?〒/u)[0];
   const [first] = text.split(/\s+[|｜]\s+/u);
   // "Konsert | Lilla salen" is what it is, then where.
   if (KIND.test(first)) return printed;
   const name = (first.trim().length >= 3 ? first : text).replace(WAY_THERE, "$1").replace(/[\s,、・|［[(（]+$/u, "").trim();
-  if (NO_HOUSE.test(name) || ONLY_A_KIND.test(name) || (name.length > LONG_FOR_A_HOUSE && (/^\p{Ll}/u.test(name) || name.split(/\s+/).length > 11))) return null;
+  if (NO_HOUSE.test(name) || A_COUNT.test(name) || ONLY_A_KIND.test(name) || (name.length > LONG_FOR_A_HOUSE && (/^\p{Ll}/u.test(name) || name.split(/\s+/).length > 13))) return null;
   return (name.match(/[\p{L}\p{N}]/gu) || []).length >= 2 ? name : printed;
 }
 
@@ -113,11 +114,14 @@ function readTitle(printed) {
 const FILM_AND_MAKER = /^(\P{Nd}.{1,80}?) ((?:19|20)\d\d), (?:\p{Lu}[\p{L}.'’-]*(?: |$|, )){2,6}(?:[Dd]avor: .*|(?:\+|with|mit) .*)?$/u;
 
 const REACHED_BY = /[\s,;|]*(?<!\p{L})(?:(?:t(?:el)?|tfn|phone|telefon|telefono|téléphone)\s*[:.]*\s*\+?[\d(][\d\s()/.-]{6,}|(?:e-?mail|mail)\s*[:.]+|\S+@\S+\.\p{L}{2,}).*$/iu;
+// "plan 4" is a floor and "täglich, 10:00 – 19:00 Uhr" an hour.
+const NO_STREET = /^(?:plan|floor|level|etage|v[aå]ning|piso|stock)\s?\d{1,2}$|^(?:t[aä]glich|daily|dagligen|di\.?|mo\.?|do\.?|j[aä]nner|januar)(?!\p{L})(?=.*(?:\d[:.]\d\d|[–-])).*$|^(?:online|off-site|s\/n\W*|various|see event details)$|^proszę czekać/iu;
 /** An address, unless hours or a telephone stand in its field. */
 function readAddress(field) {
   if (!field) return null;
   const cut = field.replace(REACHED_BY, "");
   const printed = /\p{L}{3}.*\d|\d.*\p{L}{3}/u.test(cut) ? cut : field;
+  if (NO_STREET.test(printed.trim())) return null;
   // The switchboard and the mail of a museum are no street.
   if (/\S@\S+\.\p{L}{2}|(?<!\p{L})(?:växel|reception|telefon|phone|kontakta|contact|kontakt)(?!\p{L})/iu.test(printed)) return null;
   return /\d{1,2}[:.]\d\d\s*(?:uhr\s*)?(?:[–—-]|bis|to|a|al|till)\s*\d{1,2}[:.]\d\d|\d{1,2}[:.]\d\d\s*uhr|^\s*(?:t(?:el)?\.?|phone|telefon)?\s*[:.]?\s*\+?\d[\d\s/()-]{6,}/iu.test(printed) && !/^\s*\d{1,5}\s+\p{L}/u.test(printed) ? null : printed;
@@ -136,10 +140,13 @@ function withoutCardText(printed) {
   return (text.match(/\p{L}/gu) || []).length >= 3 ? text : printed;
 }
 
+// "Octopus - OCTOPUS - théâtre immersif": the seller's name for it and the house's.
+const SAID_TWICE = /(^|\s[-–—|]\s)(\S.*?)\s+[-–—|]\s+\2(?=\s+[-–—|]\s|$)/iu;
+
 function cleaned(printed) {
   // "5pm: Yi Yi" and "Trailer - Lemkin" are a film and a play.
   // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
-  let text = withoutCardText(String(printed || "").trim()).replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "").replace(/^(?:\d{1,2} ?[ap]m\s*[:|–—-]+\s*|trailer\s*[:|–—-]+\s*)(?=\p{L}{2})/iu, "");
+  let text = withoutCardText(String(printed || "").trim()).replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "").replace(/^(?:\d{1,2}(?:[:.]\d\d)? ?[ap]m\s*[:|–—-]+\s*|trailer\s*[:|–—-]+\s*)(?=\p{L}{2})/iu, "").replace(SAID_TWICE, "$1$2");
   const named = text.replace(RUNS_BETWEEN, "");
   if ((named.match(/\p{L}/gu) || []).length >= 4 && IN_A_CALENDAR.test(text.slice(named.length))) text = named.replace(/(?<=\p{L}{3}.*)\s+(?:exposition|exhibition|ausstellung|utställning|mostra|exposición|exposição)$/iu, "");
   let state = null;

@@ -176,6 +176,35 @@ test("a house whose site lists the town's other houses is named as the list it i
   assert.deepEqual([answer.events.length, new Set(answer.events.map((row) => row.source_label))], [5, new Set(["agenda.example.org"])]);
 });
 
+const hall = (label, website, lat) => ({ item: `http://www.wikidata.org/entity/Q${label.length}`, itemLabel: label, classes: "http://www.wikidata.org/entity/Q8719053", website, lat, lng: 13.82, dist: 0.1 });
+
+test("the big stage is the theatre's, not the amusement park's stage of the same name", async () => {
+  const pages = { "https://opera.example/": page({ events: [event("Wicked", { venue: "Stora scenen", url: "https://opera.example/wicked" }), event("Aida", { venue: "Stora scenen, Operan", url: "https://opera.example/aida" })] }) };
+  const map = [{ tags: { name: "Stora scenen" }, lat: 55.45, lon: 13.84 }, { tags: { name: "Operan" }, lat: 55.43, lon: 13.82 }];
+  const answer = await world({ pages, map, venues: [hall("Operan", "https://opera.example/", 55.43)] }).settled();
+  assert.deepEqual(answer.events.map((row) => [row.title, row.venue, row.lat]).sort(), [["Aida", "Stora scenen, Operan", 55.43], ["Wicked", "Operan, Stora scenen", 55.43]]);
+});
+
+test("three streets on one spot is a postcode, not a place", async () => {
+  const at = (number, lat, lng) => event(`Play ${number} by somebody`, { venue: `Theatre ${"ABCD"[number]}`, address: `${number + 1} West ${40 + number}th Street`, lat, lng });
+  const answer = await world({ directory: directory("https://town.example.org/"), pages: { "https://town.example.org/": page({ events: [at(0, 55.44, 13.81), at(1, 55.44, 13.81), at(2, 55.44, 13.81), at(3, 55.431, 13.822)] }) } }).settled();
+  assert.deepEqual(answer.events.map((row) => row.lat).sort(), [55.431, null, null, null]);
+});
+
+test("the clubs of one owner share a site: a party is at the one its address names, or nobody knows", async () => {
+  const party = (title, slug) => event(title, { url: `https://owner.example/events/${slug}` });
+  const list = page({ events: [party("Midnight at the kitchen", "nye-red-kitchen-2026"), party("Dada and friends", "nye-harbour-2026")] });
+  const pages = { "https://owner.example/": list, "https://cellar.example/": list };
+  const answer = await world({ pages, venues: [hall("Red Kitchen", "https://owner.example/", 55.43), hall("The Cellar", "https://cellar.example/", 55.432)] }).settled();
+  assert.deepEqual(answer.events.map((row) => [row.title, row.venue, row.lat]).sort(), [["Dada and friends", null, null], ["Midnight at the kitchen", "Red Kitchen", 55.43]]);
+});
+
+test("a ticket shop with an office here does not bring other towns' evenings with it", async () => {
+  const away = ["Hällby", "Dalvik", "Norrmark", "Söderhamn"].map((city, at) => event(`Concert ${at} for everybody`, { city, venue: `Teatern i ${city}`, address: "Main street 1", url: `https://shop.example/${at}` }));
+  const answer = await world({ pages: { "https://shop.example/": page({ events: [...away, event("Concert at home", { city: "Ystad", venue: "Teatern", url: "https://shop.example/9" })] }) }, venues: [hall("The Shop", "https://shop.example/", 55.43)] }).settled();
+  assert.deepEqual(titles(answer), ["Concert at home"]);
+});
+
 test("an abandoned site that sells telephones in Japanese holds no events in Europe", async () => {
   const pages = { "https://town.example.org/": page({ events: [event("在庫限り ２台目として購入。携帯電話本体 Hot!", { url: "https://town.example.org/1" }), event("Spirited Away (千と千尋の神隠し)", { url: "https://town.example.org/2" })] }) };
   assert.deepEqual((await world({ pages, directory: directory("https://town.example.org/") }).settled()).events.map((row) => row.title), ["Spirited Away (千と千尋の神隠し)"]);

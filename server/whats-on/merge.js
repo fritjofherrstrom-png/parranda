@@ -18,8 +18,10 @@ const { nameKey } = require("./venues");
 const { addDays, daysBetween } = require("./raw-event");
 
 const SAME_PLACE_KM = 0.4;
+const NEXT_DOOR_KM = 0.06;
 // Two sources seldom put one house on the very same spot.
 const SAME_HOUSE_KM = 1.5;
+const SAME_TOWN_KM = 6;
 const TITLE_LIKENESS = 0.75;
 const LONG_RUN_SESSIONS = 14;
 // "1 January to 31 December" is said of a market held some Sundays. Without its
@@ -92,7 +94,9 @@ const COMMON_IN_VENUES = new Set(("the des les del della det den der die das and
 
 // One house under two names: every word of the shorter is in the longer, or
 // every word of it that tells one house from another.
-function similarVenues(a, b) {
+const inPlainLetters = (key) => key.replace(/([aou])e/g, "$1"); // "Volksbuehne" is the Volksbühne
+function similarVenues(first, second) {
+  const [a, b] = [first, second].map((entry) => ({ ...entry, venueKey: inPlainLetters(entry.venueKey) }));
   if (a.venueKey.includes(b.venueKey) || b.venueKey.includes(a.venueKey)) return true;
   const [left, right] = [a, b].map(({ venueKey }) => venueKey.split(" ").filter((word) => word.length > 2));
   const isIn = (one, other) => one.length > 0 && one.every((word) => other.includes(word));
@@ -113,6 +117,14 @@ function occurrenceDays(event, from, to) {
 // "Teatro Costanzi" in the opera's own list and "Teatro dell'Opera di Roma" in
 // the city's: one list bears the name of the house the other one names.
 const namesHouse = (a, b) => [[a, b], [b, a]].some(([own, other]) => own.houseKey && other.venueKey && similarVenues({ ...own, venueKey: own.houseKey }, other));
+// A whole week of the same evenings and matinees is one show, wherever two
+// sellers put the house.
+const oneWeek = (a, b) => {
+  const hours = new Map(b.times.filter(({ time }) => time).map(({ date, time }) => [`${date} ${time}`, true]));
+  const own = new Set(a.times.filter(({ time }) => time).map(({ date, time }) => `${date} ${time}`));
+  return own.size >= 3 && [...own].filter((slot) => hours.has(slot)).length >= Math.max(3, Math.min(own.size, hours.size) * 0.75);
+};
+const hasNoHour = ({ times }) => !times.some(({ time }) => time);
 const oneHour = (a, b) => a.times.some(({ date, time }) => time && b.times.some((slot) => slot.date === date && slot.time === time));
 
 const tellingWords = ({ tokens }) => [...tokens].filter((word) => word.length > 3 || !/[a-zа-яα-ω]/.test(word)).length;
@@ -121,17 +133,31 @@ function sameEvent(a, b) {
   if (!a.days.some((date) => b.daySet.has(date)) || !similarTitles(a, b)) return false;
   const km = a.point && b.point ? haversineKm(a.point, b.point) : null;
   if (a.venueKey && b.venueKey) {
-    if (similarVenues(a, b)) return km === null || km <= SAME_HOUSE_KM;
-    if (km !== null) return km <= SAME_PLACE_KM;
-    if (a.key === b.key && namesHouse(a, b) && oneHour(a, b)) return true;
+    if (similarVenues(a, b)) return km === null || km <= SAME_HOUSE_KM || (a.key === b.key && km <= SAME_TOWN_KM && oneWeek(a, b));
+    // One exhibition in the lists of a museum's two houses.
+    if (a.key === b.key && a.running && b.running && a.starts_on === b.starts_on && a.ends_on === b.ends_on && km <= SAME_HOUSE_KM) return true;
+    // "New Year's Eve" at two clubs in one street is two parties.
+    if (km !== null) return km <= (Math.min(tellingWords(a), tellingWords(b)) >= 2 ? SAME_PLACE_KM : NEXT_DOOR_KM);
+    if (a.key === b.key && namesHouse(a, b) && (oneHour(a, b) || hasNoHour(a) || hasNoHour(b))) return true;
     // Midnight mass is at eleven in every church of the town.
     return Boolean(a.time) && a.time === b.time && Math.min(tellingWords(a), tellingWords(b)) >= 3;
   }
+  // "New Year's Eve" without a house is not the one at the Node.
+  if (a.key !== b.key && Math.min(tellingWords(a), tellingWords(b)) < 2) return false;
   return !(km > SAME_PLACE_KM) && (!a.time || !b.time || a.time === b.time);
 }
 
+// A list knows its own rows apart, but a seller writes "Shubert Theatre" for one
+// row and "Shubert Theatre-NY" for the next: one show, unless the hours differ.
+function soldTwice(a, b) {
+  if (a.key !== b.key || !a.venueKey || !b.venueKey || !similarVenues(a, b)) return false;
+  const km = a.point && b.point ? haversineKm(a.point, b.point) : 0;
+  const both = a.times.filter(({ date, time }) => time && b.times.some((slot) => slot.date === date && slot.time));
+  return (km <= SAME_HOUSE_KM || (km <= SAME_TOWN_KM && oneWeek(a, b))) && (!both.length || oneHour(a, b));
+}
+
 // Days with their clock times; an entry for a run without days has one of null.
-function entryOf({ event, source, point, off = false, state = null, checked_at: checkedAt = null, doubted = false }, { from, to, ...names }) {
+function entryOf({ event, source, point, off = false, state = null, checked_at: checkedAt = null, doubted = false, assumed = false }, { from, to, ...names }) {
   const title = shortTitle(event.title, event.venue, names);
   const key = titleKey(title, event.venue) || event.title;
   const days = occurrenceDays(event, from, to);
@@ -140,8 +166,9 @@ function entryOf({ event, source, point, off = false, state = null, checked_at: 
   return {
     key, tokens: titleTokens(key), title, venue: event.venue, venueKey: nameKey(event.venue), townWords: names.townWords, address: event.address,
     point, time, days, daySet: new Set(days), running: !event.dates && Boolean(event.ends_on),
-    off, state, checked_at: checkedAt, doubted,
+    off, state, checked_at: checkedAt, doubted, assumed,
     times: days.map((date) => ({ date, time: event.clocks?.[date]?.time || time, end_time: event.clocks?.[date] ? event.clocks[date].end_time : event.end_time })),
+    shortest: severalDays && event.ends_on ? daysBetween(event.starts_on, event.ends_on) + 1 : 1,
     sessions: event.dates || [event.starts_on], starts_on: event.starts_on, ends_on: event.dates?.at(-1) || event.ends_on,
     shows: source.shows || null, url: event.url, links: Object.fromEntries(days.map((date) => [date, event.links?.[date] || event.url])), price: event.price, categories: event.categories, year_inferred: event.year_inferred,
     houseKey: nameKey(source.label), rank: LINK_RANK[source.kind] ?? 2, sources: [{ label: source.label, url: event.url, key: source.key, page: pageOf(event.url), host: new URL(event.url).hostname }],
@@ -156,11 +183,16 @@ function join(a, b) {
   for (const source of second.sources) if (!sources.some((known) => known.key === source.key)) sources.push(source);
   const days = [...new Set(dated.flatMap((entry) => entry.days))].sort();
   const ends = dated.map((entry) => entry.ends_on || entry.sessions.at(-1)).sort();
+  // The Nationalmuseum's site also belongs to its rooms at the Academy: a list
+  // that says which house it is knows better than whose site it was read on.
+  const housed = first.assumed && !second.assumed && second.venue && second.point && first.venueKey !== second.venueKey ? second : first;
   // One page, two cards: the shorter name is the one without the dates in it.
   const { title, key, tokens } = pageOf(first.url) === pageOf(second.url) && first.key.startsWith(second.key) ? second : first;
   return {
-    ...first, title, key, tokens, links: { ...second.links, ...first.links }, venue: first.venue || second.venue, venueKey: first.venueKey || second.venueKey, address: first.address || second.address,
-    point: first.point || second.point, shows: first.shows || second.shows, time: first.time || second.time, price: first.price || second.price,
+    ...first, title, key, tokens, links: { ...second.links, ...first.links }, venue: housed.venue || second.venue, venueKey: housed.venueKey || second.venueKey, address: housed.address || first.address || second.address, assumed: housed.assumed,
+    // The tourist office names the last fortnight of what the house has had since April.
+    shortest: Math.min(first.shortest, second.shortest),
+    point: housed.point || first.point || second.point, shows: first.shows || second.shows, time: first.time || second.time, price: first.price || second.price,
     days, daySet: new Set(days), times: [first, second].flatMap((entry) => entry.times).filter(({ date }) => days.includes(date)),
     running: dated.every((entry) => entry.running), sessions: [...new Set(dated.flatMap((entry) => entry.sessions))].sort(),
     starts_on: dated.map((entry) => entry.starts_on).sort()[0], ends_on: ends.at(-1),
@@ -209,7 +241,7 @@ function groupEntries(entries) {
     const beginnings = words.map((_, index) => words.slice(0, index + 1).join(" "));
     const whole = beginnings.at(-1);
     const nearby = new Set([`^${whole}`, ...beginnings.map((text) => `=${text}`), ...rarest].flatMap((word) => [...(byWord.get(word) || [])]));
-    const match = [...nearby].find((group) => !sameList(group.entry, entry) && sameEvent(group.entry, entry));
+    const match = [...nearby].find((group) => (sameList(group.entry, entry) ? soldTwice(group.entry, entry) : sameEvent(group.entry, entry)));
     const group = match || { entry };
     if (match) match.entry = join(match.entry, entry);
     else groups.push(group);
@@ -302,7 +334,7 @@ function toAnswer(entry, origin) {
   const distance = entry.point ? Math.round(haversineKm(origin, entry.point) * 10) / 10 : null;
   return {
     span,
-    vague: entry.running && span > VAGUE_RUN_DAYS && !DAILY_FOR_LONG.has(category),
+    vague: entry.running && entry.shortest > VAGUE_RUN_DAYS && !DAILY_FOR_LONG.has(category),
     low: isLowInterest(event), doubted: entry.doubted,
     event: {
       id: stableId(`${entry.key}|${entry.venueKey}`), title: entry.title, category, kind: running ? "running" : "dated", days_named: !entry.running,
@@ -343,4 +375,4 @@ function mergeListings(listings, { from, to, origin, cityNames = [], language = 
   });
 }
 
-module.exports = { mergeListings, withinDays };
+module.exports = { COMMON_IN_VENUES, mergeListings, withinDays };

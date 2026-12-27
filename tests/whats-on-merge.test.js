@@ -186,3 +186,28 @@ test("a big city is merged without holding up the server", () => {
   assert.deepEqual([events.length, events.every((row) => row.sources.length === 2)], [2500, true]);
   assert.ok(spent < 2000, `${spent} ms; comparing every pair took some ten seconds`);
 });
+
+test("one show a seller writes under two names of the house is one, and two parties in one street are two", () => {
+  const week = ["2026-12-29", "2026-12-30", "2026-12-31"], clocks = Object.fromEntries(week.map((date, at) => [date, { time: `1${at + 4}:00` }]));
+  const galileo = { title: "Galileo", starts_on: week[0], dates: week, clocks };
+  const sold = (first, second, km) => merge([
+    listing("tickets", { ...galileo, venue: first, url: "https://tickets.example.org/1" }, { lat: 45.76, lng: 4.83 }),
+    listing("tickets", { ...galileo, venue: second, url: "https://tickets.example.org/2" }, { lat: 45.76 + km / 111, lng: 4.83 }),
+  ]).length;
+  assert.deepEqual([sold("Shubert Theatre", "Shubert Theatre-NY", 0.3), sold("Westside Theatre", "Westside Theatre - NY", 3), sold("Volksbuehne", "Volksbühne – Große Bühne", 0.1)], [1, 1, 1]);
+  assert.deepEqual([sold("Shubert Theatre", "Belasco Theatre", 0.3), sold("Westside Theatre", "Westside Theatre - NY", 30)], [2, 2]);
+
+  const party = (title, venue, km, url) => listing("feed", { title, venue, starts_on: "2026-12-31", time: "22:00", url }, { lat: 45.76 + km / 111, lng: 4.83 });
+  const parties = merge([party("New Year's Eve", "Hell's Kitchen", 0, "https://a.example.org/1"), { ...party("New Year's Eve at The Node", "The Node", 0.3, "https://b.example.org/2"), source: SOURCES.directory }]);
+  assert.deepEqual(parties.map(({ venue }) => venue).sort(), ["Hell's Kitchen", "The Node"]);
+});
+
+test("a list that names the house knows better than whose site it was read on", () => {
+  const show = { title: "Wilhelm Kåge och Shoji Hamada", starts_on: "2026-04-23", ends_on: "2027-01-10" };
+  const rows = merge([
+    { ...listing("venue", { ...show, venue: "Nationalmuseum Konstakademin" }, { lat: 45.767, lng: 4.83 }), assumed: true },
+    listing("feed", { ...show, starts_on: "2026-12-27", venue: "Nationalmuseum", url: "https://feed.example.org/kage" }, { lat: 45.76, lng: 4.83 }),
+  ]);
+  // The house has had it since April, the tourist office names its last fortnight: it is on.
+  assert.deepEqual(rows.map(({ venue, lat }) => [venue, lat]), [["Nationalmuseum", 45.76]]);
+});
