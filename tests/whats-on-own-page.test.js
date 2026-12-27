@@ -26,6 +26,19 @@ test("twenty evenings printed one by one are one event with its days and clocks"
   assert.deepEqual(Object.entries(facts.listed[0].clocks).sort().map(([day, clock]) => [day, clock.time]), [["2026-12-28", "19:00"], ["2026-12-29", "19:00"], ["2026-12-30", "15:00"]]);
 });
 
+test("a year that was guessed from a list gives way to the year on the event's own page", () => {
+  const spring = listing({ starts_on: "2026-12-18", ends_on: "2027-03-14", year_inferred: true });
+  const onPage = (text, event = spring) => withOwnPage(event, read(pageWith([], `<p>${text}</p>`)), { category: "exhibition" });
+  assert.deepEqual([onPage("18 december 2025 – 14 mars 2026").event, onPage("18 december 2025 – 14 mars 2026").state], [null, "over"]);
+  assert.equal(onPage("18 december 2026 – 14 mars 2027").checked, true);
+  assert.ok(onPage("18 december 2025 – 14 mars 2026, och igen 18 december 2026 – 14 mars 2027").event);
+  assert.ok(onPage("18 december – 14 mars").event);
+  assert.ok(onPage("18 december 2025 – 14 mars 2026", { ...spring, year_inferred: false }).event, "the list printed the year itself");
+  const evening = listing({ starts_on: "2027-01-01", year_inferred: true });
+  assert.equal(withOwnPage(evening, read(pageWith([session("2026-01-01", "18:00")])), { category: "stage" }).event, null);
+  assert.ok(withOwnPage(evening, read(pageWith([session("2026-01-01", "18:00"), session("2027-01-01", "18:00")])), { category: "stage" }).event);
+});
+
 test("a run printed as \"from – to\" becomes its own evenings, but only when the page tells them all", () => {
   const run = listing({ ends_on: "2026-12-30" });
   const all = withOwnPage(run, read(pageWith([session("2026-12-28", "19:00"), session("2026-12-30", "19:00")])), { category: "stage" });
@@ -77,6 +90,7 @@ test("a film museum's year and maker leave the name, small words are small, and 
   assert.deepEqual(["Exposition Van Gogh du 15 octobre au 21 février 2027", "Julshow (från 12 dec till 3 jan)", "From 9 to 5", "Notes from 1 to 10"].map((title) => readTitle(title).title), ["Exposition Van Gogh", "Julshow", "From 9 to 5", "Notes from 1 to 10"]);
   assert.equal(readTitle("December 30, 2026 Is This Gay? with Evan Lazarus December 30, 2026 Read more → December 30, 2026").title, "Is This Gay? with Evan Lazarus");
   assert.equal(readTitle("January 1, 2027 – January 2, 2027 Pop Off The New Year January 1, 2027 – January 2, 2027 Read more → January 1").title, "Pop Off The New Year");
+  assert.deepEqual(["5pm: Yi Yi", "Trailer - Lemkin och Lauterpacht", "Trailer Park Boys", "9 to 5"].map((title) => readTitle(title).title), ["Yi Yi", "Lemkin och Lauterpacht", "Trailer Park Boys", "9 to 5"]);
   assert.equal(readTitle("December 31, 1999 the play").title, "December 31, 1999 the play");
   assert.deepEqual([readNames("POTTED POTTER", "THEATRE DU GYMNASE"), readNames("MONSIEUR FRAIZE", "Le Point Virgule")].map(({ title, venue }) => [title, venue]), [["Potted Potter", "Theatre du Gymnase"], ["MONSIEUR FRAIZE", "Le Point Virgule"]]);
   assert.deepEqual(["Operahus", "Båtturer", "Operan", "Teatern", "Stora Teatern", "Berghain"].map(readVenue), [null, null, "Operan", "Teatern", "Stora Teatern", "Berghain"]);

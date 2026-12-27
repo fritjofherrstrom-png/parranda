@@ -77,7 +77,10 @@ function daysWithClocks(blocks, context) {
     const clock = own.find((one) => one.at >= date.stop && one.at < Math.min(next, date.stop + 90));
     rows.push({ date: date.start, time: clock?.time || null, end_time: clock?.endTime && clock.endTime !== clock.time ? clock.endTime : null });
   });
-  return { rows, ranges, clocks: uniq(own.map((clock) => clock.time)), weekly: weekdayClocks(text, context) };
+  // Only a printed year says that something is over, unless this year's day is printed too.
+  const whole = dates.filter((date) => !date.inferred), isPast = (date) => (date.end || date.start) < context.today;
+  const over = whole.filter((date) => isPast(date) && !whole.some((other) => !isPast(other) && other.start.slice(5) === date.start.slice(5))).map((date) => [date.start, date.end || date.start]);
+  return { rows, ranges, over, clocks: uniq(own.map((clock) => clock.time)), weekly: weekdayClocks(text, context) };
 }
 
 // "Local: Fábrica Braço de Prata, Rua Fernando Palha, 26"
@@ -140,7 +143,7 @@ function readOwnPage({ url, body, language = null, timezone = null, today, title
   const meta = (name) => page.heads.find((head) => [head.property, head.name].includes(name))?.content || "";
   const listed = asOne(readJsonLd(page, context).slice(0, MAX_SESSIONS_READ)).slice(0, MAX_LISTED);
   const names = uniq([heading && elementText(page, heading), meta("og:title"), ...listed.map((event) => event.title), page.title].filter(Boolean).map((name) => name.replace(/\s+/g, " ").trim().slice(0, 200))).slice(0, MAX_NAMES);
-  const { rows, ranges, clocks, weekly } = daysWithClocks(blocks, context);
+  const { rows, ranges, over, clocks, weekly } = daysWithClocks(blocks, context);
   const stamped = page.elements.length ? stampsIn(page, { index: heading?.parent?.index ?? 0, last: page.elements.length - 1 }, context) : [];
   for (const stamp of stamped) rows.push({ date: stamp.date, time: stamp.time === "00:00" ? null : stamp.time, end_time: null });
   const byDay = new Map();
@@ -153,7 +156,7 @@ function readOwnPage({ url, body, language = null, timezone = null, today, title
   return {
     names, listed: listed.map((event) => ({ ...rawEvent({ ...event, url: event.url || url }), categories: undefined, clocks: event.clocks || undefined })),
     days: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)).filter(({ date }) => date >= addDays(today, -1)).slice(0, MAX_DAYS),
-    ranges: ranges.filter(([, end]) => end >= today).slice(0, 8), clocks: clocks.slice(0, 6), weekly: Object.fromEntries(weekly),
+    ranges: ranges.filter(([, end]) => end >= today).slice(0, 8), over: over.slice(0, 40), clocks: clocks.slice(0, 6), weekly: Object.fromEntries(weekly),
     place: [printedPlace(page, blocks), markedText(page, heading, VENUE_CLASS)].map((text) => placeWords(text, context)).find(Boolean) || null, address: streetIn(markedText(page, heading, ADDRESS_CLASS)),
     state: called ? "called_off" : states[0] || null, length: blocks.reduce((sum, { text }) => sum + text.length, 0),
     shown: titles.filter((title) => shareIn(title, haystack) >= 0.7),
@@ -179,7 +182,20 @@ function eveningsOf(event, own, facts) {
   return days.length && days.at(-1) >= addDays(event.ends_on, -2) ? { days, clocks: Object.fromEntries(rows) } : null;
 }
 
-/** { event | null, checked, state }: null when the page calls it off. */
+/**
+ * "18 Dec - 14 Mar" on a gallery's front page is read as the coming spring; its
+ * own page says "18 December 2025 - 14 March 2026", so it is over.
+ */
+function isOver(event, own, facts) {
+  // ".../benfica-sporting-29-dezembro-2026" names the year itself.
+  if (!event.year_inferred || event.url.includes(event.starts_on.slice(0, 4))) return false;
+  const spans = own.map((other) => [other.starts_on, other.ends_on || daysOf(other).at(-1)]);
+  if (spans.some(([from, to]) => from <= (event.ends_on || event.starts_on) && to >= event.starts_on)) return false;
+  const isEarlier = (one, other) => one < other && one.slice(5) === other.slice(5);
+  return [...(facts.over || []), ...spans].some(([from, to]) => isEarlier(from, event.starts_on) && (!event.ends_on || isEarlier(to, event.ends_on)));
+}
+
+/** { event | null, checked, state }: null when the page calls it off, or says it was last year. */
 function withOwnPage(event, facts, { category = null } = {}) {
   if (!facts) return { event, checked: false, state: null };
   const days = daysOf(event);
@@ -189,6 +205,7 @@ function withOwnPage(event, facts, { category = null } = {}) {
   const off = days.filter((day) => listed.some((other) => other.cancelled && covers(other, day)) && !listed.some((other) => !other.cancelled && covers(other, day)));
   // "Cancelled" on a page about one evening is about that evening.
   if (off.length === days.length || (facts.state === "called_off" && !event.dates && facts.shown.includes(event.title))) return { event: null, checked: true, state: "called_off" };
+  if (isOver(event, own, facts)) return { event: null, checked: true, state: "over" };
   const held = days.filter((day) => !off.includes(day));
 
   const printed = new Map(facts.days.map((row) => [row.date, row]));

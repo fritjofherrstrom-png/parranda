@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { isAboutTheHouse, isEventName } = require("../server/whats-on/page-events");
 const { createWhatsOn } = require("../server/whats-on");
 
 const HOUR = 3_600_000;
@@ -178,6 +179,13 @@ test("a house whose site lists the town's other houses is named as the list it i
 test("an abandoned site that sells telephones in Japanese holds no events in Europe", async () => {
   const pages = { "https://town.example.org/": page({ events: [event("在庫限り ２台目として購入。携帯電話本体 Hot!", { url: "https://town.example.org/1" }), event("Spirited Away (千と千尋の神隠し)", { url: "https://town.example.org/2" })] }) };
   assert.deepEqual((await world({ pages, directory: directory("https://town.example.org/") }).settled()).events.map((row) => row.title), ["Spirited Away (千と千尋の神隠し)"]);
+});
+
+test("rooms to rent, vacancies and price lists are not events", () => {
+  const no = ["PAST | Aron Demetz | Racconti Brevi", "Main Hall 350 m², bis 500 Gäste 48 m² Bühne", "Prossimamente", "Eventos para 29 diciembre", "piątek, sobota, niedziela i święta", "***** 2% added", "Table booking", "Sunday", "Les Expositions"];
+  const yes = ["Past Lives", "Friday Night Live", "Archive Fever", "Swan Lake", "Exhibition on Screen", "I, Tonya", "Never on Sunday"];
+  assert.deepEqual([no.filter(isEventName), yes.filter((name) => !isEventName(name))], [[], []]);
+  assert.deepEqual(["https://a.example/jobs/", "https://a.example/flaechen/main-hall", "https://a.example/jobs-the-musical", "https://jobs.example/show/1"].map(isAboutTheHouse), [true, true, false, false]);
 });
 
 test("a calendar is followed until the days are covered, no further", async () => {

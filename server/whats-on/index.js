@@ -29,7 +29,7 @@ const { createPageReader } = require("./page-reader");
 const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
 const { createAddressMap, createMapService, createVenueMap, createWikidata } = require("./sources");
-const { isEventName } = require("./page-events");
+const { isAboutTheHouse, isEventName } = require("./page-events");
 const { readAddress, readNames, readTitle } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
@@ -355,7 +355,7 @@ function createWhatsOn({
       const inTowns = source.events.some(({ venue }) => isTown(venue));
       for (const listed of source.events) {
         if (inTowns && !isTown(listed.venue) && townNamed(listed.venue, area)?.far) continue;
-        if (!isEventName(listed.title) || (isElsewhere && isInEastAsianScript(listed.title))) continue;
+        if (!isEventName(listed.title) || isAboutTheHouse(listed.url) || (isElsewhere && isInEastAsianScript(listed.title))) continue;
         const said = readNames(listed.title, withoutCity(listed.venue));
         const printed = { ...listed, title: said.title, venue: said.venue, address: readAddress(listed.address) };
         // "Theatermuseum" at the Theatermuseum, all year: the house, not what is on in it.

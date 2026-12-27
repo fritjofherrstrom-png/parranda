@@ -65,11 +65,13 @@ function pagesToRead(city, { today, window, focus, now }) {
       if (!day || day > window.to) continue;
       const known = city.pages?.[url];
       const soon = day <= addDays(today, 2);
-      if (known && now - known.at < (known.facts ? (soon ? AGAIN_MS.soon : AGAIN_MS.later) : AGAIN_MS.failed)) continue;
+      // A list without a year is only half a date: its page is read before others.
+      const isGuess = Boolean(event.year_inferred);
+      if (known && !(isGuess && known.facts && !known.facts.over) && now - known.at < (known.facts ? (soon ? AGAIN_MS.soon : AGAIN_MS.later) : AGAIN_MS.failed)) continue;
       const category = categoryOf({ ...event, running: Boolean(event.ends_on) }, source.shows);
       const asked = daysOf(event).some((date) => date >= focus.from && date <= focus.to) || (event.ends_on && event.starts_on <= focus.to && event.ends_on >= focus.from);
       const clocked = event.time || event.ends_on;
-      const worth = (asked ? 6 : 0) + (clocked ? 0 : 5) + (event.lat === null ? 2 : 0) + (category === "other" ? 0 : 2) + (event.ends_on ? 0 : 1) - (isLowInterest(event) ? 8 : 0) - Math.min(6, Math.max(0, (Date.parse(day) - Date.parse(focus.from)) / DAY_MS) / 2);
+      const worth = (asked ? 6 : 0) + (clocked ? 0 : 5) + (isGuess ? 5 : 0) + (event.lat === null ? 2 : 0) + (category === "other" ? 0 : 2) + (event.ends_on ? 0 : 1) - (isLowInterest(event) ? 8 : 0) - Math.min(6, Math.max(0, (Date.parse(day) - Date.parse(focus.from)) / DAY_MS) / 2);
       const page = pages.get(url) || { url, titles: new Set(), worth: -Infinity };
       page.titles.add(readTitle(event.title).title);
       page.worth = Math.max(page.worth, worth);
