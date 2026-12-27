@@ -204,6 +204,43 @@ test("a numbered hall belongs to the mapped building that published the concert"
   assert.deepEqual(stops.map(({ lat, lng, time_window }) => [lat, lng, time_window.local_start]), [[55.43, 13.82, "18:00"]]);
 });
 
+test("a local calendar can name the exact mapped venue in the title when no place field exists", async () => {
+  const url = "https://town.example.org/calendar";
+  const map = ["Teatro Aurora", "Museo delle Arti", "River Gallery"].map((name, i) => ({ tags: { name }, lat: 55.43 + i / 100, lon: 13.82 }));
+  const plays = ["La sera, al Teatro Aurora", 'Al Museo delle Arti "Blu"', "Prints at River Gallery"];
+  const pages = { [url]: page({ events: plays.map((title) => event(title, { time: "15:00" })) }) };
+  const { events } = await world({ directory: directory(url), pages, map }).settled();
+  assert.deepEqual(events.map((row) => [row.title, row.venue, row.lat, row.time]).sort(), [
+    ["Blu", "Museo delle Arti", 55.44, "15:00"], ["La sera", "Teatro Aurora", 55.43, "15:00"], [plays[2], "River Gallery", 55.45, "15:00"],
+  ]);
+});
+
+test("a museum and a city headline naming it before the quoted title describe one exhibition", async () => {
+  const [town, house] = ["https://town.example.org/calendar", "https://museum.example.org/calendar"];
+  const venue = "Museo delle Arti", title = "Acqua e luce";
+  const map = [{ tags: { name: venue }, lat: 55.44, lon: 13.82 }];
+  const pages = {
+    [town]: page({ events: [event(`Al ${venue} “${title}”`, { ends_on: "2027-01-17" })] }),
+    [house]: page({ events: [event(title, { venue, ends_on: "2027-01-17", url: house + "/acqua" })] }),
+  };
+  const { events } = await world({ directory: directory(town, house), pages, map }).settled();
+  assert.deepEqual(events.map((row) => [row.title, row.venue, row.sources.length]), [[title, venue, 2]]);
+});
+
+test("a title cannot override another location or turn a partial venue or a generic phrase into a map point", async () => {
+  const url = "https://town.example.org/calendar";
+  const map = ["Teatro Aurora Grande", "Museo delle Arti", "First Sight", "Main Stage"].map((name) => ({ tags: { name }, lat: 55.43, lon: 13.82 }));
+  const pages = { [url]: page({ events: [
+    event("La sera, al Teatro Aurora"), event("Love at First Sight"), event("Concert at Main Stage"),
+    event("Danza al Museo delle Arti", { venue: "Palazzo Verde" }),
+    event("Canto al Museo delle Arti", { address: "Via Nuova 47" }),
+    event("Incontro al Museo delle Arti", { city: "Altrove" }),
+  ] }) };
+  const { events } = await world({ directory: directory(url), pages, map }).settled();
+  assert.equal(events.length, 6);
+  assert.ok(events.every((row) => row.lat === null));
+});
+
 test("three streets on one spot is a postcode, not a place", async () => {
   const at = (number, lat, lng) => event(`Play ${number} by somebody`, { venue: `Theatre ${"ABCD"[number]}`, address: `${number + 1} West ${40 + number}th Street`, lat, lng });
   const answer = await world({ directory: directory("https://town.example.org/"), pages: { "https://town.example.org/": page({ events: [at(0, 55.44, 13.81), at(1, 55.44, 13.81), at(2, 55.44, 13.81), at(3, 55.431, 13.822)] }) } }).settled();

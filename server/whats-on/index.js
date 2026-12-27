@@ -433,11 +433,11 @@ function createWhatsOn({
         const town = stated || { here: true };
         const inTown = (point) => (point && (town.here || (town.point && haversineKm(town.point, point) <= SAME_TOWN_KM)) ? point : null);
         const street = event.lat === null ? inTown(venues.addressPoint(event.address)) || inTown(venues.addressPoint(event.venue)) : null;
-        const house = event.lat === null && !street ? houseOf(event, listed, stored) : null;
+        const house = event.lat === null && !street ? houseOf(event, listed, stored) || venues.houseInTitle(event, stored) : null;
         const place = within(house ? { ...event, ...house.point } : street ? { ...event, ...street } : event, stored, area);
         if (!place) continue;
         listings.push({
-          event: house ? { ...event, venue: house.venue } : event, assumed: Boolean(house), source, point: place.point, off, state: said.state || own.state,
+          event: house ? { ...event, venue: house.venue, title: house.title || event.title } : event, assumed: Boolean(house), source, point: place.point, off, state: said.state || own.state,
           checked_at: own.checked ? page.at : null, names: page?.facts?.names || [], doubted: Boolean(own.missing) && source.host === new URL(listed.url).hostname,
         });
         if (!off) read.push({ event, stored });

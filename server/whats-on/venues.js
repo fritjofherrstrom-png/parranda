@@ -32,6 +32,11 @@ const ONLY_A_ROOM = /^(?:(?:stora|lilla|nya|main|large|small|great|upper|lower|g
 // building. Keep them with the host and out of city-wide map lookups.
 const INTERNAL_LOCATION = /^(?:ホール ?(?:[a-z]\d{0,2}|\d{1,2})|koncertsalen|konsertsalen|studiescenen|\d{1,2}(?:st|nd|rd|th) floor|ground floor|\d{1,2}o? andar|res do chao)$/u;
 const roomOnly = (key) => ONLY_A_ROOM.test(key) || INTERNAL_LOCATION.test(key);
+// Calendars sometimes put the venue at the end of the headline, or before
+// a quoted title. Require a venue word as well as an exact local map entry.
+const AT_END = / (?:al|alla|at|på|en el|en la|au) (\p{Lu}[\p{L}\p{M}\d .'’-]{7,75})$/u;
+const BEFORE_TITLE = /^(?:Al|Alla|At|På|En el|En la|Au) (\p{Lu}[\p{L}\p{M}\d .'’-]{7,75}) ["“«]([^"”»]{2,})["”»]$/u;
+const PLACE_WORD = /\b(?:teatro|theatre|theater|teater|teatern|museo|museum|museet|musee|cinema|galleria|gallery|galeria|galerie|galleri|auditorium|centrale)\b/;
 const nameKey = (value) => fold(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key) && !roomOnly(key);
 
@@ -173,6 +178,17 @@ function createVenueTable({ dir = null, city }) {
     if (!houses.has(label)) houses.set(label, venuePoint(label) || housePoint(label));
     return houses.get(label);
   }
+
+  function houseInTitle(event, source) {
+    if (source.wide || event.venue || event.address || event.city) return null;
+    const match = AT_END.exec(event.title) || BEFORE_TITLE.exec(event.title);
+    if (!match) return null;
+    const [, venue, title] = match;
+    const key = nameKey(venue);
+    if (!key.includes(" ") || !PLACE_WORD.test(key) || isCity(key)) return null;
+    const point = pointOf(venues, [key]);
+    return point && { venue, point, title: title?.trim() || event.title };
+  }
   /**
    * The house a listing belongs to when it is read in the house's own calendar
    * and names no place, or only a room there.
@@ -224,7 +240,7 @@ function createVenueTable({ dir = null, city }) {
     changed = !writeWhole(file, { venues: Object.fromEntries(venues), towns: Object.fromEntries(towns), addresses: Object.fromEntries(addresses) });
   }
 
-  return { addressKnown, notInRegister, addressPoint, houseOf, learnAddresses, nameToAsk, learnTown, learnVenue, learnVenues, save, townPoint, venuePoint };
+  return { addressKnown, notInRegister, addressPoint, houseInTitle, houseOf, learnAddresses, nameToAsk, learnTown, learnVenue, learnVenues, save, townPoint, venuePoint };
 }
 
 module.exports = { addressKey, createVenueTable, isRoom, nameKey, townKeys };
