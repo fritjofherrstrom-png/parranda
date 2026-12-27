@@ -141,3 +141,10 @@ test("an event that cannot be reached in time says so beside its stop, and keeps
   assert.equal(today.hours[1]?.status, "begun");
   assert.equal(today.hours[0], null);
 });
+
+test("an evening event leaves the afternoon free instead of moving the morning to noon", () => {
+  const stops = [stop("museum"), stop("church"), stop("restaurant"), stop("square"), chosen("stage", "19:30")];
+  const clock = dayClock({ ...tomorrow, stops, walks: [0, 8, 8, 8, 8] });
+  assert.ok(clock.start <= "10:15", clock.start);
+  assert.equal(clock.times.at(-1), "19:30");
+});

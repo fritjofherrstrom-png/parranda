@@ -9,7 +9,7 @@ const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustR
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
-const { createMealtimePolicy, endsBeforeDinner, isBar, isTable, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
+const { createMealtimePolicy, endsBeforeDinner, isBar, isHotFood, isTable, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
 const { planningWindows } = require('../place-candidates/opening-hours');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
@@ -184,7 +184,8 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     const tables = entries.filter(({ item }) => isTable(item)).length;
     // A bar that opens at five would leave it empty until then.
     const bars = entries.filter(({ item }) => isBar(item)).length;
-    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, tables - 1) + bars : 0) + (tableAhead && !tables && meals ? 1 : 0) +
+    const lunches = entries.filter(({ item }) => isHotFood(item)).length;
+    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, lunches - 1) + bars : 0) + (tableAhead && !tables && meals ? 1 : 0) +
       Math.max(0, entries.filter(({ item }) => isPause(item)).length - 2) : 0;
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.

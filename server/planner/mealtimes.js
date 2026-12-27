@@ -21,6 +21,8 @@ const BARS_FROM = 16 * 60;
 const USUAL_START = 10 * 60;
 const EARLIEST_START = 6 * 60;
 const MEALTIMES = [[11 * 60 + 15, 14 * 60 + 30], [17 * 60 + 30, 21 * 60 + 15]];
+const PLATES_FROM = 11 * 60;
+const LUNCH_STAYS = 15 * 60;
 const SIGHTS_END = 17 * 60;
 // Later than this a museum that publishes no hours is a guess nobody should walk on.
 const MUSEUMS_SHUT = 19 * 60;
@@ -67,7 +69,7 @@ const plannedStart = mealContext => (mustEnd(mealContext) === null ? dayStartMin
 function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) {
   const startMinute = startOf(mealContext);
   const endMinute = mustEnd(mealContext);
-  if (startMinute === null || !(endMinute !== null || stops.some(stop => TABLES.has(typeOf(stop)) || BARS.has(typeOf(stop)) ||
+  if (startMinute === null || !(endMinute !== null || stops.some(stop => TABLES.has(typeOf(stop)) || typeOf(stop) === 'street-food' || BARS.has(typeOf(stop)) ||
       planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours) || unproven(stop)))) return null;
   const without = (candidate, hasRoom) => {
     let at = startMinute, previous = start;
@@ -120,11 +122,13 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
       return Math.max(0, done - endMinute);
     },
     // [tables away from mealtimes, or sharing one; hours before the evening that
-    // bars are reached; indoor sights of unknown hours reached in the evening],
+    // bars are reached, or before eleven that a plate is; indoor sights of unknown hours reached in the evening],
     // all negated.
     score(candidate) {
+      // Whoever leaves at noon has lunch before eleven, or none.
+      const soon = minute => (endMinute === null || endMinute >= LUNCH_STAYS ? Math.max(0, PLATES_FROM - minute) / 60 : 0);
       const taken = new Set();
-      let at = startMinute, previous = start, awkward = 0, early = 0, late = 0;
+      let at = startMinute, previous = start, awkward = 0, early = 0, tooSoon = 0, late = 0;
       for (const stop of candidate) {
         at += (previous && legMinutes(previous, stop)) || 0;
         const type = typeOf(stop);
@@ -134,12 +138,17 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
           const meal = MEALTIMES.findIndex(([from, to]) => at >= from && at <= to);
           if (meal < 0 || taken.has(meal)) awkward += 1;
           else taken.add(meal);
+          // Of two tables too many, not the one at ten in the morning.
+          tooSoon += soon(at);
+        } else if (type === 'street-food') {
+          if (soon(at)) awkward += 1;
+          tooSoon += soon(at);
         } else if (BARS.has(type)) early += Math.max(0, BARS_FROM - at) / 60;
         else if (INDOOR.has(type) && !hoursKnown(stop) && at > SIGHTS_END) late += 1;
         at += stay(type);
         previous = stop;
       }
-      return [0 - awkward, 0 - Math.ceil(early), 0 - late];
+      return [0 - awkward, 0 - Math.ceil(early) - tooSoon, 0 - late];
     },
   };
 }
@@ -185,6 +194,8 @@ function createLateSightCount(mealContext) {
 }
 
 const isTable = stop => TABLES.has(typeOf(stop));
+/** A kebab beside a restaurant lunch is a second lunch. */
+const isHotFood = stop => isTable(stop) || typeOf(stop) === 'street-food';
 const isBar = stop => BARS.has(typeOf(stop));
 
-module.exports = { ONLY_INSIDE, SIGHTS_END, isBar, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, opensAfterDay };
+module.exports = { ONLY_INSIDE, SIGHTS_END, isBar, isHotFood, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, opensAfterDay };

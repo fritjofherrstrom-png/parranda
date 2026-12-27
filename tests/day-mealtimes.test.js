@@ -49,6 +49,14 @@ test('two tables in one mealtime count as one, and a stated hour is not second-g
   assert.deepEqual(createMealtimePolicy(late, { mealContext: at('18:00') }).score(late), [0, 0, 0]);
 });
 
+test('no plate stands first at ten in the morning when a sight can', () => {
+  const later = { date: '2026-12-30', laterDay: true, fullDay: false };
+  const stops = [stop('kebab', 'street-food', 12.570, ['food']), stop('museum', 'museum', 12.575, ['museums']), stop('table', 'restaurant', 12.580, ['food']), stop('fort', 'castle', 12.585, ['museums'])];
+  const day = order(null, stops, { mealContext: later }).stops.map(s => s.id);
+  assert.ok(['museum', 'fort'].includes(day[0]), day.join());
+  assert.equal(order('12:00', stops).stops.length, 4);
+});
+
 test('through the engine: a day built in the afternoon ends at the table, one built at noon has it at lunch', async () => {
   const records = [record('table', 'restaurant', 0), ...rows('museum', 'museum', 3, 1), record('park', 'park', 5)];
   const day = clock => compose(records, ['food', 'culture'], { date: '2026-10-27', todayIsoDate: '2026-10-27', clock: () => new Date(clock) });

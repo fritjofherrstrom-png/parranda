@@ -27,6 +27,8 @@ const LUNCH = [11 * 60 + 30, 14 * 60 + 30], DINNER = [17 * 60 + 30, 21 * 60];
 const SIGHTS_CLOSE = 17 * 60;
 const LATE = 23 * 60;
 const EVENING = 16 * 60;
+/** What a free afternoon costs at most: an hour of waiting. */
+const FREE_AFTERNOON = 24;
 const INDOOR = new Set(["museum", "gallery", "castle", "palace", "church", "mosque", "synagogue", "temple", "library", "shop", "bookshop", "vintage-shop"]);
 /** A stop leaves the day only when the day is this much better for it: about the cost of a lunch an hour late. */
 const WORTH_LEAVING_OUT = 180;
@@ -95,7 +97,10 @@ function closedOnVisit(stop, visit) {
 /** What one visit costs the day: too late for the show, lunch at four, a museum at closing time. */
 function visitCost(stop, { arrival, visit, fed }) {
   const leaves = visit + stayOf(stop), fixed = eventStartOf(stop);
-  let cost = Math.max(0, leaves - LATE) * 2 + Math.max(0, visit - arrival) * 0.4;
+  // The hours between the sights and the evening are the traveller's own: a free
+  // afternoon is no reason to begin the day at noon.
+  const waited = Math.max(0, visit - arrival) * 0.4;
+  let cost = Math.max(0, leaves - LATE) * 2 + (visit >= EVENING ? Math.min(waited, FREE_AFTERNOON) : waited);
   if (fixed !== null) {
     const late = arrival - (isOpenHouse(stop) ? eventClosesOf(stop) : fixed);
     return cost + (late > 0 ? 1_000 + late * 20 : 0);

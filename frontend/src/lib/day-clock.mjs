@@ -117,9 +117,14 @@ function sensible(stops, times, parts = Object.keys(BANDS)) {
 }
 
 const allowed = (stops, times) => (times.at(-1) <= LATEST || Boolean(stops.at(-1).chosen_event)) && stops.every((stop, index) => hoursAllow(stop, times[index]));
+/** Before an evening event the afternoon is the traveller's own; the day does not begin later for it. */
+const FREE_BEFORE_EVENING = 40;
 /** Minutes the day waits for its events. */
-const standing = (stops, walks, times) => stops.reduce((total, stop, index) => total + (index > 0 && eventStartOf(stop) !== null
-  ? Math.max(0, times[index] - times[index - 1] - usualStay(stops[index - 1]) - walks[index]) : 0), 0);
+const standing = (stops, walks, times) => stops.reduce((total, stop, index) => {
+  if (index === 0 || eventStartOf(stop) === null) return total;
+  const waits = Math.max(0, times[index] - times[index - 1] - usualStay(stops[index - 1]) - walks[index]);
+  return total + (times[index] >= BANDS.evening[0] ? Math.min(waits, FREE_BEFORE_EVENING) : waits);
+}, 0);
 /** Minutes the day comes late to something that has begun. */
 const lateFor = (stops, times) => stops.reduce((total, stop, index) => total + (eventStartOf(stop) !== null && !isOpenHouse(stop) ? Math.max(0, times[index] - eventStartOf(stop)) : 0), 0);
 /** How long the places are given; an event lasts as long as it lasts. */

@@ -2112,7 +2112,9 @@ async function composeAgnosticRouteViaEngine({
       tripSightIds,
       mealContext,
       // An edit keeps the extent of the day it edits.
-      stopCap: dayEdit ? null : dayStopCap(mealContext,
+      // A day the traveller puts an event in, or takes one out of, is that day:
+      // nothing nobody asked for comes with it.
+      stopCap: dayEdit ? null : standingStopIds.length && standingStopIds.every((id) => pins?.includes(id)) ? pins.length : dayStopCap(mealContext,
         Math.max(normalizeUserIntents(preferences).intents.length, (Array.isArray(pins) ? pins.length : 0) + ephemeralIds.size)),
       mealSpacing,
       // Same condition as the public projection in sanitizeAgnosticEngineRoute.

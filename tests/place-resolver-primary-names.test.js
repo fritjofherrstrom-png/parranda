@@ -149,6 +149,14 @@ test('what a country calls its own city is that city’s name, whatever the map 
   for (const language of ['en', 'sv', 'de']) assert.deepEqual((await intake('Edinburgh', [town, capital], language)).anchor, { lat: 55.95, lng: -3.19 }, language);
 });
 
+test('a city that is also a commune is met at its centre, not in the middle of its area', async () => {
+  const poland = row => ({ ...row, display_name: 'Kraków, Lesser Poland, Poland', boundingbox: ['49.96', '50.13', '19.79', '20.22'],
+    address: { city: 'Kraków', state: 'Lesser Poland', country: 'Poland', country_code: 'pl' } });
+  const town = poland(city(150, 'Kraków', { name: 'Kraków', 'name:en': 'Krakow' }, .75, 50.062, 19.937));
+  const commune = { ...poland(city(151, 'Kraków', { name: 'Kraków', 'name:en': 'Krakow' }, .75, 50.047, 19.997)), addresstype: 'administrative', type: 'administrative' };
+  for (const rows of [[town, commune], [commune, town]]) assert.deepEqual((await intake('Krakow', rows, 'sv')).anchor, { lat: 50.062, lng: 19.937 });
+});
+
 test('a place by its whole name in the town the reader named is found, however little known', async () => {
   const row = (id, name, town, lat) => ({
     name, namedetails: { name }, display_name: `${name}, 103, Alcântara, ${town}, Portugal`, lat: String(lat), lon: '-9.178', importance: .0001,

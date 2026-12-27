@@ -30,6 +30,10 @@ const SEAT_STATE = { "△": "few_left", "▲": "few_left", "×": "sold_out", "�
 
 // "Rose - Premiär 22 jan" stands beside that very day.
 const OPENS_ON = /\s*[(|:–—-]+\s*(?:(?:svensk|world|uk|us)\s+)?(?:premiär|premiere|première|estreno|estreia|premier|kinostart|release)\s+(?:am |den |on |le |el )?\d{1,2}[.\s/]\s*(?:\p{L}+|\d{1,2})\.?(?:\s+\d{4})?\s*\)?$/iu;
+// "Ruoli secondari Dal 22 dicembre 2026 al 10 gennaio 2027": the days stand beside it.
+const DAY_NAMED = "(?:\\p{L}+\\.?\\s+)?\\d{1,2}(?:st|nd|rd|th|er|º|°|\\.)?(?:\\s+(?:de\\s+)?\\p{L}{3,}\\.?|[./]\\d{1,2}\\.?)?(?:,?\\s+(?:de\\s+)?20\\d\\d|[./]\\d{2,4})?";
+const RUNS_BETWEEN = new RegExp(`\\s*[(|:–—,-]*\\s*(?:dal(?:l['’])?|du|vom|from|del|fra|från|van|desde)\\s*${DAY_NAMED}\\s+(?:al(?:l['’])?|au|bis(?:\\s+zum)?|to|until|till?|tot|hasta(?:\\s+el)?|até)\\s*${DAY_NAMED}\\)?\\s*$`, "iu");
+const IN_A_CALENDAR = /20\d\d|\d[./]\d|(?<!\p{L})(?:jan|gen|ene|feb|fév|fev|mar|mär|apr|avr|abr|maj|mai|may|mag|jun|jui|giu|jul|lug|aug|ago|aoû|sep|set|okt|oct|ott|out|nov|dec|dez|déc|dic)/iu;
 const MOVED_HERE = /\s*[(|–—-]+\s*(?:flyttad|flyttat|moved|rescheduled|verschoben|verlegt|report[ée]e?|flyttet|siirretty)\s+(?:från|from|vom|von|du|de|fra)\s.*$/iu;
 
 // "11:00 - 17:00 Open house", "19:30 | Swan Lake": the hours have a field of their own.
@@ -41,7 +45,7 @@ function alike(text) {
   return [...text].map((sign) => { const plain = fold(sign); return plain.length === sign.length ? plain : sign.toLowerCase().length === sign.length ? sign.toLowerCase() : sign; }).join("");
 }
 
-const KEEP_CAPITALS = /^(?:(?!(?:DI|MI|CI|LI|MIX|DIM|CIVIL|VIVID|LIVID)$)[IVXLCDM]+|DJS?|MC|VIP|NYE|NYC|UK|USA|US|EU|TV|FM|AM|PM|EP|LP|CD|DVD|LED|XXL|XL|VR|AI|BBC|ABBA|AC\/DC|LGBTQ?\+?|LGBTQIA\+?|BYOB|RSVP|Q&A|A\/V|3D|4DX|IMAX|THX|HD|4K|SK|FC|IF|IK|BK|HK|FF|AB|GMBH|E\.?V\.?)$/;
+const KEEP_CAPITALS = /^(?:(?!(?:DI|IL|MI|CI|LI|MIX|DIM|CIVIL|VIVID|LIVID)$)[IVXLCDM]+|DJS?|MC|VIP|NYE|NYC|UK|USA|US|EU|TV|FM|AM|PM|EP|LP|CD|DVD|LED|XXL|XL|VR|AI|BBC|ABBA|AC\/DC|LGBTQ?\+?|LGBTQIA\+?|BYOB|RSVP|Q&A|A\/V|3D|4DX|IMAX|THX|HD|4K|SK|FC|IF|IK|BK|HK|FF|AB|GMBH|E\.?V\.?)$/;
 const SMALL = new Set("a al an and at by for from in of on or the to with vs och i på med av för till en ett und mit von der die das im am zu et de du des la le les aux au en pour avec y del los las el con para por e do da dos das na no em com di il lo gli del della".split(" "));
 
 // A name shouted from the first letter to the last is written as names are.
@@ -99,12 +103,16 @@ const FILM_AND_MAKER = /^(\P{Nd}.{1,80}?) ((?:19|20)\d\d), (?:\p{Lu}[\p{L}.'’-
 /** An address, unless hours or a telephone stand in its field. */
 function readAddress(printed) {
   if (!printed) return null;
+  // The switchboard and the mail of a museum are no street.
+  if (/\S@\S+\.\p{L}{2}|(?<!\p{L})(?:växel|reception|telefon|phone|kontakta|contact|kontakt)(?!\p{L})/iu.test(printed)) return null;
   return /\d{1,2}[:.]\d\d\s*(?:uhr\s*)?(?:[–—-]|bis|to|a|al|till)\s*\d{1,2}[:.]\d\d|\d{1,2}[:.]\d\d\s*uhr|^\s*(?:t(?:el)?\.?|phone|telefon)?\s*[:.]?\s*\+?\d[\d\s/()-]{6,}/iu.test(printed) && !/^\s*\d{1,5}\s+\p{L}/u.test(printed) ? null : printed;
 }
 
 function cleaned(printed) {
   // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
   let text = String(printed || "").trim().replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "");
+  const named = text.replace(RUNS_BETWEEN, "");
+  if ((named.match(/\p{L}/gu) || []).length >= 4 && IN_A_CALENDAR.test(text.slice(named.length))) text = named.replace(/(?<=\p{L}{3}.*)\s+(?:exposition|exhibition|ausstellung|utställning|mostra|exposición|exposição)$/iu, "");
   let state = null;
   const seats = SEATS.exec(text);
   if (seats && seats.index > 0) { text = text.slice(0, seats.index); state = SEAT_STATE[seats[1]] || null; }

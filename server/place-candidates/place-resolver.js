@@ -222,6 +222,8 @@ function normalizeBias(point) {
   return { lat: Math.round(point.lat * 100) / 100, lng: Math.round(point.lng * 100) / 100 };
 }
 
+const TOWN_TYPES = new Set(["city", "town", "village"]);
+
 function toRawCandidate(result) {
   if (!result || typeof result !== "object") return null;
   const lat = Number(result.lat);
@@ -257,6 +259,7 @@ function toRawCandidate(result) {
       ...String(result.display_name || '').split(',').slice(1).map(normalizeNameForMatch)])].filter(Boolean),
     osm_ref: osmRef,
     osm_class: osmClass,
+    is_town: TOWN_TYPES.has(String(result.addresstype || result.type || "").toLowerCase()),
     admin_context: normalizeAdminContext(result.address),
     spatial_scope: normalizeNominatimSpatialScope(result),
   };
@@ -318,6 +321,12 @@ const SAME_FULL_LABEL_CLUSTER_KM = 5;
  * A shared short name with different labels keeps the much tighter rounding
  * tolerance. Provider text alone never collapses distant anchors.
  */
+const sameBounds = (a, b) => {
+  const [one, other] = [a.spatial_scope?.bounds, b.spatial_scope?.bounds];
+  return Boolean(one && other) && Object.keys(one).every((side) => one[side] === other[side]) &&
+    [a, b].every((place) => pointWithinTrustedSpatialScope(place, a.spatial_scope));
+};
+
 function dedupeSamePlace(rawCandidates) {
   const kept = [];
   for (const candidate of rawCandidates) {
@@ -328,7 +337,7 @@ function dedupeSamePlace(rawCandidates) {
       if (geographic(existing) !== geographic(candidate)) return false;
       const sameLabel = Boolean(label && normalizeNameForMatch(existing.label) === label);
       const sameName = Boolean(name && normalizeNameForMatch(existing.name) === name);
-      if (sameLabel) return coordinateDistanceKm(existing, candidate) <= SAME_FULL_LABEL_CLUSTER_KM;
+      if (sameLabel) return coordinateDistanceKm(existing, candidate) <= SAME_FULL_LABEL_CLUSTER_KM || sameBounds(existing, candidate);
       if (!sameName) return false;
       return Math.abs(existing.lat - candidate.lat) <= SAME_PLACE_DEGREES &&
         Math.abs(existing.lng - candidate.lng) <= SAME_PLACE_DEGREES;
@@ -338,7 +347,10 @@ function dedupeSamePlace(rawCandidates) {
       continue;
     }
     // Keep the strongest representative of the group rather than the first seen.
-    if ((candidate.importance ?? -1) > (duplicateOf.importance ?? -1)) {
+    // Kraków comes both as the city, whose point is its old market, and as the
+    // commune around it, whose point is only the middle of its area: 4.5 km off.
+    const stronger = (candidate.importance ?? -1) - (duplicateOf.importance ?? -1);
+    if (stronger > 0 || (stronger === 0 && candidate.is_town && !duplicateOf.is_town)) {
       kept[kept.indexOf(duplicateOf)] = candidate;
     }
   }
@@ -605,7 +617,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v12",
+    namespace: "place-resolver-nominatim-v13",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,

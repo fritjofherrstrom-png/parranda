@@ -34,6 +34,14 @@ test("a chosen event stands where its own hour puts it, and the day keeps its or
   assert.equal(order(placeChosenEvents({ ...dayOf(day), events: [early] }))[0], early.id);
 });
 
+test("an evening event leaves the morning where it was", () => {
+  const show = stopOf({ id: "e4", time: "19:30", end_time: "21:30" });
+  const sights = [place("museum", "museum", 38.71), place("lunch", "restaurant", 38.711), place("church", "church", 38.713), place("view", "viewpoint", 38.715)];
+  const { route } = placeChosenEvents({ ...dayOf(sights), events: [show] });
+  assert.equal(route.main_stops.at(-1).id, show.id);
+  assert.equal(route.main_stops[0].daypart, "morning", "a free afternoon does not push the day to noon");
+});
+
 test("the map follows the stops, and what was given is not changed", () => {
   const given = dayOf(day), before = structuredClone(given);
   const { route } = placeChosenEvents({ ...given, events: [stopOf({})] });

@@ -73,6 +73,9 @@ test("a film museum's year and maker leave the name, small words are small, and 
   assert.equal(readTitle("Before Sunrise 1995, Richard Linklater Davor: Oidhche Sheanchais 1935, Robert Flaherty").title, "Before Sunrise (1995)");
   assert.equal(readTitle("Blade Runner 2049, Denis Villeneuve").title, "Blade Runner 2049, Denis Villeneuve");
   assert.equal(readTitle("CONCERTO DI CAPODANNO").title, "Concerto di Capodanno");
+  assert.equal(readTitle("RUOLI SECONDARI IL NUOVO SPETTACOLO DI FERZAN OZPETEK Dal 22 dicembre 2026 al 10 gennaio 2027").title, "Ruoli Secondari il Nuovo Spettacolo di Ferzan Ozpetek");
+  assert.deepEqual(["Exposition Van Gogh du 15 octobre au 21 février 2027", "Julshow (från 12 dec till 3 jan)", "From 9 to 5", "Notes from 1 to 10"].map((title) => readTitle(title).title), ["Exposition Van Gogh", "Julshow", "From 9 to 5", "Notes from 1 to 10"]);
+  assert.equal(readAddress("Kontakta oss Växel: 010-456 12 00 info@museum.example"), null);
   assert.equal(readTitle("HENRY VIII OPENS HERE").title, "Henry VIII Opens Here");
   assert.deepEqual(["Di – So, 10:00 – 18:00 Uhr", "01/521 10 Montag bis Donnerstag", "Lothringerstraße 20, 1030, Wien", "2 Rutland Place", "08012 Barcelona", null].map(readAddress), [null, null, "Lothringerstraße 20, 1030, Wien", "2 Rutland Place", "08012 Barcelona", null]);
 });
