@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { arrivedSince, categoryCounts, chooseForCard, clockOn, emptyDayWords, eventsOn, filterEvents, firstRows, fullestDay, groupDay, hasBegun,
-  onDayWords, openWords, POLL_DELAYS_MS, priceWords, readSources, readWhatsOn, SLOW_POLL_DELAYS_MS, untilWords, whatsOnAsk, whatsOnRange } from "../src/lib/whats-on.mjs";
+import { arrivedSince, canJoinDay, categoryCounts, checkedWords, chooseForCard, chosenEventFacts, clockOn, emptyDayWords, eventsOn, filterEvents, firstRows, fullestDay, gatherScreenings, groupDay, hasBegun,
+  onDayWords, openWords, planChoiceId, POLL_DELAYS_MS, priceWords, readSources, readWhatsOn, SLOW_POLL_DELAYS_MS, untilWords, whatsOnAsk, whatsOnRange } from "../src/lib/whats-on.mjs";
 
 const TODAY = "2026-12-25";
 let next = 0;
@@ -123,6 +123,12 @@ test("the page says it is looking for about two minutes, and asks for a few more
   assert.deepEqual([...all].sort((a, b) => a - b), all, "the pauses only grow");
 });
 
+test("a day opens its own evening's page", () => {
+  const url = (day) => `https://tickets.example.org/aladdin-${day}`;
+  const event = { id: "a", title: "Aladdin", days: ["2026-12-28", "2026-12-31"], url: url(28), links: { "2026-12-28": url(28), "2026-12-31": url(31) } };
+  assert.deepEqual(["2026-12-28", "2026-12-31"].map((day) => eventsOn([event], day)[0].url), [url(28), url(31)]);
+});
+
 test("a day shows its own clock when the days differ", () => {
   const event = { id: "a", title: "Hamlet", days: ["2026-12-26", "2026-12-31", "2027-01-01"], time: null, end_time: null,
     times: { "2026-12-26": { time: "20:15", end_time: "22:15" }, "2026-12-31": { time: "20:00", end_time: null } } };
@@ -132,11 +138,55 @@ test("a day shows its own clock when the days differ", () => {
   assert.deepEqual(on("2027-01-01"), [[null, null]]);
 });
 
-test("free is said in the reader's language, other prices as printed", () => {
-  assert.deepEqual(["gratuito", "Entrée libre", "12 EUR", null].map((price) => priceWords(price, "sv")), ["gratis", "gratis", "12 EUR", ""]);
+test("free is said in the reader's language, a machine's price as money, others as printed", () => {
+  const words = (lang) => ["gratuito", "Entrée libre", "0.00 EUR", "12 EUR", "42.75 EUR", "ab 12 Euro", null].map((price) => priceWords(price, lang).replace(/\s/g, " "));
+  assert.deepEqual(words("sv"), ["gratis", "gratis", "gratis", "12 €", "42,75 €", "ab 12 Euro", ""]);
+  assert.deepEqual(words("en"), ["free", "free", "free", "€12", "€42.75", "ab 12 Euro", ""]);
 });
 
 test("of two alike the card takes the nearer one", () => {
   const show = (id, distance_km) => ({ id, category: "stage", kind: "dated", time: "11:00", end_time: null, distance_km });
   assert.deepEqual(chooseForCard([show("far", 7.4), show("near", 0.4)], { limit: 1 }).map((event) => event.id), ["near"]);
+});
+
+const DAY = "2026-12-26", PLAN = "a".repeat(32);
+const placed = (extra = {}) => event({ plan_id: PLAN, lat: 59.33, lng: 18.07, time: "19:00", ...extra });
+const near = [{ lat: 59.335, lng: 18.07 }];
+
+test("an event can join the day when it has a place near it, an hour ahead and seats left", () => {
+  const joins = (extra, more = {}) => canJoinDay(placed(extra), { dayIso: DAY, clock: "14:00", stops: near, ...more });
+  assert.equal(joins({}), true);
+  assert.equal(planChoiceId(placed(), DAY), `live:${DAY}:${PLAN}`);
+  for (const [why, extra] of [["no place", { lat: null, lng: null }], ["no name for it", { plan_id: null }], ["no hour", { time: null }], ["begun", { time: "13:00" }],
+    ["a club after midnight", { time: "01:00" }], ["sold out", { tickets: "sold_out" }], ["another day", { days: ["2026-12-27"] }], ["another trip", { lat: 59.6 }]]) assert.equal(joins(extra), false, why);
+  assert.equal(joins({}, { stops: [] }), false);
+  // A market that is open all day can still be gone to; a concert that has begun cannot.
+  assert.equal(joins({ category: "market", time: "10:00", end_time: "18:00" }), true);
+  assert.equal(joins({ category: "music", time: "10:00", end_time: "18:00" }), false);
+  // What runs for weeks needs no hour, but a play in repertory does.
+  assert.equal(joins({ kind: "running", time: null, category: "exhibition", ends_on: "2027-02-01" }), true);
+  assert.equal(joins({ kind: "running", time: null, category: "stage", ends_on: "2027-02-01" }), false);
+});
+
+test("a cinema with many screenings is one line, a few stay as they are", () => {
+  const films = Array.from({ length: 5 }, (_, i) => event({ id: `f${i}`, category: "film", venue: `Zita Salong ${i + 1}`, time: `1${i}:00` }));
+  const rows = gatherScreenings([films[0], event({ id: "gig", venue: "Zita" }), ...films.slice(1), event({ id: "other", category: "film", venue: "Rio" })]);
+  assert.deepEqual(rows.map((row) => row.events?.length ?? row.event.id), [5, "gig", "other"]);
+  assert.deepEqual(gatherScreenings(films.slice(0, 3)).map((row) => row.event.id), ["f0", "f1", "f2"]);
+});
+
+test("the day says of a chosen event what its page says, and when it was last asked", () => {
+  const stop = (chosen, window, extra = {}) => ({ address: "Rua A 1", source: { label: "Venue", url: "https://venue.example/e" }, time_window: window, chosen_event: { category: "music", venue: "Capela", price: null, ...chosen }, ...extra });
+  const gig = chosenEventFacts(stop({ price: "12 EUR", tickets: "few_left" }, { local_start: "19:00", local_end: "21:00" }), DAY, "sv");
+  assert.deepEqual([gig.starts, gig.when, gig.venue, gig.address, gig.tickets, gig.url], ["19:00", "19:00–21:00", "Capela", "Rua A 1", "få biljetter kvar", "https://venue.example/e"]);
+  assert.equal(chosenEventFacts(stop({}, { local_start: "19:00" }), DAY, "sv").when, "Börjar 19:00", "no end is made up");
+  const market = chosenEventFacts(stop({ category: "market" }, { local_start: "10:00", local_end: "18:00" }), DAY, "en");
+  assert.deepEqual([market.starts, market.when], [null, "Open 10:00–18:00"]);
+  assert.match(chosenEventFacts(stop({ category: "exhibition" }, { kind: "period" }, { starts_on: "2026-11-01", ends_on: "2027-02-14" }), DAY, "en").when, /check the opening hours/);
+  assert.equal(chosenEventFacts(stop({}, {}, { source: { label: "X", url: "javascript:alert(1)" } }), DAY, "en").url, null);
+
+  const noon = new Date(2026, 11, 26, 14, 20);
+  assert.equal(checkedWords(noon.toISOString(), "sv", new Date(2026, 11, 26, 18, 0)), "kontrollerad 14:20");
+  assert.match(checkedWords(noon.toISOString(), "en", new Date(2026, 11, 28, 18, 0)), /^checked 26 Dec/);
+  assert.equal(checkedWords(null, "sv"), "");
 });

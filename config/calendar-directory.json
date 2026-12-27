@@ -582,6 +582,8 @@
       "calendars": [
         { "url": "https://www.teatrodelamaestranza.es/es/programacion/", "label": "Teatro de la Maestranza", "checked": "2026-12-25", "events": 48 },
         { "url": "https://cartujacenter.com/programacion/", "label": "Cartuja Center", "checked": "2026-12-25", "events": 80 },
+        { "url": "https://onsevilla.com/conciertos-en-sevilla", "label": "OnSevilla", "checked": "2026-12-27", "events": 145 },
+        { "url": "https://onsevilla.com/exposiciones-en-sevilla", "label": "OnSevilla", "checked": "2026-12-27", "events": 23 },
         { "url": "https://www.caac.es/", "label": "Centro Andaluz de Arte Contemporáneo", "checked": "2026-12-25", "events": 8 },
         { "url": "https://www.juntadeandalucia.es/cultura/teatros/teatro-central/", "label": "Teatro Central", "checked": "2026-12-25", "events": 5 }
       ]
@@ -770,7 +772,13 @@
       "calendars": [
         { "url": "https://www.wiener-staatsoper.at/kalender/", "label": "Wiener Staatsoper", "checked": "2026-12-25", "events": 10 },
         { "url": "https://www.falter.at/events", "label": "Falter", "checked": "2026-12-25", "events": 8 },
-        { "url": "https://www.stadthalle.com/de/events/alle-events", "label": "Wiener Stadthalle", "checked": "2026-12-25", "events": 169 }
+        { "url": "https://www.stadthalle.com/de/events/alle-events", "label": "Wiener Stadthalle", "checked": "2026-12-25", "events": 169 },
+        { "url": "https://www.volksoper.at/spielplan/", "label": "Volksoper Wien", "checked": "2026-12-27", "events": 6 },
+        { "url": "https://www.porgy.at/events/upcoming", "label": "Porgy & Bess", "checked": "2026-12-27", "events": 167 },
+        { "url": "https://konzerthaus.at/de/programm-und-karten", "label": "Wiener Konzerthaus", "checked": "2026-12-27", "events": 9 },
+        { "url": "https://www.volkstheater.at/spielplan/", "label": "Volkstheater", "checked": "2026-12-27", "events": 42 },
+        { "url": "https://www.burgtheater.at/spielplan", "label": "Burgtheater", "checked": "2026-12-27", "events": 11 },
+        { "url": "https://www.mqw.at/de/programm/events/", "label": "MuseumsQuartier", "checked": "2026-12-27", "events": 10 }
       ]
     },
     {
@@ -824,6 +832,9 @@
       "calendars": [
         { "url": "https://karnet.krakowculture.pl/wydarzenia", "label": "Karnet", "checked": "2026-12-25", "events": 12 },
         { "url": "https://teatrwkrakowie.pl/repertuar", "label": "Teatr im. Słowackiego", "checked": "2026-12-25", "events": 9 },
+        { "url": "https://stary.pl/pl/repertuar/", "label": "Narodowy Stary Teatr", "checked": "2026-12-27", "events": 53 },
+        { "url": "https://mnk.pl/wydarzenia", "label": "Muzeum Narodowe w Krakowie", "checked": "2026-12-27", "events": 27 },
+        { "url": "https://filharmoniakrakow.pl/public/program", "label": "Filharmonia Krakowska", "checked": "2026-12-27", "events": 6 },
         { "url": "https://icekrakow.pl/", "label": "ICE Kraków", "checked": "2026-12-25", "events": 12 }
       ]
     },

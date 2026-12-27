@@ -12,13 +12,16 @@ const MAX_TEMP_DIRECTORY_SIZE = '64MiB';
 // One native query per web/worker process; cache coalescing handles identical
 // windows. Distinct windows are refused, never queued behind a stuck query.
 let activeChild = null;
+// Ends a background query, and resolves once its process is gone. A day that
+// is being planned never waits for, or is refused because of, such a query.
+let giveWay = null;
 function createBoundedOvertureQuery({
   cacheDir = null,
   spawn = fork,
   timeoutMs = QUERY_TIMEOUT_MS,
   tempRoot = os.tmpdir(),
 } = {}) {
-  return (sql, { signal, prefetch } = {}) => new Promise((resolve, reject) => {
+  const run = (sql, { signal, prefetch, background = false } = {}) => new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('overture_cancelled'));
     let nativePlan;
     if (prefetch !== undefined) {
@@ -47,7 +50,7 @@ function createBoundedOvertureQuery({
       try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
     };
     const release = () => {
-      if (activeChild === child) activeChild = null;
+      if (activeChild === child) { activeChild = null; giveWay = null; }
       removeTempDir();
     };
     const finish = (error, rows) => {
@@ -60,13 +63,14 @@ function createBoundedOvertureQuery({
       if (error) reject(error); else resolve(rows);
     };
     const abort = () => finish(new Error('overture_cancelled'));
-    timer = setTimeout(() => finish(new Error('overture_timeout')), Math.min(QUERY_TIMEOUT_MS, timeoutMs));
+    timer = setTimeout(() => finish(new Error('overture_timeout')), Math.min(QUERY_TIMEOUT_MS, timeoutMs) * (background ? 2 : 1));
     signal?.addEventListener('abort', abort, { once: true });
     child.on('error', error => finish(error));
     child.once('close', () => {
       release();
       finish(new Error('overture_query_exit'));
     });
+    giveWay = background ? () => new Promise(done => { child.once('close', done); finish(new Error('overture_gave_way')); }) : null;
     child.once('message', message => {
       if (!Array.isArray(message?.rows) || message.rows.length > 600 || Buffer.byteLength(JSON.stringify(message)) > 2 * 1024 * 1024) return finish(new Error('overture_query_failed'));
       if (nativePlan) {
@@ -85,5 +89,6 @@ function createBoundedOvertureQuery({
       });
     } catch (error) { finish(error); }
   });
+  return (sql, options = {}) => (giveWay && !options.background ? giveWay().then(() => run(sql, options)) : run(sql, options));
 }
 module.exports = { createBoundedOvertureQuery, QUERY_TIMEOUT_MS, MAX_TEMP_DIRECTORY_SIZE };

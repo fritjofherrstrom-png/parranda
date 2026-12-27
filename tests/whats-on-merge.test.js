@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mergeListings } = require("../server/whats-on/merge");
+const { mergeListings, withinDays } = require("../server/whats-on/merge");
 
 const SOURCES = {
   venue: { key: "venue:hall", label: "The Hall", kind: "venue" }, feed: { key: "feed:x", label: "City feed", kind: "feed" },
@@ -22,6 +22,15 @@ test("one event in several sources becomes one, linked to the venue's own page",
   assert.deepEqual([only.title, only.url, only.link_host, only.source_label], ["Hamlet", "https://hall.example.org/hamlet", "hall.example.org", "The Hall"]);
   assert.deepEqual([only.venue, only.time, only.price, only.lat], ["Théâtre des Célestins", "20:00", "12 €", 45.76]);
   assert.deepEqual(only.sources.map((source) => source.label), ["The Hall", "City feed", "Tickets"]);
+});
+
+test("a house its own page calls by another name is the same house", () => {
+  const own = { starts_on: "2026-12-30", title: "Il lago dei cigni", venue: "Teatro Costanzi", time: "15:00", url: "https://hall.example.org/lago" };
+  const other = { ...own, venue: "The Hall", url: "https://feed.example.org/lago" };
+  assert.equal(merge([listing("venue", own), listing("feed", other, { lat: 45.76, lng: 4.83 })]).length, 1);
+  assert.equal(merge([listing("venue", own), listing("feed", { ...other, venue: "Arena" })]).length, 2);
+  assert.equal(merge([listing("venue", { ...own, title: "Messa" }), listing("feed", { ...other, title: "Messa", venue: "Arena" })]).length, 2);
+  assert.equal(merge([listing("venue", { ...own, title: "Messa" }), listing("feed", { ...other, title: "Messa" })]).length, 1);
 });
 
 test("different days, places or hours keep events apart", () => {
@@ -76,6 +85,23 @@ test("two cards that lead to one page are one event, and a third source still jo
   const [emil] = merge([["Emil i Lönneberga Intiman 27 dec – 30 dec", "https://a.example.org/emil"], ["Emil i Lönneberga", "https://a.example.org/emil#main"]]
     .map(([title, url]) => listing("venue", { ...run, title, url })));
   assert.equal(emil.title, "Emil i Lönneberga");
+});
+
+test("an hour known for Wednesday is not said of a Tuesday without one", () => {
+  const [play] = merge([listing("venue", { title: "Happy New Lear", dates: ["2026-12-29", "2026-12-30", "2026-12-31"], clocks: { "2026-12-30": { time: "19:30", end_time: null }, "2026-12-31": { time: "19:30", end_time: null } } })]);
+  assert.deepEqual([play.time, Object.keys(play.times)], [null, ["2026-12-30", "2026-12-31"]]);
+  assert.deepEqual([withinDays(play, "2026-12-30", "2026-12-31").time, withinDays(play, "2026-12-29", "2026-12-29").time, withinDays(play, "2026-12-29", "2026-12-29").days], ["19:30", null, ["2026-12-29"]]);
+  assert.deepEqual(withinDays(play, "2027-01-01", "2027-01-02").days, []);
+});
+
+test("every evening has its own page at the seller, and another shop's is not lent to it", () => {
+  const evening = (day, more = {}) => listing("tickets", { title: "Aladdin", venue: "New Amsterdam Theatre", time: "19:00", starts_on: day, url: `https://tickets.example.org/aladdin-${day}`, ...more });
+  const [play] = merge([evening("2026-12-28"), evening("2026-12-30"), evening("2026-12-31")]);
+  assert.deepEqual([play.url, play.links["2026-12-31"]], ["https://tickets.example.org/aladdin-2026-12-28", "https://tickets.example.org/aladdin-2026-12-31"]);
+  const later = withinDays(play, "2026-12-30", "2026-12-31"), last = withinDays(play, "2026-12-31", "2026-12-31");
+  assert.deepEqual([later.url, last.url, last.links], ["https://tickets.example.org/aladdin-2026-12-30", "https://tickets.example.org/aladdin-2026-12-31", null]);
+  const [own] = merge([listing("venue", { title: "Aladdin", venue: "New Amsterdam Theatre", time: "19:00", dates: ["2026-12-28", "2026-12-30"], url: "https://theatre.example.org/aladdin" }), evening("2026-12-31")]);
+  assert.deepEqual([own.url, own.links], ["https://theatre.example.org/aladdin", null]);
 });
 
 test("days with different clocks say each day's own", () => {
@@ -159,4 +185,37 @@ test("a big city is merged without holding up the server", () => {
   const spent = process.cpuUsage(before).user / 1000;
   assert.deepEqual([events.length, events.every((row) => row.sources.length === 2)], [2500, true]);
   assert.ok(spent < 2000, `${spent} ms; comparing every pair took some ten seconds`);
+});
+
+test("one show a seller writes under two names of the house is one, and two parties in one street are two", () => {
+  const week = ["2026-12-29", "2026-12-30", "2026-12-31"], clocks = Object.fromEntries(week.map((date, at) => [date, { time: `1${at + 4}:00` }]));
+  const galileo = { title: "Galileo", starts_on: week[0], dates: week, clocks };
+  const sold = (first, second, km) => merge([
+    listing("tickets", { ...galileo, venue: first, url: "https://tickets.example.org/1" }, { lat: 45.76, lng: 4.83 }),
+    listing("tickets", { ...galileo, venue: second, url: "https://tickets.example.org/2" }, { lat: 45.76 + km / 111, lng: 4.83 }),
+  ]).length;
+  assert.deepEqual([sold("Shubert Theatre", "Shubert Theatre-NY", 0.3), sold("Westside Theatre", "Westside Theatre - NY", 3), sold("Volksbuehne", "Volksbühne – Große Bühne", 0.1)], [1, 1, 1]);
+  assert.deepEqual([sold("Shubert Theatre", "Belasco Theatre", 0.3), sold("Westside Theatre", "Westside Theatre - NY", 30)], [2, 2]);
+
+  const party = (title, venue, km, url) => listing("feed", { title, venue, starts_on: "2026-12-31", time: "22:00", url }, { lat: 45.76 + km / 111, lng: 4.83 });
+  const parties = merge([party("New Year's Eve", "Hell's Kitchen", 0, "https://a.example.org/1"), { ...party("New Year's Eve at The Node", "The Node", 0.3, "https://b.example.org/2"), source: SOURCES.directory }]);
+  assert.deepEqual(parties.map(({ venue }) => venue).sort(), ["Hell's Kitchen", "The Node"]);
+});
+
+test("one show under a longer and a shorter name, in one house at one hour, is one", () => {
+  const at = (title, time, fields = {}) => listing("tickets", { title, time, venue: "Lena Horne Theatre", url: `https://tickets.example.org/${encodeURIComponent(title)}`, ...fields }, { lat: 45.76, lng: 4.83 });
+  assert.deepEqual(merge([at("Six", "19:00"), at("Six: The Musical", "19:00"), at("August Wilson's Seven Guitars", "20:00"), at("August Wilsons Seven Guitars", "20:00")]).map(({ title }) => title).sort(), ["August Wilson's Seven Guitars", "Six"]);
+  assert.equal(merge([at("Six", "19:00"), at("Six: The Musical", "21:00")]).length, 2, "at another hour it may be another show");
+  assert.equal(merge([at("Six", "19:00"), at("Sixteen Candles", "19:00")]).length, 2);
+  assert.equal(merge([at("Six", "19:00"), listing("tickets", { title: "Six: The Musical", time: "19:00", venue: "Belasco Theatre", url: "https://tickets.example.org/b" }, { lat: 45.7601, lng: 4.83 })]).length, 2);
+});
+
+test("a list that names the house knows better than whose site it was read on", () => {
+  const show = { title: "Wilhelm Kåge och Shoji Hamada", starts_on: "2026-04-23", ends_on: "2027-01-10" };
+  const rows = merge([
+    { ...listing("venue", { ...show, venue: "Nationalmuseum Konstakademin" }, { lat: 45.767, lng: 4.83 }), assumed: true },
+    listing("feed", { ...show, starts_on: "2026-12-27", venue: "Nationalmuseum", url: "https://feed.example.org/kage" }, { lat: 45.76, lng: 4.83 }),
+  ]);
+  // The house has had it since April, the tourist office names its last fortnight: it is on.
+  assert.deepEqual(rows.map(({ venue, lat }) => [venue, lat]), [["Nationalmuseum", 45.76]]);
 });

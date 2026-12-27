@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { compose, record, rows } = require('./helpers/day-composition-fixtures');
+const { anchor, compose, record, rows } = require('./helpers/day-composition-fixtures');
 const { mapPlannerReservoirToSourceCandidates } = require('../server/planner/agnostic-engine-compose');
 
 // Fail any accidental acquisition: every source and service is an offline fixture.
@@ -289,4 +289,19 @@ test('a measured refusal cannot be bypassed by a rate-limited priority estimate'
   assert.equal(calls, 2);
   assert.equal(output.stops.length, 0);
   assert.ok(output.experiment.walking_validation.blockers.includes('walking_leg_budget_exceeded'));
+});
+
+test('a third meal gives way to sights an easy walk away, never to ones across the city', async () => {
+  const day = (km) => compose([
+    ...['restaurant', 'trattoria', 'bistro', 'taverna', 'restaurant', 'bistro'].map((type, index) => record(`meal-${index}`, type, index * 2)),
+    record('beside', 'museum', 0, { lat: anchor.lat + 0.001, lng: anchor.lng + 0.001 }),
+    ...['museum', 'church', 'gallery'].map((type, index) => record(`sight-${index}`, type, 0,
+      { lat: anchor.lat + (index % 2 ? -1 : 1) * km / 111, lng: anchor.lng + (index > 1 ? 0.004 : 0) })),
+  ], ['food', 'culture'], { dayRhythm: 'balanced' });
+  const meals = ({ stops }) => stops.filter((stop) => stop.id.startsWith('meal')).length;
+  const easy = await day(0.7);
+  assert.equal(easy.stops.length, 5);
+  assert.equal(meals(easy), 2, easy.stops.map((stop) => stop.id).join());
+  const far = await day(2.5);
+  assert.ok(far.stops.every((stop) => !stop.id.startsWith('sight')), 'a longer day is not made to save a meal');
 });

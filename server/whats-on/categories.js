@@ -24,7 +24,7 @@ const CATEGORY_STEMS = [
   ["exhibition", ["exhibition", "exhibit$", "exhibits$", "exposition", "exposicion", "exposicao", "exposicoes", "exposicio", "esposizion", "ausstellung", "utstallning", "utstilling", "udstilling", "tentoonstelling", "expo$", "expos$", "mostra$", "mostre$", "nayttely", "wystaw", "razstav", "vystav", "izlozb", "kiallitas", "sergi$", "vernissage", "finissage", "naitus", "expozit", "visual art", "beaux-arts", "arts visuels", "artes visuais", "artes$", "konst$", "kunst$", "展", "전시", "εκθεσ", "выставк", "виставк"]],
   ["stage", ["theatre", "theater", "teater", "teatro", "teatre", "teatr", "teatteri", "divadl", "gledalisc", "kazaliste", "szinhaz", "tiyatro", "opera", "oper$", "ballet", "balett", "danza", "danca$", "danse$", "dance performance", "performing arts", "tanz$", "dans$", "tanssi", "comedy", "comedie", "stand-up", "standup", "stand up", "kabarett", "cabaret", "circus", "cirque", "circo$", "zirkus", "cirkus", "sirkus", "musical$", "musicals$", "musikal$", "marionnett", "marionet", "puppet", "puppen", "humour", "spectacle", "forestallning", "forestilling", "vorstellung", "predstav", "improv", "variete", "performance$", "schauspiel", "burlesque", "演劇", "舞台", "公演", "歌舞伎", "能楽", "狂言", "落語", "バレエ", "연극", "공연", "θεατρ", "παραστασ", "театр", "спектакл", "балет", "вистав"]],
   ["nightlife", ["clubbing", "club night", "nightlife", "nightclub", "dj$", "djs$", "techno$", "rave$", "party$", "parties$", "clubs", "soiree dansante", "nattklubb", "nachtleben", "klubnacht", "vida nocturna", "vida noturna", "afterparty", "disco$", "disko", "klubb$", "クラブイベント"]],
-  ["music", ["concert", "konzert", "konsert", "koncert", "concierto", "konsertti", "kontsert", "music", "musik", "musique", "muzyk", "muziek", "musiikki", "glasba", "glazba", "hudba", "muzik", "gig$", "gigs$", "recital", "jazz", "blues$", "rock$", "pop$", "hip hop", "hip-hop", "hiphop", "chanson", "orchest", "orkest", "philharmon", "filharmon", "symphon", "sinfon", "symfon", "choir", "choral", "chor$", "gospel", "metal$", "fado$", "flamenco", "orgel", "singer-songwriter", "klassik", "live band", "コンサート", "ライブ", "音楽", "演奏会", "リサイタル", "音乐", "音樂", "음악", "콘서트", "συναυλ", "μουσικ", "концерт", "музык", "музик"]],
+  ["music", ["requiem$", "bolero$", "concert", "konzert", "konsert", "koncert", "concierto", "konsertti", "kontsert", "music", "musik", "musique", "muzyk", "muziek", "musiikki", "glasba", "glazba", "hudba", "muzik", "gig$", "gigs$", "recital", "jazz", "blues$", "rock$", "pop$", "hip hop", "hip-hop", "hiphop", "chanson", "orchest", "orkest", "philharmon", "filharmon", "symphon", "sinfon", "symfon", "choir", "choral", "chor$", "gospel", "metal$", "fado$", "flamenco", "orgel", "singer-songwriter", "klassik", "live band", "コンサート", "ライブ", "音楽", "演奏会", "リサイタル", "音乐", "音樂", "음악", "콘서트", "συναυλ", "μουσικ", "концерт", "музык", "музик"]],
   ["sport", ["sport", "football", "fussball", "futbol", "fotboll", "fodbold", "futebol", "soccer", "hockey", "jaakiekko", "basket", "handbal", "rugby", "tennis", "marathon", "maraton", "course a pied", "carrera popular", "corrida$", "triathlon", "cyclisme", "cricket", "baseball", "volley", "voleibol", "athletic", "atletism", "friidrott", "boxing", "ice skating", "urheilu", "match$", "derby$", "スポーツ", "サッカー", "野球", "αθλητ", "спорт", "футбол"]],
   ["food", ["food", "eat & drink", "mat & dryck", "essen & trinken", "gastronom", "wine$", "vinprovning", "vin$", "degusta", "weinprobe", "verkostung", "olprovning", "beer$", "bier$", "biere$", "cerveza", "cerveja", "birra$", "culinary", "culinaire", "kulinar", "brunch", "dinner", "supper", "cooking", "cuisine", "kochkurs", "tasting", "provsmakning", "matmarknad", "グルメ", "食の", "酒蔵", "美食", "γαστρονομ", "гастроном"]],
   ["festival", ["festival", "festiwal", "karneval", "carnival", "carnaval", "carnevale", "parade$", "desfile", "cabalgata", "volksfest", "stadtfest", "fete$", "fetes$", "fiesta", "festas$", "festa$", "sagra$", "folkfest", "fair$", "fairs$", "kermis", "kirmes", "praznik", "slavnost", "juhla", "new year", "nyarsafton", "silvester", "nochevieja", "reveillon", "midsommar", "祭", "まつり", "フェス", "花火", "イルミネーション", "축제", "节", "節", "φεστιβαλ", "πανηγυρ", "фестивал"]],
@@ -87,8 +87,8 @@ const TELLING_VENUES = new Set(["film", "stage", "music", "nightlife", "sport"])
 const SHELF = /[/／・&,|+]|\s(?:and|och|und|et|y|e|og|ja|en)\s/;
 
 /**
- * The source's own words decide, and among several the one the title repeats,
- * else the most specific. A shelf is asked only when the title and the house say
+ * The source's own words decide, and among several the one the title or the
+ * house repeats, else the one most of them say, else the most specific. A shelf is asked only when the title and the house say
  * nothing, and one that holds several kinds has no answer. "Family" says for
  * whom rather than what, so any other word goes before it. shows is what the
  * house that lists the event is for, and what runs for weeks in a museum is an
@@ -102,9 +102,20 @@ function categoryOf({ title, categories = [], venue = null, running = false }, s
   const exact = kinds(categories.filter((word) => !SHELF.test(word)));
   if (exact.has(byTitle) || shelved.has(byTitle)) return byTitle;
   const first = (kindsOf) => CATEGORIES.find((name) => kindsOf.has(name) && name !== "family");
-  const what = first(exact) || (byTitle !== "family" && byTitle);
+  // "Film, Theater, Opera & Show, Dance & Circus" at a playhouse is a play.
+  if (exact.size > 1 && !byTitle) {
+    const house = [matchCategory(venue), shows].find((name) => TELLING_VENUES.has(name) && (exact.has(name) || shelved.has(name)));
+    if (house) return house;
+    const said = CATEGORIES.filter((name) => exact.has(name) && name !== "family").map((name) => [name, categories.filter((word) => CATEGORY_PATTERNS.find(([kind]) => kind === name)[1].test(fold(word))).length]);
+    const most = Math.max(...said.map(([, count]) => count));
+    if (said.length > 1 && said.filter(([, count]) => count === most).length === 1) return said.find(([, count]) => count === most)[0];
+  }
+  // "Match-Up", a dating show at a comedy club, is no match.
+  const what = first(exact) || (byTitle !== "family" && !(byTitle === "sport" && ["stage", "film", "music"].includes(shows)) && byTitle);
   if (what) return what;
   if (running && MUSEUM.test(fold(venue))) return "exhibition";
+  // Many cinemas are called theatres; no theatre is taken for a cinema.
+  if (shows === "film") return "film";
   const byVenue = matchCategory(venue);
   return (TELLING_VENUES.has(byVenue) && byVenue) || shows || (shelved.size === 1 && first(shelved)) || (exact.size || byTitle || shelved.size === 1 ? "family" : "other");
 }

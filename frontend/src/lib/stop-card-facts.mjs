@@ -97,6 +97,10 @@ const ARRIVAL_NOTES = {
     tone: "warning",
     untimed: { sv: "Besöket hinns inte före stängning", en: "Not enough time for the visit before closing" },
   },
+  begun: {
+    tone: "warning",
+    untimed: { sv: "Har redan börjat när du beräknas komma fram", en: "Will have begun by the time you're expected to arrive" },
+  },
   wait: {
     tone: "note",
     timed: { sv: (at) => `Öppnar ${at}. Dagen räknar med en kort väntan`, en: (at) => `Opens ${at}. The day allows a short wait` },

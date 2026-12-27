@@ -24,8 +24,12 @@ const ROOM = /^((stora|lilla|main|large|small|great|grosser?|kleiner?|grande|pet
 // "Linhartova dvorana" where a feed should name the town: a hall and some name.
 const ROOM_WORD = /(^|\s)(scen[ea]?|stage|hall|salen?|salle|sala|saal|room|studio|foyer|zaal|auditori(um|o)|dvorana|preddverje|galerija|galerie|gallery)(\s|$)/;
 
+// The map knows a "Stora scenen", and it is the amusement park's: the name of a
+// room alone finds no house.
+const ONLY_A_ROOM = /^(?:(?:stora|lilla|nya|main|large|small|great|upper|lower|gro(?:ss|ß)e[rs]?|kleine[rs]?|grande|petite?|gran|grote|kleine|velky|maly) )?(?:scen(?:e|en)?|stage|hall|salen?|salle|sala|saal|sal|buhne|room|studio|foajen?|parkettfoyer|foyer|zaal|galerie|gallery|galleria|venue|haus|blackbox|black box|cafe|bar|plan|plats)(?: (?:\d{1,2}|[a-h]))?$/;
+
 const nameKey = (value) => fold(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key);
+const isTelling = (key) => key.length >= (/[a-z]/.test(key) ? 5 : 2) && !GENERIC.test(key) && !ONLY_A_ROOM.test(key);
 
 const isRoom = (name) => nameKey(name).includes(" ") && ROOM_WORD.test(nameKey(name));
 
@@ -33,6 +37,45 @@ const isRoom = (name) => nameKey(name).includes(" ") && ROOM_WORD.test(nameKey(n
 function venueKeys(name) {
   const parts = String(name || "").split(/\s*[,|(]\s*|\s+[–—-]\s+/);
   return [...new Set([name, ...parts].map(nameKey))].filter(isTelling);
+}
+
+// "Rua Serpa Pinto, 4, 1200-444 Lisboa", "12 rue de la Paix" and "Danziger Str.
+// 172, 10407 Berlin": the street and its number, in the words the map uses.
+const NUMBER = "\\d{1,4}\\s?[a-zA-Z]?(?:\\s?(?:bis|ter))?(?:\\s?[-–/]\\s?\\d{1,4}[a-zA-Z]?)?";
+const STREET_THEN_NUMBER = new RegExp(`^(\\p{L}[\\p{L}\\d.'’ -]*?\\p{L}\\.?)(?:\\s+|(?<=\\.))(?:n[.ºo°]*\\s*)?(${NUMBER})(?=$|[\\s./])`, "u");
+const NUMBER_THEN_STREET = new RegExp(`^(${NUMBER})\\s+(\\p{L}[\\p{L}\\d.'’ -]{3,})$`, "u");
+const ONLY_NUMBER = new RegExp(`^(?:n[.ºo°]*\\s*)?(${NUMBER})(?=$|\\s)`, "u");
+const WRITTEN_OUT = [[/str\.?$/, "straße"], [/\bStr\.?$/, "Straße"], [/^R\. /, "Rua "], [/^Av\. /, "Avenida "], [/^Lg\. |^Lgo\. /, "Largo "], [/^C\/ ?/, "Calle "], [/ St\.?$/, " Street"], [/ Ave\.?$/, " Avenue"], [/ Rd\.?$/, " Road"], [/ Blvd\.?$/, " Boulevard"], [/^W\.? (?=\d)/, "West "], [/^E\.? (?=\d)/, "East "]];
+const writtenOut = (street) => WRITTEN_OUT.reduce((text, [short, long]) => text.replace(short, long), street.trim());
+// "DNA. CLUB Adalbertstrasse" and "Casa Ásia, Rua da Boavista" name the house first.
+const STREET_FIRST = /(?:^|\s)((?:rua|avenida|travessa|largo|praça|praca|calçada|rue|boulevard|quai|passage|calle|plaza|paseo|ronda|via|viale|piazza|corso|vicolo|carrer|passeig|ulica|ul\.)\s+\p{L}.*)$/iu;
+const STREET_LAST = /^\p{L}[\p{L}-]{2,}(?:straße|strasse|gasse|weg|platz|damm|ufer|allee|gatan|gata|vägen|gränd|torget|gade|vej|gaten|veien|katu|tie|straat|gracht|laan|plein|kade)$/iu;
+const STREET_JOINS = /^(?:alte[rn]?|neue[rn]?|gro(?:ß|ss)e[rn]?|kleine[rn]?|obere|untere|lange|hohe|am|an|im|in|auf|der|dem|den|zur|zum|st\.?|sankt|stora|lilla|norra|södra|östra|västra|gamla|nya|nedre|övre|store|lille|nørre|sønder|vester|øster|oude|nieuwe|korte|\d+\.)$/iu;
+function streetIn(text) {
+  const named = STREET_FIRST.exec(text)?.[1];
+  if (named) return named;
+  const words = text.split(/\s+/);
+  if (words.length < 2 || !STREET_LAST.test(words.at(-1))) return text;
+  let from = words.length - 1;
+  while (from > 0 && STREET_JOINS.test(words[from - 1])) from -= 1;
+  return words.slice(from).join(" ");
+}
+// "Adalbertstrasse" and "Adalbertstraße", "13A" and "13a", "9-11" and "9": the map has one of them.
+const spellings = (street) => [...new Set([street, street.replace(/strasse\b/gi, (word) => (word[0] === "S" ? "Straße" : "straße")), street.replace(/ß/g, "ss")])].slice(0, 2);
+const numberings = (number) => { const own = number.replace(/\s+/g, ""); return [...new Set([own, /\p{L}/u.test(own) ? own.toLowerCase() : own, own.split(/[-–/]/)[0]])]; };
+const POSTCODE = /(?<!\d)(?:\d{4}-\d{3}|\d{5}|\d{3} \d{2})(?!\d)/;
+const addressId = (street, number) => `${nameKey(street)} ${String(number).toLowerCase().replace(/\s+/g, "")}`;
+
+function addressKey(text) {
+  const parts = String(text || "").split(/\s*[,|(•·]\s*/).map((part) => part.trim()).filter(Boolean).slice(0, 6);
+  for (const [at, part] of parts.entries()) {
+    const first = NUMBER_THEN_STREET.exec(part), last = STREET_THEN_NUMBER.exec(part), next = ONLY_NUMBER.exec(parts[at + 1] || "");
+    const [street, number] = first ? [first[2], first[1]] : last ? [last[1], last[2]] : /^\p{L}[\p{L}.'’ -]{4,}$/u.test(part) && next && !/^\d{4}-/.test(parts[at + 1]) ? [part, next[1]] : [];
+    if (!street || street.length < 4 || street.length > 60) continue;
+    const written = streetIn(writtenOut(street));
+    return { id: addressId(written, number), streets: spellings(written), numbers: numberings(number), postcode: String(text).match(POSTCODE)?.[0].replace(" ", "") || null };
+  }
+  return null;
 }
 
 function townKeys(name) {
@@ -45,8 +88,10 @@ function createVenueTable({ dir = null, city }) {
   const stored = file && readWhole(file);
   // An earlier version also wrote down the names it had not found.
   const points = (rows) => new Map(Object.entries(rows || {}).filter(([, point]) => Array.isArray(point)));
-  const venues = points(stored?.venues);
+  const venues = new Map([...points(stored?.venues)].filter(([key]) => isTelling(key)));
   const towns = points(stored?.towns);
+  // 0: asked, and not on the map. 1: not in the register, and the map is still to be asked.
+  const addresses = new Map(Object.entries(stored?.addresses || {}));
   const houses = new Map(); // a source's label -> the house it is, or null
   let changed = false;
 
@@ -54,6 +99,7 @@ function createVenueTable({ dir = null, city }) {
     if (!key || table.has(key) || table.size >= MAX_NAMES) return;
     table.set(key, value);
     houses.clear();
+    looked.clear();
     changed = true;
   }
   const near = (point) => haversineKm(city, point) <= MAX_MATCH_KM;
@@ -79,10 +125,34 @@ function createVenueTable({ dir = null, city }) {
   }
 
   function pointOf(table, keys) {
-    const found = keys.map((key) => table.get(key)).find(Boolean);
+    const found = keys.map((key) => table.get(key)).find(Array.isArray);
     return found ? { lat: found[0], lng: found[1] } : null;
   }
-  const venuePoint = (name) => pointOf(venues, venueKeys(name));
+  // Its names come with the first answer about the city, after this table.
+  const isCity = (key) => (city.names || []).some((name) => nameKey(name) === key);
+  const withoutCity = (key) => { const own = (city.names || []).map(nameKey).find((name) => name && key.endsWith(` ${name}`)); return own ? key.slice(0, -own.length - 1) : key; };
+  const looked = new Map(); // a venue's name -> its point, or null
+  function venuePoint(name) {
+    if (!looked.has(name)) looked.set(name, pointOf(venues, venueKeys(name)) || nearlyNamed(name) || namePoint(name));
+    return looked.get(name);
+  }
+  // "Teatro Tivoli BBVA" is the Teatro Tivoli, "Lido Berlin" is the Lido and
+  // "Kesselhaus in der Kulturbrauerei" is there: one house by that name, or none.
+  function nearlyNamed(name) {
+    const inside = String(name || "").match(/ (?:in der|im|in the|at the|in|at|på|i|no|na|en el|en la|dans le|dans la|au) (.{6,})$/i)?.[1];
+    for (const key of venueKeys(name).concat(inside ? venueKeys(inside) : []).map(withoutCity)) {
+      if (!isTelling(key) || isCity(key)) continue;
+      const exact = pointOf(venues, [key]);
+      if (exact) return exact;
+      const words = key.split(" ");
+      for (let count = words.length - 1; count >= 2; count -= 1) { const begins = pointOf(venues, [words.slice(0, count).join(" ")].filter((part) => part.length >= 9 && !isCity(part) && !/ (?:de|da|do|der|die|das|the|of|la|le|du|del|di|i|och|and|e|y|und)$/.test(part))); if (begins) return begins; }
+      if (words.length < 2 && key.length < 7) continue;
+      const longer = [...venues].filter(([known]) => known.startsWith(`${key} `)).map(([, [lat, lng]]) => ({ lat, lng }));
+      if (longer.length && longer.every((point) => haversineKm(longer[0], point) <= 0.3)) return longer[0];
+    }
+    return null;
+  }
+  const namePoint = (name) => pointOf(addresses, [`name:${nameKey(name)}`]);
   // "Zeitz MOCAA" is the one "Zeitz Museum of Contemporary Art Africa (MOCAA)".
   function housePoint(label) {
     const words = nameKey(label).split(" ");
@@ -103,18 +173,49 @@ function createVenueTable({ dir = null, city }) {
   function houseOf(event, source) {
     // "Performance | Main stage": the room comes last.
     const [, room = event.venue] = event.venue?.match(KIND_AND_ROOM) || [];
-    if (event.city || (room && !ROOM.test(nameKey(room)))) return null;
-    const found = source.wide ? null : houseNamed(source.label);
-    return found && { venue: room ? `${source.label}, ${room}` : source.label, point: found };
+    // "CAPITOL 2" is the second screen of the Capitol.
+    const isNumbered = Boolean(room) && nameKey(room).replace(/ (?:\d{1,2}|[a-h])$/, "") === nameKey(source.label);
+    if (event.city || (room && !isNumbered && !ROOM.test(nameKey(room)) && !ONLY_A_ROOM.test(nameKey(room)))) return null;
+    const found = source.wide ? null : houseNamed(source.label) || (source.at ? { lat: source.at[0], lng: source.at[1] } : null);
+    return found && { venue: room && !isNumbered ? `${source.label}, ${room}` : room || source.label, point: found };
+  }
+  // An address the map has at two places far apart is at neither.
+  function learnAddresses(asked, found, { last = true } = {}) {
+    const byId = Map.groupBy(found.filter(({ street, number }) => street && number), ({ street, number }) => addressId(street, number));
+    const byName = Map.groupBy(found.filter(({ name }) => name), ({ name }) => `name:${nameKey(name)}`);
+    looked.clear();
+    for (const { id, name, streets, numbers, postcode } of asked) {
+      const all = (name ? byName.get(id) || [] : numbers.map((number) => byId.get(addressId(streets[0], number))).find(Boolean) || []).filter(near);
+      // Berlin has four Potsdamer Straßen: the postcode says which.
+      const inPost = postcode ? all.filter((place) => String(place.postcode || "").replace(" ", "") === postcode) : [];
+      const places = inPost.length ? inPost : all;
+      const one = places.length > 0 && places.every((place) => haversineKm(places[0], place) <= 0.3);
+      if (addresses.size < MAX_NAMES) addresses.set(id, one ? rounded(places[0]) : last ? 0 : 1);
+    }
+    changed = true;
+  }
+  const addressKnown = (id) => addresses.has(id) && addresses.get(id) !== 1;
+  const notInRegister = (id) => addresses.get(id) === 1;
+  /** The house as a question to the map, when nothing here knows where it is. */
+  function nameToAsk(name) {
+    const key = nameKey(name), id = `name:${key}`;
+    if (!isTelling(key) || key.length < 6 || key.length > 80 || isCity(key) || isRoom(name) || ROOM.test(key) || venuePoint(name) || addressKnown(id)) return null;
+    // "SO36 Berlin" is the SO36 on the map.
+    const own = String(name).trim(), town = (city.names || []).find((known) => fold(own).endsWith(` ${fold(known)}`));
+    return { id, name: town ? own.slice(0, -town.length).trim() : own };
+  }
+  function addressPoint(text) {
+    const found = addresses.size ? addresses.get(addressKey(text)?.id) : null;
+    return Array.isArray(found) ? { lat: found[0], lng: found[1] } : null;
   }
   const townPoint = (name) => pointOf(towns, townKeys(name));
 
   function save() {
     if (!file || !changed) return;
-    changed = !writeWhole(file, { venues: Object.fromEntries(venues), towns: Object.fromEntries(towns) });
+    changed = !writeWhole(file, { venues: Object.fromEntries(venues), towns: Object.fromEntries(towns), addresses: Object.fromEntries(addresses) });
   }
 
-  return { houseOf, learnTown, learnVenue, learnVenues, save, townPoint, venuePoint };
+  return { addressKnown, notInRegister, addressPoint, houseOf, learnAddresses, nameToAsk, learnTown, learnVenue, learnVenues, save, townPoint, venuePoint };
 }
 
-module.exports = { createVenueTable, isRoom, nameKey, townKeys };
+module.exports = { addressKey, createVenueTable, isRoom, nameKey, townKeys };

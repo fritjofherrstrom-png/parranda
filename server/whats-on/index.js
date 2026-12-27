@@ -9,6 +9,7 @@
  * twelve hours is refreshed behind the answer it still gives.
  */
 
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { haversineKm } = require("../candidates/area-intelligence");
@@ -17,28 +18,63 @@ const { parsePlaceRef } = require("../place-candidates/place-ref");
 const { coordinateTimezone } = require("../pulse-sources/coordinate-timezone");
 const { fetchPublicEventDocument } = require("../pulse-sources/public-event-document");
 const { discoveryLocaleForCountryCode } = require("../pulse-sources/source-discovery-locales");
-const { fold, isUsable } = require("./categories");
+const { categoryOf, fold, isUsable } = require("./categories");
 const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
-const { mergeListings } = require("./merge");
+const { PLACES, REST, createDetails, pageOf } = require("./details");
+const { countryAround, largeTown, otherCountry } = require("./large-towns");
+const { COMMON_IN_VENUES, mergeListings, withinDays } = require("./merge");
+const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
 const { createPageReader } = require("./page-reader");
+const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
-const { createVenueMap, createWikidata } = require("./sources");
+const { createAddressMap, createMapService, createVenueMap, createWikidata, directoryCalendars } = require("./sources");
+const { isAboutTheHouse, isEventName } = require("./page-events");
+const { readAddress, readNames, readTitle, readVenue } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
 const CONTRACT = "whats_on_v1";
 const MAX_DAYS = 14;
-const MAX_ANSWER_EVENTS = 600;
+const MAX_ANSWER_EVENTS = 1_000;
 const CITIES_AT_ONCE = 2;
 const MAX_QUEUE = 8;
 const AHEAD_DAYS = 14;
 const RETRY_MS = 10 * 60 * 1000;
 // What the first collection had no room for is read in a few more, on demand.
 const MORE_MS = 10 * 60 * 1000;
-const MAX_PASSES = 4;
+const BEHIND_AT_ONCE = 3;
+const MAX_PASSES = 6;
+// Read behind the answer, where nobody waits: more pages at a time.
+const PAGES_BEHIND = 70;
+const OUR_OWN_LINE = 4;
+const SECOND_TRY_MS = 15_000;
+const PROMOTER_HOUSES = 12;
+const PROMOTER_A_DAY = 6;
+const HOUSE_OF_TOWN = /^(?:musikhuset|kon[sc]erthuset|konserthus|konzerthaus|philharmonie|stadsteatern|stadthalle|kulturhuset)\s+(\p{Lu}[^,]+)$/iu;
+const HOUSES_MS = 7 * 24 * 60 * 60 * 1000;
+const REGISTER_MS = 170_000;
 const NEAR_KM = 25;
+const EAST_ASIA = new Set(["JP", "CN", "TW", "HK", "MO", "KR", "SG", "MY"]);
+/** An abandoned address is soon a Japanese shop: a used telephone was "on" in Palermo. A film with both its names stays. */
+const isInEastAsianScript = (text) => (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length * 2 > (text.match(/\p{L}/gu) || []).length;
+/** A house has one address, or two; a page with this many is a list of other houses. */
+const ADDRESSES_OF_A_LIST = 5;
 const NEAR_SMALL_PLACE_KM = 40;
+const TOWNS_OF_A_SELLER = 4;
+
+const plainKey = (text) => nameKey(decodeURIComponent(text)).replace(/([aou])e/g, "$1").replace(/ /g, "");
+const bareHost = (host) => String(host || "").replace(/^www\./, "");
+
+/**
+ * The map gives a roof terrace the site of an agenda for the whole town: it is
+ * named for what it is. What it lists elsewhere still has to be found on the map.
+ */
+function asList(source) {
+  if (source.kind !== "venue") return source;
+  const at = new Set(source.events.filter(({ venue }) => venue).map(({ address }) => readAddress(address)).filter((address) => /\d/.test(address || "")).map(nameKey));
+  return at.size < ADDRESSES_OF_A_LIST ? source : { ...source, kind: "directory", label: bareHost(source.host), shows: null };
+}
 const SMALL_PLACE = 20_000;
 const SAME_TOWN_KM = 10;
 const SAME_SPOT_KM = 0.3;
@@ -72,22 +108,29 @@ function readQuery(input) {
 }
 
 function createWhatsOn({
-  fetcher = fetchPublicEventDocument, clock = null, cacheDir = null, readPage, datedUrl, directory = readDirectory(),
-  env = process.env, log = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  fetcher = fetchPublicEventDocument, clock = null, cacheDir = null, readPage, datedUrl, readOwnPage = null, directory = readDirectory(),
+  env = process.env, log = null, register = null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   hostPauseMs,
 } = {}) {
   const enabled = isEnabled(env);
   const now = () => serverInstant(clock).getTime();
-  if (!readPage || !datedUrl) {
+  // Tests that bring a reader of their own say themselves whether pages are opened.
+  const ownPages = Boolean(readOwnPage) || !readPage;
+  if (!readPage || !datedUrl || !readOwnPage) {
     const reader = createPageReader();
     readPage ||= reader.readPage;
     datedUrl ||= reader.datedUrl;
+    readOwnPage ||= reader.readOwnPage;
   }
   const store = createCityStore({ dir: cacheDir, now });
   const { get } = createPageFetcher({ fetcher, now, sleep, ...(hostPauseMs === undefined ? {} : { hostPauseMs }) });
-  const collect = createCollector({ get, readPage, datedUrl, wikidata: createWikidata({ fetcher }), venueMap: createVenueMap({ fetcher }), directory, keys: { ticketmaster: setting(env, "PARRANDA_TICKETMASTER_KEY") }, now, log });
+  const service = createMapService({ fetcher, now });
+  const collect = createCollector({ get, readPage, datedUrl, wikidata: createWikidata({ fetcher }), venueMap: createVenueMap({ service }), directory, keys: { ticketmaster: setting(env, "PARRANDA_TICKETMASTER_KEY") }, now, log });
+  const readDetails = ownPages ? createDetails({ get, readOwnPage, addressMap: createAddressMap({ service }), register, now, log }) : null;
   const active = new Map(); // city id -> { city, venues, window, started }
   const queue = [];
+  const refining = new Map(); // city id -> the way to stop reading its events' own pages
+  const behind = new Map(); // city id -> a city waiting for its turn to be read further
   const answers = new Map();
   const tables = new Map(); // city id -> its venues, least recently used first
   let running = 0;
@@ -113,6 +156,7 @@ function createWhatsOn({
     const end = addDays(today, AHEAD_DAYS);
     return to <= end ? { from: today, to: end } : { from: from < today ? today : from, to };
   }
+  const calendarsOf = (city) => { const urls = directoryCalendars(directory, city).map(({ url }) => url).sort().join(" "); return urls && createHash("sha1").update(urls).digest("hex").slice(0, 12); };
   const covering = (city, { from, to }) => city.windows.filter((window) => window.from <= from && window.to >= to).sort((a, b) => b.at - a.at)[0] || null;
 
   function startNext() {
@@ -127,27 +171,89 @@ function createWhatsOn({
     }
   }
 
-  async function run({ city, venues, window, placeRef }) {
+  async function run({ city, venues, window, placeRef, focus }) {
     const today = todayIn(city);
     const save = () => { store.save(city, today); venues.save(); };
     const before = covering(city, window);
     const passes = before && now() - before.at < FRESH_MS ? before.passes + 1 : 1;
-    const { answered, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save });
-    city.windows = [...city.windows.filter((old) => !(old.from >= window.from && old.to <= window.to)), { ...window, at: now(), ok: answered, passes, more: more && passes < MAX_PASSES }];
+    let { answered, silent, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save });
+    // Every page of a city failing at once is our own line, not the city: a
+    // moment later it is asked again, before anybody is told nothing is on.
+    if (silent >= OUR_OWN_LINE) {
+      await sleep(SECOND_TRY_MS);
+      ({ answered, more, pages } = await collect({ city, venues, window, today, placeRef, onChange: save }));
+    }
+    save();
+    const details = await readDetails?.({ city, venues, window, today, focus, onChange: save }).catch((error) => { log?.(`whats-on: the events' own pages failed: ${error.message}`); return null; });
+    const unread = more || (details?.left > 0 && details.read > 0);
+    city.windows = [...city.windows.filter((old) => !(old.from >= window.from && old.to <= window.to)), { ...window, at: now(), ok: answered, passes, more: unread && passes < MAX_PASSES }];
     if (answered) city.updated_at = new Date(now()).toISOString();
+    city.calendars = calendarsOf(city);
     city.revision += 1;
     save();
     const events = Object.values(city.sources).reduce((sum, source) => sum + source.events.length, 0);
-    log?.(`whats-on: ${city.id} read, ${pages} pages, ${events} listings kept`);
+    log?.(`whats-on: ${city.id} read, ${pages} pages and ${details?.read || 0} events' own, ${events} listings kept`);
+    if (register || (details?.left > 0 && details.read > 0)) {
+      behind.delete(city.id);
+      behind.set(city.id, { city, venues, window, today, focus, placeRef, onChange: save });
+      while (behind.size > MAX_QUEUE * 2) behind.delete(behind.keys().next().value);
+      goOnWithNext();
+    }
+  }
+
+  // Cities asked for at the same time take turns; none is passed over.
+  function goOnWithNext() {
+    for (const [id, job] of behind) {
+      if (refining.size >= BEHIND_AT_ONCE) return;
+      if (refining.has(id)) continue;
+      behind.delete(id);
+      goOn(job);
+    }
+  }
+  // The houses only the register knows, and the pages there was no time for,
+  // read on behind the answer.
+  function goOn(job) {
+    const stop = new AbortController(), { id } = job.city;
+    refining.set(id, stop);
+    readOn(job, stop.signal)
+      .catch((error) => log?.(`whats-on: ${id} could not go on: ${error.message}`))
+      .finally(() => { if (refining.get(id) === stop) refining.delete(id); goOnWithNext(); });
+  }
+  async function readOn({ city, venues, window, today, focus, placeRef, onChange }, stop) {
+    if (register) {
+      await readDetails?.({ city, venues, window, today, focus, onChange, round: PLACES, stop }).catch((error) => log?.(`whats-on: places failed: ${error.message}`));
+      onChange();
+      if (!(now() - city.seeds.houses?.at < HOUSES_MS)) {
+        const rows = await register.houses(city, AbortSignal.any([stop, AbortSignal.timeout(REGISTER_MS)])).catch((error) => { log?.(`whats-on: the register's houses failed: ${error.message}`); return null; });
+        if (rows) city.seeds.houses = { at: now(), rows };
+      }
+      for (let passes = covering(city, window)?.passes || 1; passes < MAX_PASSES && !stop.aborted;) {
+        const { more, pages } = await collect({ city, venues, window, today, placeRef, onChange, most: PAGES_BEHIND, stop });
+        if (stop.aborted) return;
+        passes += 1;
+        city.windows = city.windows.map((old) => (old.from === window.from && old.to === window.to ? { ...old, at: now(), passes, more: more && passes < MAX_PASSES } : old));
+        city.revision += 1;
+        onChange();
+        log?.(`whats-on: ${city.id} went on with ${pages} pages`);
+        if (!more || !pages) break;
+      }
+    }
+    if (stop.aborted || !readDetails) return;
+    const { read, left } = await readDetails({ city, venues, window, today, focus, onChange, round: REST, stop });
+    onChange();
+    log?.(`whats-on: ${city.id} went on with ${read} events' own pages, ${left} left`);
   }
 
   // One collection per city at a time, however many ask. Returns the refusal
   // when the one who asks has had too many cities read already.
-  function start({ city, venues, window, placeRef }, admit) {
+  function start({ city, venues, window, placeRef, focus }, admit) {
     if (active.has(city.id) || queue.length >= MAX_QUEUE) return null;
     const verdict = admit?.(city.id);
     if (verdict && !verdict.allowed) return verdict;
-    const job = { city, venues, window, placeRef };
+    const job = { city, venues, window, placeRef, focus };
+    refining.get(city.id)?.abort();
+    refining.delete(city.id);
+    behind.delete(city.id);
     active.set(city.id, job);
     store.remember(city);
     queue.push(job);
@@ -160,6 +266,7 @@ function createWhatsOn({
   // The world's large cities as the time zones name them, and the directory's.
   const zoneCities = new Map(Intl.supportedValuesOf("timeZone").filter((zone) => zone.split("/").length === 2).map((zone) => [nameKey(zone.split("/")[1]), zone]));
   const directoryCities = Map.groupBy(directory.places, ({ name }) => nameKey(name));
+  const countryOf = (city) => (city.country ||= countryAround(city));
 
   /**
    * Where a stated town is: { here } for the city itself, also as "København K",
@@ -176,6 +283,8 @@ function createWhatsOn({
       const near = places?.find((place) => haversineKm(place, city) <= NEAR_SMALL_PLACE_KM);
       if (near) return { point: near };
       if (places || (zoneCities.has(key) && zoneCities.get(key) !== city.timezone)) return { far: true };
+      const large = largeTown(key, city);
+      if (large) return haversineKm(large, city) <= NEAR_SMALL_PLACE_KM ? { point: large } : { far: true };
     }
     return null;
   }
@@ -184,7 +293,12 @@ function createWhatsOn({
   // gallery with houses in two countries writes it: "National Museum, Athens".
   function townOf(event, area) {
     if (event.city) return townNamed(event.city, area) || { here: isRoom(event.city) };
-    return String(event.venue || "").split(",").slice(1).map((part) => townNamed(part.replace(/\d.*$/, ""), area)).find(Boolean) || { here: true };
+    // "Musikhuset Aarhus", on the page of a Copenhagen theatre that is on tour.
+    const [house, ...after] = String(event.venue || "").split(/,|\s[-–]\s(?=\p{Lu}\p{L}+$)/u);
+    const parts = [...after, house.match(HOUSE_OF_TOWN)?.[1] || ""];
+    // "MUNCH Oslo, Norway" is on a Viennese gallery's list of what its artists do.
+    if (parts.length > 1 && otherCountry(after.at(-1), countryOf(area.city)) && !parts.some((part) => townNamed(part, area)?.here)) return { far: true };
+    return parts.map((part) => townNamed(part.replace(/\d.*$/, ""), area)).find(Boolean) || { here: true };
   }
 
   // A house known by name only is the one meant when the listing is from here,
@@ -214,34 +328,124 @@ function createWhatsOn({
     return !event.dates && event.ends_on && daysBetween(event.starts_on, event.ends_on) > PERMANENT_DAYS;
   }
 
+  /**
+   * A party promoter found among the houses sells tables in eighty of them, and
+   * would fill New Year's Eve alone. Its first few of each day stay.
+   */
+  function shared(events, houses) {
+    const venuesOf = new Map(), given = new Map();
+    for (const { link_host: host, venue } of events) if (houses.has(host)) venuesOf.set(host, (venuesOf.get(host) || new Set()).add(nameKey(venue || "")));
+    return events.filter(({ link_host: host, days }) => {
+      if (!(venuesOf.get(host)?.size >= PROMOTER_HOUSES)) return true;
+      const slots = days.map((day) => `${host} ${day}`), free = slots.some((slot) => (given.get(slot) || 0) < PROMOTER_A_DAY);
+      if (free) for (const slot of slots) given.set(slot, (given.get(slot) || 0) + 1);
+      return free;
+    });
+  }
+
+  /**
+   * What is on between two days. A city's lists are laid together once, for all
+   * the days read ahead, and each question gets its days of that: whether two
+   * lists mean one event must not depend on the week somebody looks at, for the
+   * day plan asks for a single day of what the page has shown for seven.
+   */
   function merged(city, venues, query) {
+    const today = todayIn(city), span = covering(city, query) || windowFor(query, today);
+    const whole = mergedWithin(city, venues, { ...query, from: [span.from, query.from].sort()[0], to: [span.to, query.to].sort()[1] });
+    const asked = `${query.from} ${query.to}`;
+    if (!whole.asked.has(asked)) whole.asked.set(asked, cut(city, whole, query));
+    return whole.asked.get(asked);
+  }
+
+  function cut(city, whole, query) {
+    const events = whole.events.map((event) => withinDays(event, query.from, query.to)).filter(({ days }) => days.length)
+      // What the day plan asks for it by, once it says where and when it is.
+      .map((event) => ({ ...event, plan_id: event.lat !== null && (event.kind === "running" || event.time || event.times) ? planIdOf(event.id) : null }));
+    const perSource = new Map();
+    for (const { event, stored } of whole.read) if (touches(event, query.from, query.to)) perSource.set(stored, (perSource.get(stored) || 0) + 1);
+    const sources = Object.values(city.sources).filter((source) => source.status).map((source) => {
+      const count = perSource.get(source) || 0;
+      return { label: source.label, host: source.host, url: source.url, events: count, status: count ? "ok" : source.status === "ok" ? "empty" : source.status };
+    }).sort((a, b) => b.events - a.events);
+    return { events, sources };
+  }
+
+  function mergedWithin(city, venues, query) {
     const key = JSON.stringify([city.id, query.point, query.from, query.to]);
     const known = answers.get(key);
     if (known?.revision === city.revision) return known;
     const area = { city, venues, own: city.names.map(nameKey), point: query.point, km: (city.population || Infinity) < SMALL_PLACE ? NEAR_SMALL_PLACE_KM : NEAR_KM };
     const today = todayIn(city);
-    const listings = [];
-    const perSource = new Map();
+    const listings = [], read = [];
+    const isElsewhere = !EAST_ASIA.has(String(city.country || "").toUpperCase());
     // "Blue Hall, BERLIN" is the Blue Hall to somebody in Berlin.
     const cityNames = new Set(city.names.map(fold));
-    const withoutCity = (venue) => (cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
-    for (const source of Object.values(city.sources)) {
+    // A club with houses in three towns writes only the town.
+    const isTown = (venue) => cityNames.has(fold(venue));
+    const withoutCity = (venue) => (isTown(venue) ? null : cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
+    // Three theatres of one company list each other's plays: the one that has the page in its own list has the play.
+    const ownPages = new Map(), listedBy = new Map();
+    for (const stored of Object.values(city.sources)) if (stored.kind === "venue") for (const { url } of stored.events) {
+      if (bareHost(new URL(url).hostname) === bareHost(stored.host)) ownPages.set(url, stored);
+      listedBy.set(url, (listedBy.get(url) || new Set()).add(stored));
+    }
+    // The clubs of one owner share a site that is named for none of them, and a
+    // page there is one club's only when its address says so.
+    const wordsOf = ({ label }) => nameKey(label).split(" ").filter((word) => word.length > 3 && !isTown(word) && !COMMON_IN_VENUES.has(word)).map(plainKey);
+    const ownerOf = ({ url }, stored) => {
+      if (stored.kind !== "venue") return stored;
+      const owner = ownPages.get(url) || stored, houses = [...(listedBy.get(url) || [])], at = new URL(url), names = wordsOf(owner);
+      const others = houses.filter((house) => house !== owner);
+      const isItsOwn = [at.hostname, ...others.map(({ label }) => label)].some((text) => names.some((word) => plainKey(text).includes(word)));
+      if (!others.length || !names.length || isItsOwn || others.every(({ label }) => label === owner.label)) return owner;
+      return houses.find((house) => { const words = wordsOf(house); return words.length && words.every((word) => plainKey(at.pathname).includes(word)); }) || null;
+    };
+    const houseOf = (event, listed, stored) => { const owner = ownerOf(listed, stored); return owner && venues.houseOf(event, owner); };
+    // A ticket shop with an office here sells the whole country's evenings.
+    const factsOf = ({ url }) => city.pages?.[pageOf(url)]?.facts;
+    const soldIn = new Map();
+    const townsOf = (stored) => {
+      if (!soldIn.has(stored)) soldIn.set(stored, new Set(stored.events.map((event) => event.city || factsOf(event)?.listed.find((other) => other.city)?.city).filter(Boolean).map(nameKey)));
+      return soldIn.get(stored);
+    };
+    for (const stored of Object.values(city.sources)) {
+      const source = asList(stored);
+      const inTowns = source.events.some(({ venue }) => isTown(venue));
       for (const listed of source.events) {
-        const event = { ...listed, venue: withoutCity(listed.venue) };
-        if (!touches(event, query.from, query.to) || (event.ends_on || event.dates?.at(-1) || event.starts_on) < today || lastsTooLong(event) || !isUsable(event)) continue;
-        const house = event.lat === null ? venues.houseOf(event, source) : null;
-        const place = within(house ? { ...event, ...house.point } : event, source, area);
+        if (inTowns && !isTown(listed.venue) && townNamed(listed.venue, area)?.far) continue;
+        if (!isEventName(listed.title) || isAboutTheHouse(listed.url) || (isElsewhere && isInEastAsianScript(listed.title))) continue;
+        const said = readNames(listed.title, withoutCity(listed.venue));
+        const printed = { ...listed, title: said.title, venue: said.venue, address: readAddress(listed.address) };
+        // "Theatermuseum" at the Theatermuseum, all year: the house, not what is on in it.
+        if (listed.ends_on && !printed.time && nameKey(said.title) === nameKey(source.label)) continue;
+        if (!touches(printed, query.from, query.to) || (printed.ends_on || printed.dates?.at(-1) || printed.starts_on) < today || lastsTooLong(printed)) continue;
+        const page = city.pages?.[pageOf(listed.url)];
+        const own = withOwnPage(printed, page?.facts, { category: page?.facts ? categoryOf({ ...printed, running: Boolean(printed.ends_on) }, source.shows) : null });
+        // What one page calls off is off in every list that still has it.
+        const off = !own.event || listed.cancelled || ["moved", "called_off"].includes(said.state);
+        const event = own.event || printed;
+        if (event.venue !== printed.venue) event.venue = readVenue(event.venue);
+        if (!isUsable(off ? { ...event, cancelled: false } : event) || !touches(event, query.from, query.to)) continue;
+        // "Norrtullsgatan 12, Söderhamn" is no street in Stockholm.
+        const stated = event.lat === null && event.city ? townNamed(event.city, area) : { here: true };
+        if (!stated && stored.kind === "venue" && townsOf(stored).size >= TOWNS_OF_A_SELLER) continue;
+        // A part of the city nobody has told us of is still here.
+        const town = stated || { here: true };
+        const inTown = (point) => (point && (town.here || (town.point && haversineKm(town.point, point) <= SAME_TOWN_KM)) ? point : null);
+        const street = event.lat === null ? inTown(venues.addressPoint(event.address)) || inTown(venues.addressPoint(event.venue)) : null;
+        const house = event.lat === null && !street ? houseOf(event, listed, stored) : null;
+        const place = within(house ? { ...event, ...house.point } : street ? { ...event, ...street } : event, stored, area);
         if (!place) continue;
-        listings.push({ event: house ? { ...event, venue: house.venue } : event, source, point: place.point });
-        perSource.set(source, (perSource.get(source) || 0) + 1);
+        listings.push({
+          event: house ? { ...event, venue: house.venue } : event, assumed: Boolean(house), source, point: place.point, off, state: said.state || own.state,
+          checked_at: own.checked ? page.at : null, names: page?.facts?.names || [], doubted: Boolean(own.missing) && source.host === new URL(listed.url).hostname,
+        });
+        if (!off) read.push({ event, stored });
       }
     }
-    const events = mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today });
-    const sources = Object.values(city.sources).filter((source) => source.status).map((source) => {
-      const count = perSource.get(source) || 0;
-      return { label: source.label, host: source.host, url: source.url, events: count, status: count ? "ok" : source.status === "ok" ? "empty" : source.status };
-    }).sort((a, b) => b.events - a.events);
-    const answer = { revision: city.revision, events, sources };
+    const houses = new Set(Object.values(city.sources).filter(({ kind }) => kind === "venue").map(({ host }) => bareHost(host)));
+    const events = shared(mergeListings(listings, { from: query.from, to: query.to, origin: query.point, cityNames: city.names, language: city.language, today }), houses);
+    const answer = { revision: city.revision, events, read, asked: new Map() };
     answers.delete(key);
     answers.set(key, answer);
     while (answers.size > KEPT_ANSWERS) answers.delete(answers.keys().next().value);
@@ -266,22 +470,49 @@ function createWhatsOn({
 
     const span = { from: from < today ? today : from, to };
     const window = covering(city, span);
-    const age = window ? now() - window.at : Infinity;
+    // A calendar added to the directory is read now, not when the city is due.
+    const age = window && (city.calendars ?? "") === calendarsOf(city) ? now() - window.at : Infinity;
     if (!window || age > (window.ok ? (window.more ? MORE_MS : FRESH_MS) : RETRY_MS)) {
-      const refusal = start({ city, venues, window: windowFor(query, today), placeRef: query.placeRef }, admit);
+      const refusal = start({ city, venues, window: windowFor(query, today), placeRef: query.placeRef, focus: span }, admit);
       // What was read before is still an answer; "collecting" would not be true.
       if (refusal && !window) return { error: "rate_limited", retry_after_seconds: refusal.retryAfterSec };
     }
     const { events, sources } = merged(city, venues, query);
+    // Nothing read last time and being asked again now is still being looked for.
+    const known = Boolean(window) && (window.ok || events.length > 0 || !active.has(city.id));
     const counts = {};
     for (const { category } of events) counts[category] = (counts[category] || 0) + 1;
     return {
-      contract: CONTRACT, status: window ? "ready" : "collecting", updated_at: city.updated_at, from, to,
+      contract: CONTRACT, status: known ? "ready" : "collecting", refining: known && (refining.has(city.id) || behind.has(city.id) || active.has(city.id)), updated_at: city.updated_at, from, to,
       events: events.slice(0, MAX_ANSWER_EVENTS), total: events.length, counts, sources,
     };
   }
 
-  return { enabled, read };
+  /**
+   * The events a traveller has put in their day, as stops, from what this
+   * server has read itself. One that is no longer found is left out: its page
+   * may have gained a venue since, so its link and its title also find it.
+   */
+  function chosen(input, { ids, date }) {
+    const query = readQuery({ ...input, from: date, to: date });
+    if (!enabled || query.error || !ids.length) return [];
+    const { city, venues } = openCity(query);
+    const { events } = merged(city, venues, query);
+    return ids.flatMap((id) => {
+      const known = city.chosen?.[id];
+      const event = events.find((row) => row.plan_id && choiceId(row.plan_id, date) === id) ||
+        (known && events.find((row) => row.plan_id && (row.url === known.url || fold(row.title) === fold(known.title)) && row.days.includes(date)));
+      const stop = chosenStop(event, { id, date, timezone: city.timezone });
+      if (!stop) return [];
+      if (!known) {
+        city.chosen = { ...Object.fromEntries(Object.entries(city.chosen || {}).filter(([old]) => old.slice(5, 15) >= todayIn(city)).slice(-200)), [id]: { url: event.url, title: event.title } };
+        store.save(city, todayIn(city));
+      }
+      return [stop];
+    });
+  }
+
+  return { enabled, read, chosen };
 }
 
 module.exports = { createWhatsOn };

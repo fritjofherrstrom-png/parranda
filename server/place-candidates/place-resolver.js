@@ -40,6 +40,7 @@
 
 const { isValidCoordinate } = require("../planner/agnostic-place-intake");
 const { normalizeNominatimSpatialScope, pointWithinTrustedSpatialScope } = require("./spatial-scope");
+const { discoveryLocaleForCountryCode } = require("../pulse-sources/source-discovery-locales");
 const { createWikidataPlaceResolver } = require("./wikidata-place-resolver");
 const { createSourceCache } = require("./source-cache");
 const { createSharedRateGate } = require("./shared-rate-gate");
@@ -76,6 +77,16 @@ const REVERSE_ZOOM = 10;
 // clear leader from genuine near-ties — never to exceed "medium" confidence.
 const JUNK_IMPORTANCE_FLOOR = 0.2;
 const AMBIGUITY_MARGIN = 0.1;
+// "Rom" from a Swedish reader is the capital of Italy, not the French village:
+// a city known the world over, far ahead, by its name in the reader's language.
+// Athens to an English reader may be the one in Georgia: a rival where that
+// language is spoken is still asked about.
+const WORLD_CITY_IMPORTANCE = 0.7;
+const WORLD_CITY_LEAD = 0.3;
+// Spoken in so many countries that one we know nothing about may be another.
+const FAR_SPOKEN = new Set(["en", "es", "fr", "pt", "ar"]);
+const spokenAt = (candidate) => (discoveryLocaleForCountryCode(candidate.admin_context?.country_code)?.language_hints || [])
+  .map((hint) => hint.split("-")[0]);
 
 function clampInt(value, min, max, fallback) {
   const n = Number(value);
@@ -211,6 +222,20 @@ function normalizeBias(point) {
   return { lat: Math.round(point.lat * 100) / 100, lng: Math.round(point.lng * 100) / 100 };
 }
 
+const TOWN_TYPES = new Set(["city", "town", "village"]);
+
+/**
+ * The app is read in Swedish and English. A quarter nobody has named in those
+ * comes in its own script ("渋谷区"); the source's own Latin name is shown then.
+ */
+function latinName(result) {
+  const shown = typeof result.name === "string" ? result.name.trim() : "";
+  if (!/\p{L}/u.test(shown) || /\p{Script=Latin}/u.test(shown)) return null;
+  const names = result.namedetails || {};
+  const written = [names["name:en"], names.int_name, ...Object.entries(names).filter(([key]) => /^name:[a-z]{2,3}[-_](?:Latn|rm)$/.test(key)).map(([, value]) => value)];
+  return written.find((name) => typeof name === "string" && name.length <= 200 && /\p{Script=Latin}/u.test(name))?.split(";")[0].trim() || null;
+}
+
 function toRawCandidate(result) {
   if (!result || typeof result !== "object") return null;
   const lat = Number(result.lat);
@@ -233,16 +258,21 @@ function toRawCandidate(result) {
     importance,
     label,
     name,
+    latin_name: latinName(result),
     matching_names: matchingNames(result),
     // The display name can follow accept-language; primary-name evidence is
     // independent of the reader's language and includes attested local forms.
     own_names: primaryNames(result),
+    names_by_language: Object.fromEntries(Object.entries(result.namedetails || {})
+      .filter(([key, value]) => /^name:[a-z]{2}$/.test(key) && typeof value === "string" && value.length <= 200)
+      .map(([key, value]) => [key.slice(5), normalizeNameForMatch(value)])),
     // Provider display labels can include additional divisions and postcodes.
     // Keep those source-owned qualifiers so a shared canonical label works too.
     admin_names: [...new Set([...ADMIN_NAME_FIELDS.map(key => normalizeNameForMatch(result.address?.[key])),
       ...String(result.display_name || '').split(',').slice(1).map(normalizeNameForMatch)])].filter(Boolean),
     osm_ref: osmRef,
     osm_class: osmClass,
+    is_town: TOWN_TYPES.has(String(result.addresstype || result.type || "").toLowerCase()),
     admin_context: normalizeAdminContext(result.address),
     spatial_scope: normalizeNominatimSpatialScope(result),
   };
@@ -304,6 +334,12 @@ const SAME_FULL_LABEL_CLUSTER_KM = 5;
  * A shared short name with different labels keeps the much tighter rounding
  * tolerance. Provider text alone never collapses distant anchors.
  */
+const sameBounds = (a, b) => {
+  const [one, other] = [a.spatial_scope?.bounds, b.spatial_scope?.bounds];
+  return Boolean(one && other) && Object.keys(one).every((side) => one[side] === other[side]) &&
+    [a, b].every((place) => pointWithinTrustedSpatialScope(place, a.spatial_scope));
+};
+
 function dedupeSamePlace(rawCandidates) {
   const kept = [];
   for (const candidate of rawCandidates) {
@@ -314,7 +350,7 @@ function dedupeSamePlace(rawCandidates) {
       if (geographic(existing) !== geographic(candidate)) return false;
       const sameLabel = Boolean(label && normalizeNameForMatch(existing.label) === label);
       const sameName = Boolean(name && normalizeNameForMatch(existing.name) === name);
-      if (sameLabel) return coordinateDistanceKm(existing, candidate) <= SAME_FULL_LABEL_CLUSTER_KM;
+      if (sameLabel) return coordinateDistanceKm(existing, candidate) <= SAME_FULL_LABEL_CLUSTER_KM || sameBounds(existing, candidate);
       if (!sameName) return false;
       return Math.abs(existing.lat - candidate.lat) <= SAME_PLACE_DEGREES &&
         Math.abs(existing.lng - candidate.lng) <= SAME_PLACE_DEGREES;
@@ -324,7 +360,10 @@ function dedupeSamePlace(rawCandidates) {
       continue;
     }
     // Keep the strongest representative of the group rather than the first seen.
-    if ((candidate.importance ?? -1) > (duplicateOf.importance ?? -1)) {
+    // Kraków comes both as the city, whose point is its old market, and as the
+    // commune around it, whose point is only the middle of its area: 4.5 km off.
+    const stronger = (candidate.importance ?? -1) - (duplicateOf.importance ?? -1);
+    if (stronger > 0 || (stronger === 0 && candidate.is_town && !duplicateOf.is_town)) {
       kept[kept.indexOf(duplicateOf)] = candidate;
     }
   }
@@ -397,11 +436,21 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
     // Popularity cannot settle competing exact identities when the leader
     // matches only a translated name. This also applies when every competing
     // match is translated; no language is evidence of which place was meant.
+    // What its own country calls it is its own name too: the map has "City of
+    // Edinburgh", and Scotland says Edinburgh.
     const ownName = candidate => matchesGeographicQuery({ ...candidate,
-      matching_names: candidate.own_names || [],
+      matching_names: [...(candidate.own_names || []), ...spokenAt(candidate).map((language) => candidate.names_by_language?.[language]).filter(Boolean)],
     }, query);
+    const readersLanguage = String(context.language || "").slice(0, 2);
+    const worldCity = leader.names_by_language?.[readersLanguage] === normalizedQuery &&
+      leader.spatial_scope?.kind === "settlement" && leader.importance >= WORLD_CITY_IMPORTANCE &&
+      identities.slice(1).every((rival) => {
+        const spoken = spokenAt(rival);
+        return leader.importance - rival.importance >= WORLD_CITY_LEAD &&
+          (spoken.length ? !spoken.includes(readersLanguage) : Boolean(rival.admin_context?.country_code) && !FAR_SPOKEN.has(readersLanguage));
+      });
     const translatedLeader = !String(query).includes(",") && !ownName(leader) &&
-      identities.length > 1;
+      identities.length > 1 && !worldCity;
     const leads = Boolean(runnerUp) &&
       identities.every((candidate) => candidate.importance !== null) &&
       leader.importance >= JUNK_IMPORTANCE_FLOOR &&
@@ -427,6 +476,13 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
   // names to their qualifiers rather than reinterpreting event addresses.
   if (context.purpose !== "event_venue" && String(query || "").includes(",") && !sorted.some(candidate => matchesGeographicQuery(candidate, query))) {
     return sorted.map(candidate => ({ ...candidate, confidence: "low" }));
+  }
+
+  // "LX Factory, Lissabon": the whole name, in the town the reader named, once.
+  // How famous it is says nothing about whether it was meant.
+  if (context.purpose !== "event_venue" && String(query || "").includes(",")) {
+    const named = sorted.filter((candidate) => matchesGeographicQuery(candidate, query));
+    if (named.length === 1) return sorted.map((candidate) => ({ ...candidate, confidence: candidate === named[0] ? "medium" : "low" }));
   }
 
   if (sorted.length === 1) {
@@ -481,11 +537,13 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
 }
 
 function finalizeCandidate(candidate) {
+  const latin = candidate.latin_name || null;
+  const [first, ...within] = String(candidate.label || "").split(",");
   const out = {
-    label: candidate.label,
+    label: latin && first.trim() === candidate.name ? [latin, ...within].join(",") : candidate.label,
     // The place's own primary name, for a short visible title only; never
     // identity or match evidence on its own.
-    ...(candidate.name ? { name: candidate.name } : {}),
+    ...(candidate.name ? { name: latin || candidate.name } : {}),
     lat: candidate.lat,
     lng: candidate.lng,
     confidence: candidate.confidence,
@@ -574,7 +632,7 @@ function createNominatimPlaceResolver({
     .slice(0, 16);
   const lookupEndpointIdentity = createHash("sha256").update(lookupEndpoint).digest("hex").slice(0, 16);
   const cache = sourceCache || createSourceCache({
-    namespace: "place-resolver-nominatim-v8",
+    namespace: "place-resolver-nominatim-v14",
     ttlMs: cacheTtlMs,
     dir: cacheDir,
     now,
@@ -674,6 +732,9 @@ function createNominatimPlaceResolver({
       // for source-family discovery. The raw address never leaves this module.
       url.searchParams.set("addressdetails", "1");
       url.searchParams.set("namedetails", "1");
+      // The outline, to within some thirty metres: a quarter is not a rectangle.
+      url.searchParams.set("polygon_geojson", "1");
+      url.searchParams.set("polygon_threshold", "0.0003");
       if (context.language) url.searchParams.set("accept-language", context.language);
       if (context.near) {
         const latDelta = PLACE_BIAS_KM / 111.32;
@@ -745,6 +806,9 @@ function createNominatimPlaceResolver({
       url.searchParams.set("format", "jsonv2");
       url.searchParams.set("addressdetails", "1");
       url.searchParams.set("namedetails", "1");
+      // The outline, to within some thirty metres: a quarter is not a rectangle.
+      url.searchParams.set("polygon_geojson", "1");
+      url.searchParams.set("polygon_threshold", "0.0003");
       if (language) url.searchParams.set("accept-language", language);
       return url;
     });

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { isAboutTheHouse, isEventName } = require("../server/whats-on/page-events");
 const { createWhatsOn } = require("../server/whats-on");
 
 const HOUR = 3_600_000;
@@ -93,7 +94,7 @@ test("the first answer comes at once, the events in a later one", async () => {
   assert.match(id, /^[0-9a-f]{16}$/);
   assert.deepEqual(only, {
     title: "Jazz trio", category: "music", kind: "dated", days_named: true, days: ["2026-12-27"], starts_on: "2026-12-27", ends_on: null, time: "19:00", end_time: null, times: null, venue: "Theatre House", address: null,
-    lat: null, lng: null, distance_km: null, price: "120 kr", url: "https://town.example.org/Jazz%20trio", link_host: "town.example.org", source_label: "Town calendar",
+    lat: null, lng: null, distance_km: null, price: "120 kr", url: "https://town.example.org/Jazz%20trio", links: null, link_host: "town.example.org", tickets: null, checked_at: null, plan_id: null, source_label: "Town calendar",
     sources: [{ label: "Town calendar", url: "https://town.example.org/Jazz%20trio" }], year_inferred: false,
   });
 });
@@ -165,7 +166,55 @@ test("a venue's site is followed to its second link when the first gives nothing
   };
   const venues = [{ item: "http://www.wikidata.org/entity/Q1", itemLabel: "The Hall", classes: "http://www.wikidata.org/entity/Q8719053", website: "https://hall.example.org/", lat: 55.43, lng: 13.82, dist: 0.1 }];
   const answer = await world({ pages, venues }).settled();
-  assert.deepEqual(answer.events.map((row) => [row.title, row.category, row.source_label, row.venue]), [["Evening one", "music", "The Hall", null]], "the hall says what kind, but a venue not printed stays empty");
+  assert.deepEqual(answer.events.map((row) => [row.title, row.category, row.source_label, row.venue]), [["Evening one", "music", "The Hall", "The Hall"]], "the hall says what kind it is, and that it is held there");
+});
+
+test("a house whose site lists the town's other houses is named as the list it is", async () => {
+  const pages = { "https://agenda.example.org/": page({ events: [1, 2, 3, 4, 5].map((number) => event(`Evening ${number} with friends`, { venue: `Club ${number}`, address: `Main street ${number}`, lat: 55.43, lng: 13.82 + number / 1000, url: `https://agenda.example.org/${number}` })) }) };
+  const venues = [{ item: "http://www.wikidata.org/entity/Q1", itemLabel: "The Roof", classes: "http://www.wikidata.org/entity/Q8719053", website: "https://agenda.example.org/", lat: 55.43, lng: 13.82, dist: 0.1 }];
+  const answer = await world({ pages, venues }).settled();
+  assert.deepEqual([answer.events.length, new Set(answer.events.map((row) => row.source_label))], [5, new Set(["agenda.example.org"])]);
+});
+
+const hall = (label, website, lat) => ({ item: `http://www.wikidata.org/entity/Q${label.length}`, itemLabel: label, classes: "http://www.wikidata.org/entity/Q8719053", website, lat, lng: 13.82, dist: 0.1 });
+
+test("the big stage is the theatre's, not the amusement park's stage of the same name", async () => {
+  const pages = { "https://opera.example/": page({ events: [event("Wicked", { venue: "Stora scenen", url: "https://opera.example/wicked" }), event("Aida", { venue: "Stora scenen, Operan", url: "https://opera.example/aida" })] }) };
+  const map = [{ tags: { name: "Stora scenen" }, lat: 55.45, lon: 13.84 }, { tags: { name: "Operan" }, lat: 55.43, lon: 13.82 }];
+  const answer = await world({ pages, map, venues: [hall("Operan", "https://opera.example/", 55.43)] }).settled();
+  assert.deepEqual(answer.events.map((row) => [row.title, row.venue, row.lat]).sort(), [["Aida", "Stora scenen, Operan", 55.43], ["Wicked", "Operan, Stora scenen", 55.43]]);
+});
+
+test("three streets on one spot is a postcode, not a place", async () => {
+  const at = (number, lat, lng) => event(`Play ${number} by somebody`, { venue: `Theatre ${"ABCD"[number]}`, address: `${number + 1} West ${40 + number}th Street`, lat, lng });
+  const answer = await world({ directory: directory("https://town.example.org/"), pages: { "https://town.example.org/": page({ events: [at(0, 55.44, 13.81), at(1, 55.44, 13.81), at(2, 55.44, 13.81), at(3, 55.431, 13.822)] }) } }).settled();
+  assert.deepEqual(answer.events.map((row) => row.lat).sort(), [55.431, null, null, null]);
+});
+
+test("the clubs of one owner share a site: a party is at the one its address names, or nobody knows", async () => {
+  const party = (title, slug) => event(title, { url: `https://owner.example/events/${slug}` });
+  const list = page({ events: [party("Midnight at the kitchen", "nye-red-kitchen-2026"), party("Dada and friends", "nye-harbour-2026")] });
+  const pages = { "https://owner.example/": list, "https://cellar.example/": list };
+  const answer = await world({ pages, venues: [hall("Red Kitchen", "https://owner.example/", 55.43), hall("The Cellar", "https://cellar.example/", 55.432)] }).settled();
+  assert.deepEqual(answer.events.map((row) => [row.title, row.venue, row.lat]).sort(), [["Dada and friends", null, null], ["Midnight at the kitchen", "Red Kitchen", 55.43]]);
+});
+
+test("a ticket shop with an office here does not bring other towns' evenings with it", async () => {
+  const away = ["Hällby", "Dalvik", "Norrmark", "Söderhamn"].map((city, at) => event(`Concert ${at} for everybody`, { city, venue: `Teatern i ${city}`, address: "Main street 1", url: `https://shop.example/${at}` }));
+  const answer = await world({ pages: { "https://shop.example/": page({ events: [...away, event("Concert at home", { city: "Ystad", venue: "Teatern", url: "https://shop.example/9" })] }) }, venues: [hall("The Shop", "https://shop.example/", 55.43)] }).settled();
+  assert.deepEqual(titles(answer), ["Concert at home"]);
+});
+
+test("an abandoned site that sells telephones in Japanese holds no events in Europe", async () => {
+  const pages = { "https://town.example.org/": page({ events: [event("在庫限り ２台目として購入。携帯電話本体 Hot!", { url: "https://town.example.org/1" }), event("Spirited Away (千と千尋の神隠し)", { url: "https://town.example.org/2" })] }) };
+  assert.deepEqual((await world({ pages, directory: directory("https://town.example.org/") }).settled()).events.map((row) => row.title), ["Spirited Away (千と千尋の神隠し)"]);
+});
+
+test("rooms to rent, vacancies and price lists are not events", () => {
+  const no = ["PAST | Aron Demetz | Racconti Brevi", "Main Hall 350 m², bis 500 Gäste 48 m² Bühne", "Prossimamente", "Eventos para 29 diciembre", "piątek, sobota, niedziela i święta", "***** 2% added", "Table booking", "Sunday", "Les Expositions"];
+  const yes = ["Past Lives", "Friday Night Live", "Archive Fever", "Swan Lake", "Exhibition on Screen", "I, Tonya", "Never on Sunday"];
+  assert.deepEqual([no.filter(isEventName), yes.filter((name) => !isEventName(name))], [[], []]);
+  assert.deepEqual(["https://a.example/jobs/", "https://a.example/flaechen/main-hall", "https://a.example/jobs-the-musical", "https://jobs.example/show/1"].map(isAboutTheHouse), [true, true, false, false]);
 });
 
 test("a calendar is followed until the days are covered, no further", async () => {
@@ -237,7 +286,7 @@ test("a site in the directory is not read again as the place's own site or as a 
 
 test("what a house lists without a place, or in one of its rooms, is at the house", async () => {
   const calendar = "https://hall.example.org/program";
-  const events = [event("Quartet"), event("Trio", { venue: "Konsert | Lilla salen" }), event("On tour", { venue: "Unknown house" }), event("Away", { city: "Malmö" }), event("Duo", { venue: "Ystads gamla konserthus, YSTAD" })];
+  const events = [event("Quartet"), event("Trio", { venue: "Konsert | Lilla salen" }), event("On tour", { venue: "Unknown house" }), event("Away", { city: "Lillköping" }), event("Duo", { venue: "Ystads gamla konserthus, YSTAD" })];
   const own = { places: [{ name: "Ystad", country: "SE", lat: 55.43, lng: 13.82, radius_km: 15, language: "sv", calendars: [{ url: calendar, label: "Ystads Konserthus" }] }] };
   const map = [{ tags: { name: "Ystads gamla konserthus" }, lat: 55.431, lon: 13.821 }];
   const { events: found } = await world({ directory: own, pages: { [calendar]: page({ events }) }, map }).settled();
@@ -280,11 +329,11 @@ test("a page that cannot be read, and a city with nothing, end in an honest answ
   assert.deepEqual([nothing.status, nothing.total, nothing.sources], ["ready", 0, []]);
 });
 
-test("at most six hundred events are sent, the counts tell of all", async () => {
+test("at most a thousand events are sent, the counts tell of all", async () => {
   const calendar = "https://town.example.org/calendar";
-  const events = Array.from({ length: 700 }, (_, index) => event(`Concert number${index}`, { venue: `House number${index}` }));
+  const events = Array.from({ length: 1_100 }, (_, index) => event(`Concert number${index}`, { venue: `House number${index}` }));
   const answer = await world({ directory: directory(calendar), pages: { [calendar]: page({ events }) } }).settled();
-  assert.deepEqual([answer.events.length, answer.total, answer.counts], [600, 700, { music: 700 }]);
+  assert.deepEqual([answer.events.length, answer.total, answer.counts], [1_000, 1_100, { music: 1_100 }]);
 });
 
 test("what a calendar cancels or moves is not shown the old way after a refresh", async () => {
@@ -384,6 +433,31 @@ test("a caller let in to no more cities still gets what is stored, polls and cha
   assert.deepEqual([stale.status, titles(stale)], ["ready", ["Jazz"]]);
 });
 
+test("a calendar added to the directory is read at once, not when the city is due", async (t) => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "whats-on-"));
+  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const [one, two] = ["https://town.example.org/calendar", "https://stage.example.net/calendar"];
+  const pages = { [one]: page({ events: [event("Jazz")] }), [two]: page({ events: [event("Hamlet")] }) };
+  await world({ cacheDir, directory: directory(one), pages }).settled();
+  const more = world({ cacheDir, directory: directory(one, two), pages });
+  assert.equal((await more.whatsOn.read(PLACE)).status, "ready", "what is known is given meanwhile");
+  await more.quiet();
+  assert.deepEqual(titles(await more.whatsOn.read(PLACE)), ["Hamlet", "Jazz"]);
+  const asked = more.asked.length;
+  await more.whatsOn.read(PLACE);
+  await more.quiet();
+  assert.equal(more.asked.length, asked, "and once is enough");
+});
+
+test("the day plan finds what the week showed, by the same name", async () => {
+  const calendar = "https://town.example.org/calendar", days = ["2026-12-27", "2026-12-28", "2026-12-29"];
+  const spot = { lat: PLACE.lat, lng: PLACE.lng, venue: "Theatre House" };
+  const state = world({ directory: directory(calendar), pages: { [calendar]: page({ events: [event("Hamlet", { ...spot, dates: days, clocks: { [days[1]]: { time: "19:00" }, [days[2]]: { time: "19:00" } } })] }) } });
+  const [week] = (await state.settled()).events;
+  const names = days.map((date) => state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${week.plan_id}`], date }).map((stop) => stop.time_window.local_start));
+  assert.deepEqual([week.time, names], [null, [[], ["19:00"], ["19:00"]]]);
+});
+
 test("a map nudged by a metre is the same question", async () => {
   const calendar = "https://town.example.org/calendar";
   const { settled, whatsOn } = world({ directory: directory(calendar), pages: { [calendar]: page({ events: [event("Jazz")] }) } });
@@ -403,4 +477,152 @@ test("a calendar that does not answer is asked again after ten minutes, and that
   await again();
   assert.deepEqual(titles(await state.whatsOn.read(PLACE)), ["Jazz", "Revue"]);
   assert.equal(state.asked.filter((url) => url === good).length, 1, "what was read is not read again");
+});
+
+test("the houses only the register knows are read behind the answer, which says that more is coming", async () => {
+  let open, asked = 0;
+  const gate = new Promise((resolve) => { open = resolve; });
+  const { whatsOn, settled, quiet, ...state } = world({
+    directory: directory("https://city.example/kalender"),
+    pages: { "https://city.example/kalender": { events: [event("Konsert")] }, "https://hall.example/": { calendars: ["https://hall.example/program"] }, "https://hall.example/program": { events: [event("Pjäs")] } },
+    register: { places: async () => [], houses: async () => { asked += 1; await gate; return [{ url: "https://hall.example/", label: "Hall", shows: "stage", at: [55.43, 13.82] }]; } },
+  });
+  const first = await settled();
+  assert.deepEqual([titles(first), first.refining], [["Konsert"], true]);
+  open();
+  await quiet();
+  const second = await whatsOn.read(PLACE);
+  assert.deepEqual([titles(second), second.refining], [["Konsert", "Pjäs"], false]);
+  const play = second.events.find(({ title }) => title === "Pjäs");
+  assert.deepEqual([play.category, play.venue, play.lat], ["stage", "Hall", 55.43], "a house's own calendar tells where, and what it shows");
+  assert.equal(state.asked.filter((url) => url === "https://city.example/kalender").length, 1, "what is read is not read again");
+  state.now += 13 * HOUR;
+  await whatsOn.read(PLACE);
+  await quiet();
+  assert.equal(asked, 1, "the register is asked once a week");
+});
+
+test("a register that does not answer leaves the city as it is", async () => {
+  const { whatsOn, settled, quiet } = world({ directory: directory("https://city.example/kalender"), pages: { "https://city.example/kalender": { events: [event("Konsert")] } },
+    register: { places: async () => { throw new Error("down"); }, houses: async () => { throw new Error("down"); } } });
+  assert.deepEqual(titles(await settled()), ["Konsert"]);
+  await quiet();
+  const later = await whatsOn.read(PLACE);
+  assert.deepEqual([titles(later), later.refining], [["Konsert"], false]);
+});
+
+test("a house named for another town is there, and what the register calls a cinema shows films", async () => {
+  const house = (label, url) => ({ url, label, shows: null, at: [55.43, 13.82] });
+  const { whatsOn, settled, quiet } = world({
+    directory: { places: [...directory("https://city.example/kalender").places, { name: "Boden", country: "SE", lat: 65.82, lng: 21.69, radius_km: 15, language: "sv", calendars: [] }] },
+    pages: {
+      "https://city.example/kalender": { events: [event("På turné", { venue: "Musikhuset Boden" }), event("Hemma", { venue: "Musikhuset Ystad" }), event("Klubb", { venue: "Kulturhuset Trappan" })] },
+      "https://grand.example/": { calendars: ["https://grand.example/program"] }, "https://grand.example/program": { events: [event("The Blood Countess")] },
+    },
+    register: { places: async () => [], houses: async () => [{ ...house("Grand", "https://grand.example/"), shows: "film" }] },
+  });
+  await settled();
+  await quiet();
+  const answer = await whatsOn.read(PLACE);
+  assert.deepEqual(titles(answer), ["Hemma", "Klubb", "The Blood Countess"]);
+  assert.equal(answer.events.find(({ title }) => title === "The Blood Countess").category, "film");
+});
+
+test("a house whose own site says another town is left out, also when it was read before anyone asked", async () => {
+  const register = { places: async () => [], houses: async () => [["Natural History", "https://museum.example/"], ["The Barn", "https://barn.example/"]].map(([label, url]) => ({ url, label, shows: null, at: [55.43, 13.82] })) };
+  const asked = [];
+  const pages = {
+    "https://museum.example/": { calendars: ["https://museum.example/on"] }, "https://museum.example/on": { events: [event("Dinosaurs")] },
+    "https://barn.example/": { calendars: ["https://barn.example/on"] }, "https://barn.example/on": { events: [event("Barn dance")] },
+  };
+  let judging = false;
+  const state = world({ pages, register, readPage: ({ url, body, city }) => {
+    if (city) asked.push([url, city.names[0]]);
+    return { ...page(JSON.parse(body)), elsewhere: judging && city && url === "https://museum.example/" ? "london" : null };
+  } });
+  await state.settled();
+  await state.quiet();
+  assert.deepEqual(titles(await state.whatsOn.read(PLACE)), ["Barn dance", "Dinosaurs"]);
+  assert.deepEqual(asked.sort(), [["https://barn.example/", "Ystad"], ["https://museum.example/", "Ystad"]], "only a house's first page is asked, once");
+  judging = true;
+  const again = world({ pages, register, readPage: ({ url, body, city }) => ({ ...page(JSON.parse(body)), elsewhere: city && url === "https://museum.example/" ? "london" : null }) });
+  await again.settled();
+  await again.quiet();
+  const answer = await again.whatsOn.read(PLACE);
+  assert.deepEqual(titles(answer), ["Barn dance"]);
+  assert.equal(answer.sources.find(({ host }) => host === "museum.example").status, "elsewhere");
+  assert.ok(!again.asked.includes("https://museum.example/on"), "its calendar is not read");
+});
+
+test("a listing in another country, or in a club's house in another town, is not here", async () => {
+  const { settled } = world({
+    directory: directory("https://gallery.example/shows", "https://club.example/"),
+    pages: {
+      "https://gallery.example/shows": { events: [event("Black Bed", { venue: "MUNCH Oslo, Norway" }), event("Moon", { venue: "Galleri Norr, Ystad, Sweden" }), event("Light", { venue: "Norra huset, Sverige" })] },
+      "https://club.example/": { events: [event("Improv Glasgow", { venue: "Glasgow" }), event("Improv Ystad", { venue: "Ystad" }), event("Quiz", { venue: "Havanna" })] },
+    },
+  });
+  const answer = await settled({ ...PLACE, country: undefined });
+  assert.deepEqual(titles(answer), ["Improv Ystad", "Light", "Moon", "Quiz"]);
+  assert.equal(answer.events.find(({ title }) => title === "Improv Ystad").venue, null, "the town is not its house");
+});
+
+test("a house that only names itself all year, and hours in the address field, are not shown", async () => {
+  const { settled } = world({
+    directory: directory("https://museum.example/on"),
+    pages: { "https://museum.example/on": { events: [event("Town calendar", { ends_on: "2027-03-01" }), event("Fält", { ends_on: "2027-03-01", address: "täglich, 10:00 – 19:00 Uhr" })] } },
+  });
+  assert.deepEqual((await settled()).events.map(({ title, address }) => [title, address]), [["Fält", null]]);
+});
+
+test("a promoter found among the houses does not fill the day alone, a tourist office may", async () => {
+  const parties = Array.from({ length: 30 }, (_, at) => event(`Nyårsfest nummer ${at}`, { starts_on: "2026-12-31", venue: `Klubb ${String.fromCharCode(65 + at)}x`, url: `https://promoter.example/${at}` }));
+  const many = Array.from({ length: 30 }, (_, at) => event(`Program ${at} om något`, { starts_on: "2026-12-31", venue: `Sal ${String.fromCharCode(65 + at)}y`, url: `https://city.example/${at}` }));
+  const { whatsOn, settled, quiet } = world({
+    directory: directory("https://city.example/kalender"),
+    pages: { "https://city.example/kalender": { events: many }, "https://promoter.example/": { events: parties } },
+    register: { places: async () => [], houses: async () => [{ url: "https://promoter.example/", label: "Promoter", shows: null, at: null }] },
+  });
+  await settled();
+  await quiet();
+  const hosts = Map.groupBy((await whatsOn.read(PLACE)).events, ({ link_host: host }) => host);
+  assert.deepEqual([hosts.get("city.example").length, hosts.get("promoter.example").length], [30, 6]);
+});
+
+test("a city where every page is out of reach at once is asked again before anything is said", async () => {
+  const sites = ["one", "two", "three", "four"].map((name) => ({ url: `https://${name}.example/kalender`, label: name, place: "Ystad" }));
+  let down = true;
+  const state = world({ sleep: async (ms) => { if (ms >= 15_000) down = false; await new Promise(setImmediate); }, directory: { places: [{ lat: PLACE.lat, lng: PLACE.lng, calendars: sites }] } });
+  for (const { url } of sites) Object.defineProperty(state.pages, url, { enumerable: true, get: () => { if (down) throw new Error("source_public_address_required"); return page({ events: [event(`Kväll hos ${new URL(url).hostname}`, { url: `${url}/1` })] }); } });
+  assert.equal((await state.settled()).total, 4);
+});
+
+test("cities asked for at the same time are all read further, in turns", async () => {
+  let open = 0, most = 0;
+  const houses = async ({ name }) => { most = Math.max(most, open += 1); await new Promise((resolve) => setTimeout(resolve, 5)); open -= 1; return [{ url: `https://hall-${name.toLowerCase()}.example/`, label: `Hall ${name}`, shows: "stage", at: null }]; };
+  const towns = ["Aby", "Bby", "Cby", "Dby", "Eby", "Fby"].map((place, at) => ({ ...PLACE, place, lat: 50 + at * 2 }));
+  const pages = Object.fromEntries(towns.map(({ place }) => [`https://hall-${place.toLowerCase()}.example/`, { events: [event(`Kväll i ${place}`, { url: `https://hall-${place.toLowerCase()}.example/1` })] }]));
+  const { whatsOn, settled } = world({ pages, register: { places: async () => [], houses } });
+  const first = await Promise.all(towns.map((town) => settled(town)));
+  assert.ok(first.some(({ refining }) => refining), "says that more is coming, also while it waits its turn");
+  for (let turn = 0; turn < 200 && (await Promise.all(towns.map((town) => whatsOn.read(town)))).some(({ refining }) => refining); turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual((await Promise.all(towns.map((town) => whatsOn.read(town)))).map(({ total }) => total), [1, 1, 1, 1, 1, 1]);
+  assert.ok(most <= 3, `at most three at a time, not ${most}`);
+});
+
+test("midnight in a form nobody filled in is no hour, except at a club", async () => {
+  const { settled } = world({ directory: directory("https://city.example/kalender"), pages: { "https://city.example/kalender": { events: [
+    event("Teaterkväll", { url: "https://city.example/1", time: "00:00", category: "stage" }), event("Oscar Mulero DJ set", { url: "https://city.example/2", time: "00:00", category: "nightlife" }),
+  ] } } });
+  assert.deepEqual(Object.fromEntries((await settled()).events.map(({ title, time }) => [title, time])), { Teaterkväll: null, "Oscar Mulero DJ set": "00:00" });
+});
+
+test("a city that could not be read says it is looking while it is asked again, not that nothing is on", async () => {
+  const calendar = "https://city.example/kalender";
+  const state = world({ directory: directory(calendar), pages: { [calendar]: 503 } });
+  assert.equal((await state.settled()).total, 0);
+  state.pages[calendar] = page({ events: [event("Jazz")] });
+  state.now += 11 * 60_000;
+  assert.equal((await state.whatsOn.read(PLACE)).status, "collecting");
+  assert.deepEqual(titles(await state.settled()), ["Jazz"]);
 });

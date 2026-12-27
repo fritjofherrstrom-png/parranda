@@ -326,7 +326,7 @@ test("a reader's questions about what is on are never refused and spend nothing 
   assert.equal(composed, true);
 });
 
-test("one caller can have six cities read in ten minutes, the same city counts once", () => {
+test("one caller can have twelve cities read in ten minutes, the same city counts once", () => {
   let now = 1000;
   const guard = createPublicAccessGuard({ env: { PARRANDA_PUBLIC_GUARD: "enabled" }, now: () => now });
   const admit = (city, ip) => {
@@ -334,13 +334,13 @@ test("one caller can have six cities read in ten minutes, the same city counts o
     guard(request, responseSpy(), () => {});
     return request[UPSTREAM_MISS_ADMISSION](city);
   };
-  const cities = Array.from({ length: 10 }, (_, index) => `${index}.00_0.00`);
-  assert.deepEqual(cities.map((city) => admit(city).allowed), cities.map((_, index) => index < 6));
-  assert.deepEqual(admit("9.00_0.00"), { allowed: false, retryAfterSec: 600, remaining: 0 });
+  const cities = Array.from({ length: 15 }, (_, index) => `${index}.00_0.00`);
+  assert.deepEqual(cities.map((city) => admit(city).allowed), cities.map((_, index) => index < 12));
+  assert.deepEqual(admit("14.00_0.00"), { allowed: false, retryAfterSec: 600, remaining: 0 });
   assert.equal(admit("0.00_0.00").allowed, true, "a city already let in stays so");
-  assert.equal(admit("9.00_0.00", "198.51.100.4").allowed, true, "another caller has an allowance of its own");
+  assert.equal(admit("14.00_0.00", "198.51.100.4").allowed, true, "another caller has an allowance of its own");
   now += 600_000;
-  assert.equal(admit("9.00_0.00").allowed, true);
+  assert.equal(admit("14.00_0.00").allowed, true);
 });
 
 test("a flood of questions about what is on is refused with a retry time", () => {

@@ -61,6 +61,19 @@ test('no translation language receives automatic precedence over a competing pri
   }
 });
 
+test('a world city by its name in the reader’s own language is not asked about against a village', async () => {
+  const within = (row, code) => ({ ...row, address: { ...row.address, country: code, country_code: code } });
+  const capital = within(city(120, 'Rom', { name: 'Roma', 'name:sv': 'Rom', 'name:en': 'Rome' }, .856, 41.89, 12.48), 'it');
+  const village = within(city(121, 'Rom', { name: 'Rom' }, .526, 46.29, .12), 'fr');
+  for (const rows of [[capital, village], [village, capital]]) {
+    assert.deepEqual((await intake('Rom', rows, 'sv')).anchor, { lat: 41.89, lng: 12.48 });
+    assert.equal((await intake('Rom', rows, 'en')).anchor, null, 'an English reader calls it Rome, and is asked');
+  }
+  const town = within(city(122, 'Rom', { name: 'Rom' }, .62, 46.29, .12), 'fr');
+  assert.equal((await intake('Rom', [capital, town], 'sv')).anchor, null, 'a rival of some size is asked about');
+  assert.equal((await intake('Rom', [capital, within(village, 'se')], 'sv')).anchor, null, 'so is one where the reader’s language is spoken');
+});
+
 test('multiple translated identities stay ambiguous even when neither has the typed primary name', async () => {
   const leader = city(111, 'Shared', { name: 'Primärort', 'name:fr': 'Shared' }, .85);
   const rival = city(112, 'Shared', { name: 'Annan ort', 'name:en': 'Shared' }, .42, 51.5, 7.3);
@@ -127,4 +140,41 @@ test('previous language-biased cache verdict cannot answer the corrected primary
   assert.deepEqual(corrected.map(row => row.confidence), ['medium', 'low']);
   const restarted = createNominatimPlaceResolver({ ...options, fetcher: async () => { throw new Error('unexpected provider read'); } });
   assert.deepEqual(await restarted('Brussel', { language: 'nl' }), corrected, 'the corrected decision survives restart');
+});
+
+test('what a country calls its own city is that city’s name, whatever the map titles it', async () => {
+  const within = (row, code) => ({ ...row, address: { ...row.address, country: code, country_code: code } });
+  const capital = within(city(140, 'Edinburgh', { name: 'City of Edinburgh', 'name:en': 'Edinburgh', 'name:sv': 'Edinburgh' }, .78, 55.95, -3.19), 'gb');
+  const town = within(city(141, 'Edinburgh', { name: 'Edinburgh' }, .45, 39.35, -85.97), 'us');
+  for (const language of ['en', 'sv', 'de']) assert.deepEqual((await intake('Edinburgh', [town, capital], language)).anchor, { lat: 55.95, lng: -3.19 }, language);
+});
+
+test('a city that is also a commune is met at its centre, not in the middle of its area', async () => {
+  const poland = row => ({ ...row, display_name: 'Kraków, Lesser Poland, Poland', boundingbox: ['49.96', '50.13', '19.79', '20.22'],
+    address: { city: 'Kraków', state: 'Lesser Poland', country: 'Poland', country_code: 'pl' } });
+  const town = poland(city(150, 'Kraków', { name: 'Kraków', 'name:en': 'Krakow' }, .75, 50.062, 19.937));
+  const commune = { ...poland(city(151, 'Kraków', { name: 'Kraków', 'name:en': 'Krakow' }, .75, 50.047, 19.997)), addresstype: 'administrative', type: 'administrative' };
+  for (const rows of [[town, commune], [commune, town]]) assert.deepEqual((await intake('Krakow', rows, 'sv')).anchor, { lat: 50.062, lng: 19.937 });
+});
+
+test('a place by its whole name in the town the reader named is found, however little known', async () => {
+  const row = (id, name, town, lat) => ({
+    name, namedetails: { name }, display_name: `${name}, 103, Alcântara, ${town}, Portugal`, lat: String(lat), lon: '-9.178', importance: .0001,
+    osm_type: 'way', osm_id: id, category: 'tourism', type: 'attraction', addresstype: 'tourism',
+    address: { suburb: 'Alcântara', city: town, country: 'Portugal', country_code: 'pt' }, boundingbox: ['38.702', '38.704', '-9.180', '-9.177'],
+  });
+  const works = row(130, 'LX Factory', 'Lissabon', 38.703);
+  assert.deepEqual((await intake('LX Factory, Lissabon', [works], 'sv')).anchor, { lat: 38.703, lng: -9.178 });
+  assert.deepEqual((await intake('LX Factory, Lissabon', [row(131, 'LX Factory Parking', 'Lissabon', 38.701), works], 'sv')).anchor, { lat: 38.703, lng: -9.178 });
+  assert.equal((await intake('LX Factory, Porto', [works], 'sv')).anchor, null, 'not in another town');
+  assert.equal((await intake('LX Factory', [works], 'sv')).anchor, null, 'nor on its bare name');
+});
+
+test('a quarter named only in its own script is shown by the Latin name its source gives', async () => {
+  const label = async (name, namedetails, query, language) => (await intake(query, [city(301, name, { name, ...namedetails }, .5, 35.66, 139.7)], language)).intake.resolved.label;
+  assert.equal(await label('渋谷区', { 'name:en': 'Shibuya', 'name:ja': '渋谷区' }, 'Shibuya', 'sv'), 'Shibuya, Fixture region 301');
+  assert.equal(await label('渋谷区', { 'name:en': 'Shibuya', 'name:ja': '渋谷区' }, '渋谷区', 'en'), 'Shibuya, Fixture region 301', 'typed in Japanese it is still found');
+  assert.equal(await label('Πλάκα', { 'int_name': 'Plaka' }, 'Πλάκα', 'sv'), 'Plaka, Fixture region 301');
+  assert.equal(await label('祇園', {}, '祇園', 'sv'), '祇園, Fixture region 301', 'nothing is transcribed here');
+  assert.equal(await label('Sevilla', { 'name:en': 'Seville' }, 'Sevilla', 'sv'), 'Sevilla, Fixture region 301', 'a name in Latin letters is the local one');
 });

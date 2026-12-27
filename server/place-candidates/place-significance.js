@@ -29,12 +29,16 @@ const WIKIPEDIA_ENDPOINT = 'https://en.wikipedia.org/w/api.php';
 const WIKIDATA_QUERY_ENDPOINT = 'https://query.wikidata.org/sparql';
 const OSM_QUERY_ENDPOINT = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
 const USER_AGENT = 'Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)';
-const SIGNIFICANCE_CACHE_NAMESPACE = 'place-significance-v2';
+const SIGNIFICANCE_CACHE_NAMESPACE = 'place-significance-v3';
 const RADIUS_M = 2500;
 const RING_M = 1300;
 const ARTICLE_LIMIT = 500;
-const CANDIDATE_LIMIT = 80;
-const OUTPUT_LIMIT = 40;
+const CANDIDATE_LIMIT = 100;
+const OUTPUT_LIMIT = 56;
+// In Rome the forty most written about places within reach leave out every
+// church in Trastevere. Half of each list belongs to what is close by, so the
+// quarter the traveller named, or stands in, is known too.
+const CLOSE_BY_KM = 1;
 const MIN_LANGUAGES = 4;
 const STEP_TIMEOUT_MS = 9000;
 const LOOKUP_LIMIT = 50;
@@ -156,17 +160,34 @@ function kindOf(classes, tags) {
 const isQid = value => typeof value === 'string' && /^Q[1-9]\d{0,19}$/.test(value);
 const lastPart = value => String(value || '').split('/').pop();
 
-function mapArticles(payload) {
+/** The first `limit` rows, half of them from what is close by, in the order given. */
+function withCloseBy(rows, limit, isCloseBy) {
+  if (rows.length <= limit) return rows;
+  const kept = new Set(rows.slice(0, Math.ceil(limit / 2)));
+  for (const row of rows) if (kept.size < limit && isCloseBy(row)) kept.add(row);
+  for (const row of rows) if (kept.size < limit) kept.add(row);
+  return rows.filter(row => kept.has(row));
+}
+
+function kmBetween(a, b) {
+  const north = (b.lat - a.lat) * 111.2, east = (b.lng - a.lng) * 111.2 * Math.cos(a.lat * Math.PI / 180);
+  return Math.hypot(north, east);
+}
+
+function mapArticles(payload, anchor = null) {
   const pages = Array.isArray(payload?.query?.pages) ? payload.query.pages : [];
   const best = new Map();
+  const closeBy = new Set();
   for (const page of pages) {
     const qid = page?.pageprops?.wikibase_item;
     // The article itself is one language; the API counts the others.
     const languages = 1 + (Number.isInteger(page?.langlinkscount) ? page.langlinkscount : 0);
     if (isQid(qid) && languages >= MIN_LANGUAGES && languages <= MAX_LANGUAGES &&
         languages > (best.get(qid) || 0)) best.set(qid, languages);
+    const at = page?.coordinates?.[0];
+    if (anchor && Number.isFinite(at?.lat) && Number.isFinite(at?.lon) && kmBetween(anchor, { lat: at.lat, lng: at.lon }) <= CLOSE_BY_KM) closeBy.add(qid);
   }
-  return new Map([...best].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, CANDIDATE_LIMIT));
+  return new Map(withCloseBy([...best].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), CANDIDATE_LIMIT, ([qid]) => closeBy.has(qid)));
 }
 
 function mapEntities(payload) {
@@ -233,7 +254,7 @@ function bestObject(objects, kind = null) {
     .sort((a, b) => agrees(b.tags) - agrees(a.tags) || score(b) - score(a) || a.type.localeCompare(b.type) || a.id - b.id)[0] || null;
 }
 
-function composeSights({ articles, entities, objects, mapElement }) {
+function composeSights({ articles, entities, objects, mapElement, anchor = null }) {
   const byIdentity = new Map();
   for (const object of objects) {
     const qid = object.tags?.wikidata;
@@ -251,9 +272,8 @@ function composeSights({ articles, entities, objects, mapElement }) {
       type, tags: classic && significanceRank(languages) >= CLASSIC_RANK ? [...tags, 'klassiker'] : tags,
     });
     if (row) rows.push({ ...row, significance: { languages, source: 'wikipedia' } });
-    if (rows.length >= OUTPUT_LIMIT) break;
   }
-  return rows;
+  return withCloseBy(rows, OUTPUT_LIMIT, row => anchor !== null && kmBetween(anchor, row) <= CLOSE_BY_KM);
 }
 
 const values = ids => ids.map(id => `wd:${id}`).join(' ');
@@ -311,7 +331,7 @@ function createPlaceSignificanceSource({
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
     const near = (atLat, atLng, radius) => askAgain(() => read(WIKIPEDIA_ENDPOINT, { action: 'query', format: 'json', formatversion: '2',
       generator: 'geosearch', ggscoord: `${atLat.toFixed(4)}|${atLng.toFixed(4)}`, ggsradius: String(radius),
-      ggslimit: String(ARTICLE_LIMIT), prop: 'pageprops|langlinkscount', ppprop: 'wikibase_item' }, signal));
+      ggslimit: String(ARTICLE_LIMIT), prop: 'pageprops|langlinkscount|coordinates', colimit: 'max', ppprop: 'wikibase_item' }, signal));
     const found = await near(lat, lng, RADIUS_M);
     if (!found) return failed();
     const pages = found.query?.pages || [];
@@ -325,7 +345,7 @@ function createPlaceSignificanceSource({
       for (const part of ring) pages.push(...(part?.query?.pages || []));
       whole = ring.every(Boolean);
     }
-    const articles = mapArticles({ query: { pages } });
+    const articles = mapArticles({ query: { pages } }, { lat, lng });
     const ids = [...articles.keys()];
     if (!ids.length) return whole ? [] : failed();
     const sparql = 'application/sparql-results+json';
@@ -345,7 +365,7 @@ function createPlaceSignificanceSource({
       whole = false;
       objects = mapLookupObjects(looked);
     }
-    const rows = composeSights({ articles, entities, objects, mapElement });
+    const rows = composeSights({ articles, entities, objects, mapElement, anchor: { lat, lng } });
     return whole ? rows : partial(rows);
   };
 }

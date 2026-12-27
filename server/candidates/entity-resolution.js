@@ -502,9 +502,10 @@ function reconcileFields(canonical, duplicate, museumKindDisputed) {
   // How widely a place is written about belongs to the place, whichever row
   // keeps the identity. It ranks; it is not evidence and lifts no trust.
   const known = normalizeSignificance(canonical.significance), incoming = normalizeSignificance(duplicate.significance);
-  if (canonical.city_pack_owned !== true && incoming && incoming.languages > (known?.languages || 0)) {
+  if (incoming && incoming.languages > (known?.languages || 0)) {
     patch.significance = incoming;
-    patch.tags = [...new Set([...(canonical.tags || []), ...(duplicate.tags || [])])];
+    // A place of our own list keeps the words it was given there.
+    if (canonical.city_pack_owned !== true) patch.tags = [...new Set([...(canonical.tags || []), ...(duplicate.tags || [])])];
     filled.push("significance");
   }
 

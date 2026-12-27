@@ -119,6 +119,7 @@ export function buildAnywherePayload({
   visitedCandidateIds = [],
   pinnedCandidateIds = [],
   liveEventChoices = [],
+  standingCandidateIds = [],
   intentMode = null,
   dayWindow = null,
   foodNeeds = [],
@@ -176,6 +177,10 @@ export function buildAnywherePayload({
     // default request is unchanged.
     ...(Array.isArray(liveEventChoices) && liveEventChoices.length
       ? { live_event_choices: liveEventChoices.map(({ occurrence_id, action }) => ({ occurrence_id, action })) }
+      : {}),
+    // The rest of the day an event is put into: it stands as far as it can.
+    ...(Array.isArray(standingCandidateIds) && standingCandidateIds.length
+      ? { standing_candidate_ids: [...standingCandidateIds] }
       : {}),
     ...(Array.isArray(pinnedCandidateIds) && pinnedCandidateIds.length
       ? { pinned_candidate_ids: [...pinnedCandidateIds] }

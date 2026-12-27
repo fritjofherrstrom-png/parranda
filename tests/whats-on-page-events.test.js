@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { datedUrl, readPageEvents } = require("../server/whats-on/page-events");
+const { datedUrl, isAboutTheHouse, isEventName, readPageEvents } = require("../server/whats-on/page-events");
 
 const PAGE = "https://venue.example/events/";
 const read = (body, extra = {}) => readPageEvents({ url: PAGE, body, contentType: "text/html", language: "en", timezone: "Europe/Stockholm", today: "2026-12-25", ...extra });
@@ -148,6 +148,23 @@ test("RSS counts only printed event dates, never the publication date", () => {
 });
 
 // ---- Cards --------------------------------------------------------------
+
+test("a department store's coupons, postage and calendar squares are not something on", () => {
+  assert.deepEqual(["１月 １日(金)", "イベント (銀座三越)", "ワイン購入で次回使える送料値引クーポン", "オンラインストア最新掲載商品", "1月1日 新春寄席", "イベント列車の旅", "初春大歌舞伎"].map(isEventName), [false, false, false, false, true, true, true]);
+  assert.deepEqual(["https://mall.example/jp/shops/info/7720/", "https://club.example/shop/new-years-eve", "https://mall.example/shops/jazz-night"].map(isAboutTheHouse), [true, false, false]);
+});
+
+test("showtimes, support groups and term courses are not something on", () => {
+  assert.deepEqual(["Closed", "VIP Bowling Lane Add On - Ripe - Not a Concert Ticket", "Closed Circuit", "Private Lives", "Showtimes →", "Now playing", "Premiär 5 mars", "AA- Rhinelander", "Corsi Bambini Monosettimanali", "Aarhus Festuge", "Premiär: Hamlet", "NaNa Live"].map(isEventName), [false, false, true, true, false, false, false, false, false, true, true, true]);
+});
+
+test("the link of a calendar square names the month the square leaves out", () => {
+  const square = (month, weekday, day, title, slug) => `<div class="day"><div class="day-info"><div class="day-name">${weekday}</div><div class="day-number">${day}</div></div><div class="events"><div class="events-day"><div>${month}</div><div>${weekday}</div><div>${day}</div></div><a class="event" href="https://tickets.example/${slug}"><div class="event-title">${title}</div><div class="event-time">20:00</div></a></div></div>`;
+  const days = (body, language) => read(html(body), { language }).events.map(({ title, starts_on: day, dates, year_inferred: guessed }) => [title, day, dates, guessed]);
+  assert.deepEqual(days(square("juny", "Dt", 29, "Fairfly", "fairfly-20270629-2000") + square("desembre", "Dc", 30, "Sanguine", "sanguine-20261230-2045"), "ca"), [["Sanguine", "2026-12-30", null, false], ["Fairfly", "2027-06-29", null, false]]);
+  // The day a page was written is over, and another day is not this one.
+  assert.deepEqual(days(card("Night prayer", "29 December") + card("Winter ball", "30 December")).map(([, day]) => day), ["2026-12-29", "2026-12-30"]);
+});
 
 test("cards: date, venue, price, category and link are read from repeated siblings", () => {
   const more = (venue, price) => `<p class="venue">${venue}</p><p class="price">${price}</p><span class="category">Concert</span><a href="/tickets">Buy tickets</a>`;
@@ -370,7 +387,7 @@ test("datedUrl uses only what the page or its interface shows", () => {
 });
 
 test("broken or empty input gives an empty answer", () => {
-  const nothing = { events: [], layer: null, next: null, calendars: [], feeds: [] };
+  const nothing = { events: [], layer: null, next: null, calendars: [], feeds: [], elsewhere: null };
   assert.deepEqual(read(""), nothing);
   assert.deepEqual(read(null), nothing);
   assert.deepEqual(read("{broken", { contentType: "application/json" }), nothing);
@@ -427,4 +444,71 @@ test("events that are called a weekday are kept, and ordinary words do not cance
   assert.deepEqual(czech.events.map(event => event.cancelled), [false, false]);
   const venue = text => read(html(`<ul>${card("Hamlet", "14 January 2027", `<p class="venue">${text}</p>`)}${card("Macbeth", "15 January 2027")}</ul>`)).events[0].venue;
   assert.deepEqual(["Kulturhuset, https://x.example", "https://x.example,Kulturhuset", "Webb: https://x.example"].map(venue), ["Kulturhuset", "Kulturhuset", null]);
+});
+
+test("a price, a language note, a support act and a count of events are never the name", () => {
+  const row = (title, note, date) => `<li class="card"><p class="date">${date}</p><div>${title}</div><a href="/events/${title.toLowerCase().replace(/\W+/g, "-")}">${note}</a></li>`;
+  const list = [["Blue Night", "Fra 280 Kr."], ["Long Film", "Dansk tale, eng. tekst"], ["Loud Band", "Support: Quiet Band"], ["Old Film", "OmU"], ["Fair of Toys", "€ 12,50"], ["1917", "Version originale"]];
+  const { events } = read(html(`<ul>${list.map(([title, note], at) => row(title, note, `${10 + at} January 2027`)).join("")}</ul>`));
+  assert.ok(events.every(({ title }) => !/280|tale|Support|OmU|12,50|originale/.test(title)), titles({ events }).join());
+  const month = read(html(`<table>${[28, 29, 30].map(day => `<tr><td class="date">2026-12-${day}</td><td><h3><a href="/events/${day}">0 events, ${day}</a></h3></td></tr>`).join("")}</table>`));
+  assert.deepEqual(month.events, []);
+  // Names that only look like them stay.
+  const names = ["10 Euro Party", "The Original", "Danish String Quartet", "Support Your Local DJ", "99 Luftballons", "Text and Tale"];
+  assert.deepEqual(titles(read(html(`<ul>${names.map((name, at) => card(name, `${10 + at} January 2027`)).join("")}</ul>`))).sort(), names.sort());
+});
+
+test("a cinema's timetable: a film is on where its column has an hour, and only there", () => {
+  const heads = ["28/12", "29/12", "30/12", "31/12"], film = (name, hours) => `<div class="movie-item"><a class="movie-title" href="/film/${name.toLowerCase().replace(/\W+/g, "-")}"><span>${name}</span></a><table><thead><tr>${heads.map(day => `<th>${day}</th>`).join("")}</tr></thead><tbody>${hours.map(row => `<tr>${row.map(hour => `<td>${hour}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const { events } = read(html(film("Yellow Letters", [["17:30", "", "", "11:30"], ["20:00", "", "", ""]]) + film("Dear Friend", [["", "19:00", "", ""]]) + film("Next Year", [["", "", "", ""]])), { language: "da" });
+  assert.deepEqual(events.map(({ title, starts_on: day, dates, time, clocks }) => [title, day, dates, time, clocks]), [
+    ["Yellow Letters", "2026-12-28", ["2026-12-28", "2026-12-31"], null, { "2026-12-28": { time: "17:30", end_time: null }, "2026-12-31": { time: "11:30", end_time: null } }],
+    ["Dear Friend", "2026-12-29", null, "19:00", undefined],
+  ]);
+});
+
+test("a film with its hours below each day has the first hour of each", () => {
+  const slides = (...days) => days.map(([day, ...hours]) => `<div><time datetime="${day}">day</time>${hours.map((hour, at) => `<a href="/screening/${day}-${at}"><div>Bio ${at + 1}</div><div>${hour}</div><div>Dansk tale</div></a>`).join("")}</div>`).join("");
+  const film = (name, ...days) => `<article class="film"><h2><a href="/film/${name.toLowerCase().replace(/\W+/g, "-")}">${name}</a></h2>${slides(...days)}</article>`;
+  const { events } = read(html(film("Angry Birds", ["2026-12-27", "12.00", "10.00"], ["2026-12-28", "14.15"], ["2026-12-29", "10.00"]) + film("Buddy Boy", ["2026-12-27", "19.15"], ["2026-12-28", "19.15"], ["2026-12-30", "21.00"])), { language: "da" });
+  assert.deepEqual(events.map(({ title, clocks }) => [title, Object.entries(clocks || {}).map(([day, { time }]) => `${day.slice(8)} ${time}`).join()]), [["Angry Birds", "27 10:00,28 14:15,29 10:00"], ["Buddy Boy", "27 19:15,28 19:15,30 21:00"]]);
+});
+
+test("fields named for a site builder's own filters are read, and a day is never a venue", () => {
+  const item = (title, date, id) => `<div role="listitem"><a href="/event/${id}"></a><div fs-list-field="title">${title}</div><div fs-list-field="venue">${id === 3 ? "søndag 27. december" : "Comedy Hall"}</div><a href="/event/${id}">Køb billetter</a><div fs-list-field="date">${date}</div><div>18:00</div></div>`;
+  const { events } = read(html(item("Open Mic", "januar 9, 2027", 1) + item("Dating Show", "januar 10, 2027", 2) + item("The Trap", "januar 11, 2027", 3), { lang: "da" }), { language: "da" });
+  assert.deepEqual(events.map(({ title, starts_on: day, time, venue }) => [title, day, time, venue]), [["Open Mic", "2027-01-09", "18:00", "Comedy Hall"], ["Dating Show", "2027-01-10", "18:00", "Comedy Hall"], ["The Trap", "2027-01-11", "18:00", null]]);
+});
+
+test("the calendar is found behind a long note, in the site's one language, and as 'Det sker'", () => {
+  const calendars = (links, url = "https://venue.example/") => read(html(links.map(([href, text]) => `<a href="${href}">${text}</a>`).join(" ")), { url }).calendars;
+  assert.deepEqual(calendars([["/events", "Read about earlier and coming events at the gallery and how to get your tickets"]]), ["https://venue.example/events"]);
+  assert.deepEqual(calendars([["/sv/besok/", "Besök"], ["/sv/event/", "Event"], ["/en/event/", "Event"], ["/sv/mat/", "Mat"]]), ["https://venue.example/sv/event/"]);
+  assert.deepEqual(calendars([["/aktuelt", "Det sker"], ["/om", "Om"]]), ["https://venue.example/aktuelt"]);
+  assert.deepEqual(calendars([["/filmprogram/", "Film"]]), ["https://venue.example/filmprogram/"]);
+});
+
+test("a photo's credit and what a subscription holds are not events", () => {
+  const { events } = read(`<html lang="de"><body>
+    <div class="card"><a href="/e/fuehrung"><figure><img src="a.jpg"><figcaption>© Niko Havranek</figcaption></figure></a><a href="/e/fuehrung"><h3>Guided Tour in English</h3><p>27.12.2026, 14:00 Uhr</p></a></div>
+    <div class="card"><a href="/e/schimmer"><figure><img src="b.jpg"><figcaption>Foto: Alek Kawka</figcaption></figure></a><a href="/e/schimmer"><h3>Schimmer</h3><p>28.12.2026, 16:00 Uhr</p></a></div>
+    <div class="card"><a href="/e/faust"><h3>La Damnation de Faust</h3><p>29.12.2026, 19:00 Uhr</p></a><button>Abo 24</button>
+      <div class="offcanvas offcanvas-end" tabindex="-1"><h5>Abo 24</h5><table><tr><td>21. September 2027</td><td><a href="/e/tannhaeuser">Tannhäuser</a></td></tr></table></div></div>
+  </body></html>`);
+  assert.deepEqual(events.map(({ title, starts_on: day, time }) => [title, day, time]), [["Guided Tour in English", "2026-12-27", "14:00"], ["Schimmer", "2026-12-28", "16:00"], ["La Damnation de Faust", "2026-12-29", "19:00"]]);
+});
+
+test("an evening is its own name and link, not the names on its bill", () => {
+  const card = (town, name, day, acts) => `<article class="card"><span class="venue-pill">${town}</span><h3>${name}</h3><time datetime="2026-12-${day}T20:00:00">${day} Dec 2026</time><p>Starts: 20:00 - 22:05</p>
+    <ul aria-label="Performing acts">${acts.map((act) => `<li><a href="/acts/${act.toLowerCase().replace(/ /g, "-")}">${act}</a></li>`).join("")}</ul>
+    <a href="/performance/${day}/${name.toLowerCase().replace(/ /g, "-")}/${town.toLowerCase()}">Tickets and Info</a></article>`;
+  const { events } = read(`<html lang="en"><body>${card("Edinburgh", "Hogmanay Special", 27, ["Bruce Devlin", "Robin Grainger", "Stu Murphy"])}${card("Glasgow", "Improv Show", 28, ["Jo Caulfield", "Ray Bradshaw"])}${card("Edinburgh", "Best of Scottish", 29, ["Susan Morrison", "Jay Lafferty"])}</body></html>`);
+  assert.deepEqual(events.map(({ title, venue, time, url }) => [title, venue, time, new URL(url).pathname]), [
+    ["Hogmanay Special", "Edinburgh", "20:00", "/performance/27/hogmanay-special/edinburgh"], ["Improv Show", "Glasgow", "20:00", "/performance/28/improv-show/glasgow"], ["Best of Scottish", "Edinburgh", "20:00", "/performance/29/best-of-scottish/edinburgh"]]);
+});
+
+test("a page says which town it is in only when asked, footer included", () => {
+  const body = `<html><body><h1>The Jam House</h1><p>Birmingham's home of live music</p><footer>3-5 St Pauls Square, Birmingham, B3 1QU</footer></body></html>`;
+  assert.equal(read(body).elsewhere, null);
+  assert.equal(read(body, { city: { lat: 55.95, lng: -3.19, names: ["Edinburgh"] } }).elsewhere, "birmingham");
 });

@@ -100,8 +100,10 @@ const fields = {
     requested_preferences: n(array('string')), matched_preferences: n(array('string')), partial_preferences: n(array('string')),
     missing_preferences: o(array('string')), highlight_reason: n('string'), license: n('string'), trust_level: n('string'), timing_relevance: n('string') },
   ReadableName: { sv: o('label500'), en: o('label500') },
+  // Put in the day from What's on (chosen-events.js).
+  ChosenEvent: { category: r('string'), venue: n('string'), price: n('string'), tickets: n(enumeration('sold_out','few_left')), checked_at: n('instant') },
   Stop: { id: r('editId'), place_id: n('string'), candidate_id: n('string'), label: r('label500'), name: n('string'), readable_name: o('ReadableName'),
-    is_live_event: o('bool'), event_id: n('string'), live_occurrence_id: n('liveId'), live_choice_eligible: o('bool'),
+    is_live_event: o('bool'), event_id: n('string'), live_occurrence_id: n('liveId'), live_choice_eligible: o('bool'), chosen_event: o('ChosenEvent'),
     starts_at: n('instant'), ends_at: n('instant'), starts_on: n('date'), ends_on: n('date'), occurrence_date: n('date'), time_window: n('TimeWindow'), timezone: n('string'),
     lat: r('lat'), lng: r('lng'), type: n('string'), area: n('string'), address: n('string'), daypart: n('string'),
     covered_preferences: n(array('string')), partial_preferences: n(array('string')), missing_preferences: n(array('string')),

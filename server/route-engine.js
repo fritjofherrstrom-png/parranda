@@ -5622,6 +5622,12 @@ function buildRouteFromTemplate(
     editRefusal = edited.reason;
   } else {
     selectedStops = applyPinnedSelection(selectedStops, pinnableStops, options.pinnedStopIds);
+    if (template.id === AGNOSTIC_COMPOSE_TEMPLATE_ID && getActiveCityConfig().__dayStands) {
+      const kept = new Set((options.pinnedStopIds || []).map(String));
+      const standing = selectedStops.filter((stop) => kept.has(String(stop.id)));
+      const room = Math.max(0, selectedCount - standing.length);
+      selectedStops = [...standing, ...selectedStops.filter((stop) => !kept.has(String(stop.id))).slice(0, room)];
+    }
   }
 
   const { orderedStops, geometry } = optimizeStopOrder(

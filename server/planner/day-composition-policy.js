@@ -9,7 +9,7 @@ const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustR
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
-const { createMealtimePolicy, endsBeforeDinner, isBar, isTable, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
+const { createMealtimePolicy, endsBeforeDinner, isBar, isHotFood, isTable, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
 const { planningWindows } = require('../place-candidates/opening-hours');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
@@ -38,6 +38,8 @@ function isMeal(candidate) {
   return preferenceFit(candidate).coveredPreferences.includes('food');
 }
 
+// A glass before dinner, or after it, is an evening and not two meals in a row.
+const isPlate = candidate => isMeal(candidate) && !isBar(candidate);
 const isPause = candidate => preferenceFit(candidate).coveredPreferences.includes('coffee');
 const adjacent = (stops, is) => stops.slice(1).filter((stop, index) => is(stop) && is(stops[index])).length;
 
@@ -158,13 +160,18 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // Bars belong to the evening, so a day with them has its dinner too.
   const oneLunch = !requested.includes('bars') && endsBeforeDinner(mealContext, count);
   const tableAhead = requested.includes('food') && pool.some(({ item }) => isTable(item));
+  const overfed = selected.filter(isMeal).length > 2;
   const evaluate = entries => {
     if (required.some(id => !entries.some(({ item }) => item.id === id))) return null;
     const diagnostics = describe(entries);
+    const meals = entries.filter(({ item }) => isMeal(item)).length;
     // A content preference is never permission for a large new detour. The
     // existing final engine/walking checks remain authoritative after this.
-    if (!isComparableWalk(diagnostics, baseline)) return null;
-    const meals = entries.filter(({ item }) => isMeal(item)).length;
+    // A first choice that is short only because it eats a third time says
+    // nothing about how far the day may go: an easy walk to a sight is allowed.
+    const insteadOfEating = overfed && meals <= 2 && !(context.targetKm > 0) &&
+      diagnostics.estimated_km <= EASY_WALK_KM && diagnostics.longest_leg_km <= 1.5;
+    if (!insteadOfEating && !isComparableWalk(diagnostics, baseline)) return null;
     // Two meals rank lower when only dinner is left of the day, and in a
     // meal-spacing composition (see acceptMealSpacing) also when the set cannot
     // give the second its own place. Coverage
@@ -175,7 +182,10 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // A day that is over by the afternoon has one lunch. Asked for food, it has a
     // table when there is one: a bakery is a snack. A third café is one too many.
     const tables = entries.filter(({ item }) => isTable(item)).length;
-    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, tables - 1) : 0) + (tableAhead && !tables && meals ? 1 : 0) +
+    // A bar that opens at five would leave it empty until then.
+    const bars = entries.filter(({ item }) => isBar(item)).length;
+    const lunches = entries.filter(({ item }) => isHotFood(item)).length;
+    const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, lunches - 1) + bars : 0) + (tableAhead && !tables && meals ? 1 : 0) +
       Math.max(0, entries.filter(({ item }) => isPause(item)).length - 2) : 0;
     // An internal approximate loop target must not trade exact requested
     // coverage for partial fit. Final independent walking gates still decide.
@@ -213,9 +223,11 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   // Two stops at one address never buy that spine either; coverage, also
   // partial, and avoiding a third meal are still worth them. A chosen walking
   // distance also comes first: there the pair keeps its later place in lead.
+  // An evening place in a day that is over by the afternoon fills a role on
+  // paper and leaves hours of nothing before it, so one lunch goes first too.
   const neutral = ({ lead, needs, trip, shut, tail, entries, diagnostics }) => [
-    ...(context.targetKm > 0 ? [lead[0], ...needs, ...trip, ...shut, diagnostics.spine_role_count, ...lead.slice(1)]
-      : [lead[0], ...needs, ...trip, lead[1], ...shut, lead[3], lead[4], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
+    ...(context.targetKm > 0 ? [lead[0], ...needs, ...trip, ...shut, lead[5], diagnostics.spine_role_count, ...lead.slice(1)]
+      : [lead[0], ...needs, ...trip, lead[1], ...shut, lead[3], lead[4], lead[5], -diagnostics.same_spot_pairs, diagnostics.spine_role_count, ...lead.slice(2)]),
     utilityOf(entries, () => 1), ...tail];
   if (!priority.length) return pick(neutral)?.entries.map(({ item }) => item) ?? selected;
   // Within this bounded pool, protect the first-ranked interest's exact count
@@ -251,7 +263,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
 // quarter of its length.
 const MEAL_SPACING_EXTRA_KM = 0.6;
 const EASY_WALK_KM = 3;
-const routeMeals = route => (Array.isArray(route?.main_stops) ? route.main_stops : []).map(isMeal);
+const routeMeals = route => (Array.isArray(route?.main_stops) ? route.main_stops : []).map(isPlate);
 const hasAdjacentMeals = meals => meals.some((meal, index) => meal && index > 0 && meals[index - 1]);
 const servedIntents = (stops, key) => new Set(stops.flatMap(stop => Array.isArray(stop?.[key]) ? stop[key] : []));
 
@@ -384,8 +396,8 @@ function orderBalancedDay(request) {
       ...timeScore(candidate),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
       ...(meals ? meals.score(candidate) : []),
-      -candidate.slice(1).filter((stop, index) => isMeal(stop) && isMeal(candidate[index])).length,
-      -(isMeal(candidate[0]) && isMeal(candidate[1]) ? 1 : 0),
+      -adjacent(candidate, isPlate),
+      -(isPlate(candidate[0]) && isPlate(candidate[1]) ? 1 : 0),
       -adjacent(candidate, isPause),
       ...(mealtimes ? mealtimes.score(candidate) : []),
       -chainKm(candidate),

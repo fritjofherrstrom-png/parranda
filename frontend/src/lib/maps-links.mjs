@@ -12,7 +12,8 @@ const MAPS = "https://www.google.com/maps";
 // exact-pin fallback.
 export function mapsPlaceUrl(stop, placeContext = null) {
   if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return null;
-  const name = firstText(stop.label, stop.name);
+  // An event is found by the house it is in, not by what plays there.
+  const name = stop.chosen_event ? firstText(stop.chosen_event.venue, stop.address) : firstText(stop.label, stop.name);
   if (!name) return `${MAPS}/search/?api=1&query=${stop.lat},${stop.lng}`;
 
   const queryParts = uniqueText([

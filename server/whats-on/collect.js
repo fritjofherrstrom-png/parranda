@@ -13,8 +13,10 @@ const { directoryCalendars, hostOf } = require("./sources");
 const { isRefusedHost } = require("./page-fetcher");
 const { addReading, sourceRow, touches } = require("./city-store");
 const { addDays } = require("./raw-event");
+const { addressKey } = require("./venues");
 
 const COLLECTION_MS = 90_000;
+const UNANSWERED_MS = 9 * 60_000;
 const MAX_PAGES = 40;
 const PAGES_AT_ONCE = 6;
 const SAVE_EVERY_MS = 10_000;
@@ -26,6 +28,8 @@ const EMPTY_COUNT_MS = 6 * 60 * 60 * 1000;
 // A site that did not answer says nothing about what is on: it is asked again soon.
 const isPassing = ({ status, reason }) => status === "failed" && /^(?:timeout|unreachable|http_5\d\d)$/.test(reason || "");
 const MAX_REMEMBERED_PAGES = 4;
+// A site that turned out to be another town's is not asked again for a while.
+const ELSEWHERE_MS = 60 * 24 * 60 * 60 * 1000;
 
 // How soon a page is read, and how many further pages of the same calendar.
 const TURN = { directory: { order: 0, hops: 8 }, tourism: { order: 1, hops: 3 }, place: { order: 1, hops: 3 }, venue: { order: 2, hops: 2 } };
@@ -34,8 +38,8 @@ const resting = (source, now) => source.rest_until !== null && source.rest_until
 const readLately = (source, { from, to }, now) => Boolean(source.last) && ["ok", "empty"].includes(source.status) &&
   source.last.from <= from && source.last.to >= to && now - source.last.at < FRESH_MS;
 
-function pageSource(city, kind, { url, label, shows }) {
-  return sourceRow(city, { shows, key: `${kind}:${hostOf(url)}${kind === "directory" ? new URL(url).pathname : ""}`, label, kind, host: hostOf(url), url });
+function pageSource(city, kind, { url, label, shows, at }) {
+  return sourceRow(city, { shows, at, key: `${kind}:${hostOf(url)}${kind === "directory" ? new URL(url).pathname : ""}`, label, kind, host: hostOf(url), url });
 }
 
 /**
@@ -54,9 +58,21 @@ async function furtherPage({ reply, result, window, datedUrl }) {
   return await ask(missing, window.to) || await ask(missing, missing) || result.next;
 }
 
+// A ticket seller that lacks a house's place puts it in the middle of the
+// postcode: two and twenty theatres of Broadway on one corner. Three streets on
+// one spot is no place, and the address says it better.
+function withoutSharedPoints(events) {
+  const streets = new Map();
+  for (const { lat, lng, venue, address } of events) {
+    const street = lat !== null && venue && addressKey(address);
+    if (street) streets.set(`${lat} ${lng}`, (streets.get(`${lat} ${lng}`) || new Set()).add(street.id));
+  }
+  return events.map((event) => (streets.get(`${event.lat} ${event.lng}`)?.size >= 3 ? { ...event, lat: null, lng: null } : event));
+}
+
 function createCollector({ get, readPage, datedUrl, wikidata, venueMap, directory, keys, now, log }) {
-  return async function collect({ city, venues, window, today, placeRef, onChange }) {
-    const signal = AbortSignal.timeout(COLLECTION_MS);
+  return async function collect({ city, venues, window, today, placeRef, onChange, most = MAX_PAGES, stop = null }) {
+    const limit = AbortSignal.timeout(COLLECTION_MS), signal = stop ? AbortSignal.any([limit, stop]) : limit;
     const point = { lat: city.lat, lng: city.lng };
     const touched = new Set();
     const since = now();
@@ -66,7 +82,8 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     function learn(events) {
       for (const event of events) if (event.lat !== null) venues.learnVenue(event.venue, event);
     }
-    function lay(source, events, { complete = false, calendar = null } = {}) {
+    function lay(source, listed, { complete = false, calendar = null } = {}) {
+      const events = withoutSharedPoints(listed);
       addReading(city, source, events, { now: now(), window, complete, page: calendar && { calendar, since } });
       learn(events);
       if (now() - savedAt >= SAVE_EVERY_MS) { savedAt = now(); onChange(); }
@@ -119,6 +136,8 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
       if (open.has(source) || resting(source, now()) || readLately(source, window, now())) return;
       const { hops } = TURN[source.kind];
       const good = source.pages.filter((url) => enqueue(source, { url, role: "calendar", hops, order, remembered: true }));
+      // Read before anyone asked where the site says it is.
+      if (good.length && source.kind === "venue" && !source.here) enqueue(source, { url: source.url, role: "address", hops: 0, order: order - 0.1 });
       if (!good.length) enqueue(source, { url: source.url, role: source.kind === "directory" ? "calendar" : "home", hops, order });
     }
 
@@ -133,7 +152,21 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         if (job.remembered) forget(job);
         return;
       }
-      const result = await readPage({ url: reply.url, body: reply.body, contentType: reply.contentType, language: city.language, timezone: city.timezone, today });
+      // The map and Wikidata keep the address of a house that has moved, closed
+      // or lent its name: its own first page says which town it is in.
+      const asksWhere = source.kind === "venue" && !source.here && ["home", "address"].includes(job.role);
+      const result = await readPage({
+        url: reply.url, body: reply.body, contentType: reply.contentType, language: city.language, timezone: city.timezone, today,
+        ...(asksWhere ? { city: { ...point, names: city.names } } : {}),
+      });
+      if (result.elsewhere) {
+        Object.assign(source, { events: [], pages: [], rest_until: now() + ELSEWHERE_MS });
+        Object.assign(state, { found: 0, failure: { status: "elsewhere", reason: result.elsewhere } });
+        city.revision += 1;
+        return;
+      }
+      if (asksWhere) source.here = true;
+      if (job.role === "address" || resting(source, now())) return;
       if (result.events.length) {
         state.found += result.events.length;
         lay(source, result.events, { calendar });
@@ -171,7 +204,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     }
 
     async function work() {
-      while (!signal.aborted && pages < MAX_PAGES) {
+      while (!signal.aborted && pages < most) {
         const job = jobs.shift();
         if (!job) {
           if (!expecting) return;
@@ -197,15 +230,19 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     // it is there, and none is waited for longer than the collection lasts.
     const over = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
     over.catch(() => {});
-    async function weekly(name, load) {
+    async function weekly(name, load, { needed = true } = {}) {
       const known = city.seeds[name];
       if (known && now() - known.at < WEEK_MS) return known.rows;
+      // The passes that follow one another behind an answer do not each wait
+      // for a service that has just not answered.
+      if (now() - (city.unanswered?.[name] || 0) < UNANSWERED_MS) { unfinished ||= needed; return known?.rows || null; }
       try {
         const rows = await Promise.race([load(), over]);
         city.seeds[name] = { at: now(), rows };
         return rows;
       } catch (error) {
-        unfinished = true;
+        unfinished ||= needed;
+        if (!stop?.aborted) city.unanswered = { ...city.unanswered, [name]: now() };
         log?.(`whats-on: ${name} failed: ${error.message}`);
         return known?.rows || null;
       }
@@ -228,13 +265,19 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
       for (const office of (await weekly("offices", () => wikidata.offices(point, signal)) || []).slice(0, 2)) begin(pageSource(city, "tourism", office));
     }
 
+    const registered = () => city.seeds.houses?.rows || [];
     async function findVenues() {
-      for (const house of await weekly("venues", () => wikidata.venues(point, signal)) || []) {
+      // What the register knows (index.js) comes after what Wikidata does.
+      const houses = await weekly("venues", () => wikidata.venues(point, signal)) || [];
+      // A house Wikidata calls a theatre and the register a cinema shows films.
+      const films = new Set(registered().filter(({ shows }) => shows === "film").map(({ url }) => hostOf(url)));
+      for (const [at, found] of [...houses, ...registered()].entries()) {
+        const house = films.has(hostOf(found.url)) ? { ...found, shows: "film" } : found;
         const row = city.sources[`venue:${hostOf(house.url)}`];
         // A house that gave events is read before one never tried, and one
         // there is no room for gets its turn in the next collection.
         const proven = row?.pages.length > 0;
-        if (proven || pages + jobs.length < MAX_PAGES) begin(pageSource(city, "venue", house), proven ? 1.5 : 2);
+        if (proven || pages + jobs.length < most) begin(pageSource(city, "venue", house), proven ? 1.5 : at < houses.length ? 2 : 2.05);
       }
     }
 
@@ -244,7 +287,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         venues.learnVenues(await load());
         city.revision += 1;
         return true;
-      });
+      }, { needed: false });
       await Promise.all([
         learnFrom("map", () => venueMap({ point, language: city.language }, signal)),
         learnFrom("names", () => wikidata.venueNames({ point, language: city.language }, signal)),
@@ -279,7 +322,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     const answered = [...touched].some((source) => ["ok", "empty"].includes(source.status));
     if (answered) {
       for (const source of touched) {
-        if (source.status === "ok") continue;
+        if (["ok", "elsewhere"].includes(source.status)) continue;
         if (isPassing(source)) unfinished = true;
         if (source.emptied_at && now() - source.emptied_at < EMPTY_COUNT_MS) continue;
         source.empties += 1;
@@ -287,9 +330,10 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
         if (source.empties >= EMPTY_LIMIT) Object.assign(source, { empties: 0, rest_until: now() + WEEK_MS });
       }
     }
-    const more = unfinished || (city.seeds.venues?.rows || []).some(({ url }) => !isRefusedHost(url) && !known.has(hostOf(url)) && !city.sources[`venue:${hostOf(url)}`]?.last);
-    return { answered, more, pages };
+    const more = unfinished || [...(city.seeds.venues?.rows || []), ...registered()].some(({ url }) => !isRefusedHost(url) && !known.has(hostOf(url)) && !city.sources[`venue:${hostOf(url)}`]?.last);
+    const silent = !answered && [...touched].every(isPassing) ? touched.size : 0;
+    return { answered, silent, more, pages };
   };
 }
 
-module.exports = { FRESH_MS, MAX_PAGES, createCollector };
+module.exports = { FRESH_MS, MAX_PAGES, createCollector, withoutSharedPoints };

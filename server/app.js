@@ -68,6 +68,8 @@ const { createDayPublication, publishTerminalDay } = require('./planner/publishe
 const { provenLiveSourceUrls } = require('./place-candidates/live-source-destination-evidence');
 const { retainComposition, createRouteUpgrade } = require('./planner/live-route-upgrade');
 const { MUSIC_ROUTE_ALTERNATIVES, weaveEveningEvent } = require("./candidates/evening-event-weave");
+const { takesEvening } = require("./planner/chosen-events");
+const { activeLiveChoices } = require("./planner/live-occurrence-choice");
 const { nearbyCuratedSupply } = require('./planner/nearby-curated-supply');
 const { createPlaceSelectionStore, placeResolutionInputs } = require('./place-candidates/place-selection');
 const { toPlaceRef } = require('./place-candidates/place-ref');
@@ -107,6 +109,7 @@ const {
   shapeCollectedLiveEvents,
 } = require("./place-candidates/live-event-query");
 const { createWhatsOn } = require("./whats-on");
+const { createPlacesRegister } = require("./whats-on/places-register");
 const { EXTERNAL_OPEN_PROVIDER_META } = require("./place-candidates/external-open-provider");
 const { buildMasthead } = require("./pulse-engine/masthead");
 const { classifySignalQuality } = require("./pulse-engine/signal-quality");
@@ -2055,9 +2058,21 @@ function buildApp({
 
   // What is on around a point for up to a fortnight. Answers from the stored
   // city at once and collects behind the answer; the page asks again meanwhile.
+  const whatsOnReader = () => (whatsOn ??= createWhatsOn({ cacheDir: process.env.PARRANDA_CACHE_DIR, clock, log: console.log,
+    register: ["enabled", "1", "true"].includes(String(process.env.PARRANDA_OVERTURE_SOURCE || "").toLowerCase()) ? createPlacesRegister({ cacheDir: process.env.PARRANDA_CACHE_DIR }) : null }));
+  // Events the traveller put in this day, looked up in what the server has read.
+  function chosenForDay({ choices, date, anchor, resolved }) {
+    const ids = activeLiveChoices(choices, date).filter((choice) => choice.action === "keep").map((choice) => choice.occurrence_id);
+    if (!ids.length || !anchor) return [];
+    try {
+      return whatsOnReader().chosen?.({ lat: anchor.lat, lng: anchor.lng, place: resolved?.label, country: resolved?.country_code, place_ref: resolved?.place_ref }, { ids, date }) || [];
+    } catch (error) {
+      console.error("Chosen events could not be read:", error);
+      return [];
+    }
+  }
   app.post("/api/whats-on", async (request, response) => {
-    whatsOn ??= createWhatsOn({ cacheDir: process.env.PARRANDA_CACHE_DIR, clock, log: console.log });
-    const answer = await whatsOn.read(request.body, { admit: request[UPSTREAM_MISS_ADMISSION] });
+    const answer = await whatsOnReader().read(request.body, { admit: request[UPSTREAM_MISS_ADMISSION] });
     response.set("Cache-Control", "no-store");
     if (answer.retry_after_seconds) response.set("Retry-After", String(answer.retry_after_seconds));
     response.status(answer.error === "rate_limited" ? 429 : answer.error ? 400 : 200).json(answer);
@@ -2199,7 +2214,7 @@ function buildApp({
       const dayLoader = requestedForDay.wrap(openDataLoader);
       // Places on the traveller's other saved days here, but never one they kept or are editing.
       const heldIds = new Set([...parsePinnedCandidateIds(request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds),
-        ...requestedRefs.map(candidateIdForPlaceRef), ...(dayEdit ? dayEdit.retained_candidate_ids : [])]);
+        ...requestedRefs.map(candidateIdForPlaceRef), ...(dayEdit ? dayEdit.retained_candidate_ids : []), ...parsePinnedCandidateIds(request.body?.standing_candidate_ids)]);
       const visitedCandidateIds = parseVisitedCandidateIds(request.body?.visited_candidate_ids)
         .filter(id => !heldIds.has(id) && !excludedCandidateIds.includes(id));
       const visitedInCatalog = [];
@@ -2224,6 +2239,10 @@ function buildApp({
         ...[request.body?.pinned_candidate_ids ?? request.body?.pinnedCandidateIds].flat(),
         ...requestedRefs.map(candidateIdForPlaceRef),
       ]);
+      // The day on screen when an event is put into it or taken out: the rest of
+      // it stands as far as it can. A wish, never a commitment.
+      const standingCandidateIds = dayEdit ? [] : parsePinnedCandidateIds(request.body?.standing_candidate_ids)
+        .filter(id => !pinnedCandidateIds.includes(id) && !excludedCandidateIds.includes(id));
 
       // #259 — the explicit experiment flag is the ONLY thing that may mutate or
       // synthesize route output. It is parsed independently of `inspect`. The
@@ -2718,13 +2737,20 @@ function buildApp({
       // use only a verified selected-day occurrence with real time + coordinates.
       // Additive + fail-soft: no suitable event → the day is unchanged.
       let wovenPlaceStructure = agnosticPlaceStructure;
+      const selectedRouteDate = resolveSelectedRouteDate(payload, baselineBody, cityConfig);
+      const chosenEvents = chosenForDay({ choices: liveEventChoices, date: selectedRouteDate, anchor, resolved: intake.resolved });
+      const chosenIds = new Set(chosenEvents.map((event) => event.live_occurrence_id));
+      dayPublication?.vouch(chosenEvents.map((event) => event.source.url));
       try {
-        const selectedRouteDate = resolveSelectedRouteDate(payload, baselineBody, cityConfig);
         wovenPlaceStructure = weaveEveningEvent(agnosticPlaceStructure, liveEvents, {
           selectedDate: selectedRouteDate,
-          liveEventChoices,
+          liveEventChoices: liveEventChoices.filter((choice) => !chosenIds.has(choice.occurrence_id)),
           preferences,
         });
+        // One evening, one event: the traveller's own.
+        if (wovenPlaceStructure?.district_day?.evening_event && takesEvening(chosenEvents)) {
+          wovenPlaceStructure = { ...wovenPlaceStructure, district_day: { ...wovenPlaceStructure.district_day, evening_event: null } };
+        }
       } catch (_error) {
         wovenPlaceStructure = agnosticPlaceStructure;
       }
@@ -2738,7 +2764,7 @@ function buildApp({
       // inside composeAgnosticRouteOutput. Public payload never becomes trusted.
       const useEngineCompose = isAgnosticEngineComposeRequested(request);
       let retainedComposition = null;
-      const upgradeRequested = Boolean(liveCompletionIdentity && request.query?.include_live_route_upgrade === '1' && useEngineCompose);
+      const upgradeRequested = Boolean(!chosenEvents.length && liveCompletionIdentity && request.query?.include_live_route_upgrade === '1' && useEngineCompose);
       const compositionArgs = {
         coords: anchor,
         baselineResult: baselineBody,
@@ -2752,6 +2778,7 @@ function buildApp({
         pinnedStopIds: pinnedCandidateIds,
         tripSightIds,
         liveEventChoices,
+        chosenEvents,
         // Only the original, still-running producer and its authorized replay
         // may defer a missing occurrence verdict. Public payload cannot set it.
         liveSelectionPending: Boolean(upgradeRequested && liveEvents?.pending),
@@ -2791,8 +2818,10 @@ function buildApp({
         spatialScope,
         synthesizeVia: useEngineCompose ? "engine" : "legacy",
       };
-      const composition = await composeAgnosticRouteOutput({
+      const composeDay = (standing) => composeAgnosticRouteOutput({
         ...compositionArgs,
+        pinnedStopIds: [...pinnedCandidateIds, ...standing],
+        standingStopIds: standing,
         onRetainComposition: upgradeRequested || dayPublication ? snapshot => {
           dayPublication?.retain(snapshot, { preferences, preferencePriority, dayRhythm: requestedRhythm,
             excludedCandidateIds, pinnedCandidateIds, liveEventChoices, dayEdit, dayWindow });
@@ -2801,6 +2830,10 @@ function buildApp({
           }
         } : null,
       });
+      const standsIn = ({ result, experiment }) => experiment?.route_mutation === true &&
+        (result?.days?.[0]?.primary_route?.main_stops || []).filter(({ id }) => standingCandidateIds.includes(id)).length >= Math.min(3, standingCandidateIds.length);
+      let composition = standingCandidateIds.length ? await composeDay(standingCandidateIds) : null;
+      if (!composition || !standsIn(composition)) composition = await composeDay([]);
       const { result: experimentResult, experiment } = composition;
       experiment.intake = intake;
 
@@ -2837,7 +2870,7 @@ function buildApp({
             // that soft verdict must not veto the user's retained chain. The
             // original source/availability/walking gates still ran above, and
             // a replacement outside this list still needs requested relevance.
-            pinnedIds: [...pinnedCandidateIds,
+            pinnedIds: [...pinnedCandidateIds, ...standingCandidateIds,
               ...(experiment.day_edit?.status === 'applied' && dayEdit &&
                 (dayEdit.action === 'replace' || dayEdit.preserve_retained !== false)
                 ? dayEdit.retained_candidate_ids : []),

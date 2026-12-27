@@ -297,3 +297,42 @@ test("a day the reader has not come near Live on asks for nothing", async (t) =>
   await h.clock.advance(5000);
   assert.equal(asked(h).length, 0);
 });
+
+test("many cities in a few minutes are said to wait, and the city is asked for again", async (t) => {
+  const h = await open(t);
+  await h.fetchMock.respond(asked(h)[0], { error: "rate_limited", retry_after_seconds: 120 }, 429);
+  assert.match(h.text(), /You have opened many places in a short time/);
+  await h.clock.advance(100000);
+  assert.equal(asked(h).length, 1, "not before it may");
+  await h.clock.advance(25000);
+  assert.equal(asked(h).length, 2);
+  await h.fetchMock.respond(asked(h)[1], found([event("a")]));
+  assert.doesNotMatch(h.text(), /many places/);
+  assert.deepEqual(titles(card(h)), ["Event a"]);
+});
+
+test("once the city is read, hours from the events' own pages come in quietly", async (t) => {
+  const h = await open(t);
+  await h.fetchMock.respond(asked(h)[0], { ...found([event("a", { time: null })]), refining: true });
+  assert.doesNotMatch(card(h).textContent, /Still looking/);
+  await h.clock.advance(11000);
+  assert.equal(asked(h).length, 2);
+  await h.fetchMock.respond(asked(h)[1], { ...found([event("a", { time: "23:59" })]), refining: false });
+  assert.match(card(h).textContent, /23:59/);
+  await h.clock.advance(300000);
+  assert.equal(asked(h).length, 2, "a whole answer ends the questions");
+});
+
+test("an event is put in the day with one press, and the day's other stops stand", async (t) => {
+  const h = await open(t);
+  const plan = "b".repeat(32), name = `live:${date(0)}:${plan}`;
+  await h.fetchMock.respond(asked(h)[0], found([event("gig", { plan_id: plan }), event("nowhere", { lat: null, lng: null, plan_id: "c".repeat(32) })]));
+  const add = button(h, /^Add Event gig to the day$/, card(h));
+  assert.ok(add);
+  assert.equal(button(h, /^Add Event nowhere/, card(h)), undefined, "without a place it is read, not walked to");
+  await click(h, add);
+  await h.clock.advance(1000);
+  const compose = h.fetchMock.calls.filter((call) => call.url.startsWith("/api/route-recommendations")).at(-1);
+  assert.deepEqual(compose.body.live_event_choices, [{ occurrence_id: name, action: "keep" }]);
+  assert.deepEqual(compose.body.standing_candidate_ids, ["a", "b"]);
+});

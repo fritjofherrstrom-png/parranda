@@ -29,6 +29,7 @@ const {
   distanceKm,
   sanitizeCandidateReachPolicy,
 } = require("./candidate-reach-policy");
+const { areaFirst } = require("./named-area");
 
 const ROLE_SPEC = Object.freeze({
   scenic_anchor: { intents: ["scenic"], slot: "anchor", gate: "may_anchor_route", primaryTypes: ["viewpoint", "lookout", "overlook"] },
@@ -246,6 +247,13 @@ function selectPlannerRoleCandidates(cityConfig, payload = {}, helpers = {}) {
   const roleEntries = {};
   for (const [role, spec] of Object.entries(activeRoleSpec)) {
     roleEntries[role] = buildRankedEntriesForRole(role, spec, roleCandidatePool, localFeelActive, helpers.placeTimezone || null, helpers.foodNeeds || []);
+    if (localFeelActive && helpers.namedArea) {
+      roleEntries[role] = areaFirst(roleEntries[role], helpers.namedArea, {
+        sights: SIGHT_ROLES.has(role),
+        isFallback: (entry) => entry.candidate_status === "fallback",
+        covers: (entry) => entry.fit.covered_preferences.length > 0,
+      });
+    }
     if (localFeelActive) roleEntries[role] = suppressConflictingMapPins(roleEntries[role]);
   }
   if (localFeelActive) {

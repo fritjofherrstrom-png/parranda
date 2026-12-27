@@ -60,10 +60,10 @@ function newCity({ lat, lng, name = null, country = null, timezone = null, langu
   return { version: VERSION, id: `${lat.toFixed(2)}_${lng.toFixed(2)}`, lat, lng, name, country, timezone, language, population: null, names: name ? [name] : [], seeds: {}, windows: [], sources: {}, updated_at: null, revision: 0 };
 }
 
-function sourceRow(city, { key, label, kind, host, url, wide = false, shows = null }) {
+function sourceRow(city, { key, label, kind, host, url, wide = false, shows = null, at = null }) {
   const known = city.sources[key];
-  if (known) return Object.assign(known, { label, kind, host, url, wide, shows });
-  city.sources[key] = { key, label, kind, host, url, wide, shows, status: null, reason: null, empties: 0, rest_until: null, last: null, pages: [], memory: {}, events: [] };
+  if (known) return Object.assign(known, { label, kind, host, url, wide, shows, at: at || known.at || null });
+  city.sources[key] = { key, label, kind, host, url, wide, shows, at, status: null, reason: null, empties: 0, rest_until: null, last: null, pages: [], memory: {}, events: [] };
   return city.sources[key];
 }
 

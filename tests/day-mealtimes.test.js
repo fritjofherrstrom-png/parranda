@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { orderBalancedDay } = require('../server/planner/day-composition-policy');
+const { orderBalancedDay, selectBalancedDay } = require('../server/planner/day-composition-policy');
 const { createMealtimePolicy } = require('../server/planner/mealtimes');
 const { compose, record, rows } = require('./helpers/day-composition-fixtures');
 
@@ -47,6 +47,14 @@ test('two tables in one mealtime count as one, and a stated hour is not second-g
   const late = [stop('a', 'restaurant', 12.57, ['food']), { ...stop('m', 'museum', 12.571, ['museums']),
     selected_day_hours: { status: 'known', windows: [{ opens: '10:00', closes: '21:00' }] } }];
   assert.deepEqual(createMealtimePolicy(late, { mealContext: at('18:00') }).score(late), [0, 0, 0]);
+});
+
+test('no plate stands first at ten in the morning when a sight can', () => {
+  const later = { date: '2026-12-30', laterDay: true, fullDay: false };
+  const stops = [stop('kebab', 'street-food', 12.570, ['food']), stop('museum', 'museum', 12.575, ['museums']), stop('table', 'restaurant', 12.580, ['food']), stop('fort', 'castle', 12.585, ['museums'])];
+  const day = order(null, stops, { mealContext: later }).stops.map(s => s.id);
+  assert.ok(['museum', 'fort'].includes(day[0]), day.join());
+  assert.equal(order('12:00', stops).stops.length, 4);
 });
 
 test('through the engine: a day built in the afternoon ends at the table, one built at noon has it at lunch', async () => {
@@ -168,4 +176,24 @@ test('a museum that publishes no hours is not left for after seven in the evenin
 test('the reader\'s own late museum stays, and so does the only one', () => {
   const evening = [stop('table', 'restaurant', 12.570, ['food']), stop('view', 'viewpoint', 12.571, ['scenic']), stop('bridge', 'bridge', 12.572, ['scenic']), stop('museum', 'museum', 12.573, ['museums'])];
   assert.ok(order('19:30', evening).stops.some(s => s.id === 'museum'), 'nothing else covers culture');
+});
+
+test('a wine bar comes after the sights and beside the dinner, not five hours into an empty afternoon', () => {
+  // Trastevere as it was: 09:55 a bridge, 17:00 the bar, 18:00 a church, 18:30 the table.
+  const day = [stop('villa', 'landmark', 12.570, ['museums']), stop('bridge', 'bridge', 12.575, ['museums']),
+    stop('bar', 'wine-bar', 12.579, ['food']), stop('church', 'church', 12.580, ['museums']), stop('table', 'restaurant', 12.582, ['food'])];
+  const result = order('10:00', day, { mealContext: { laterDay: true } });
+  const at = id => result.stops.findIndex(({ id: own }) => own === id);
+  assert.ok(at('church') < at('bar'), result.stops.map(({ id }) => id).join(' > '));
+  assert.ok(result.geometry.estimatedKm <= chainKm(day) + 0.25, 'inside the order guard');
+});
+
+test('a day over by the afternoon takes a table or a sight before a bar that opens at five, unless bars were asked for', () => {
+  const pool = [stop('museum', 'museum', 12.570, ['museums']), stop('gallery', 'gallery', 12.572, ['museums']), stop('table', 'restaurant', 12.574, ['food']),
+    stop('bar', 'wine-bar', 12.576, ['food', 'bars']), stop('square', 'square', 12.577, ['museums'])]
+    .map((item, at) => ({ item, score: item.id === 'bar' ? 9 : 5 - at / 10 }));
+  const choose = preferences => selectBalancedDay({ rankedCandidates: pool, selected: pool.slice(0, 4).map(({ item }) => item), preferences,
+    mealContext: { laterDay: true } }).map(({ id }) => id);
+  assert.ok(!choose(['food', 'culture']).includes('bar'));
+  assert.ok(choose(['food', 'culture', 'nightlife']).includes('bar'));
 });

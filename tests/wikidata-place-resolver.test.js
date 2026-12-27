@@ -357,6 +357,17 @@ test("a region between the name and the country must hold, or nothing is sure", 
   assert.ok((await ask("Las Vegas, Oregon, USA")).every(([, confidence]) => confidence === "low"));
 });
 
+test("a place named with its city, not its country, is found by that city", async () => {
+  const hub = inArea(inCountry(entity("Q112628482", "LxFactory", 38.70351, -9.17882, "en"), countryClaim("Q45")), "Q1017927");
+  const named = (id, label, area) => ({ id, labels: { sv: { value: label } }, ...(area ? { claims: { P131: [countryClaim(area)] } } : {}) });
+  const entities = { Q112628482: hub, Q45: named("Q45", "Portugal"), Q1017927: named("Q1017927", "Alcântara", "Q597"), Q597: named("Q597", "Lissabon") };
+  // The source finds "LxFactory" for "LX Factory".
+  const search = (url) => byBareName(entities)(String(url).replace("search=LX+Factory&", "search=LxFactory&"));
+  const ask = async (query) => (await createWikidataPlaceResolver({ fetcher: search, languages: ["sv", "en"] }).resolveWithStatus(query)).candidates.map((row) => [row.lat, row.confidence]);
+  assert.deepEqual(await ask("LX Factory, Lissabon"), [[38.70351, "medium"]]);
+  assert.ok((await ask("LX Factory, Porto")).every(([, confidence]) => confidence === "low"), "another city confirms nothing");
+});
+
 test("a country the source does not confirm finds nothing, and a former one does not count", async () => {
   const entities = twoValencias();
   const resolver = createWikidataPlaceResolver({ fetcher: byBareName(entities), languages: ["sv", "en"] });

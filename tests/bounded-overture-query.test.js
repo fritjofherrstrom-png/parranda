@@ -33,6 +33,19 @@ test('native acquisition terminates on deadline, refuses concurrent work, then r
   assert.deepEqual(await next, [{ id: 'real' }]);
   assert.equal(spawned, 2);
 });
+test('a background query gives way to a planned day at once, and never pushes one aside', async () => {
+  const children = [childFixture(), childFixture(), childFixture()]; let spawned = 0;
+  const query = createBoundedOvertureQuery({ timeoutMs: 1000, spawn: () => children[spawned++] });
+  const behind = query('SELECT names', { background: true });
+  const day = query('SELECT day');
+  await assert.rejects(behind, /overture_gave_way/);
+  assert.deepEqual(children[0].kills, ['SIGKILL']);
+  await new Promise(resolve => setImmediate(resolve));
+  await assert.rejects(query('SELECT more names', { background: true }), /overture_busy/);
+  children[1].emit('message', { rows: [{ id: 'day' }] });
+  assert.deepEqual(await day, [{ id: 'day' }]);
+  assert.equal(spawned, 2);
+});
 test('lifecycle cancellation kills the native child and recovers its slot after exit', async () => {
   const first = childFixture();
   const second = childFixture();

@@ -86,6 +86,9 @@ function rawEvent(row) {
   const startsOn = dates[0] || day(row.starts_on);
   if (!title || !url || !startsOn) return null;
   const endsOn = day(row.ends_on);
+  // The hour of each day, where the days of one event differ.
+  const clocks = Object.entries(dates.length > 1 && row.clocks || {}).filter(([date, clock]) => dates.includes(date) && CLOCK.test(clock?.time || ""))
+    .map(([date, { time, end_time: end }]) => [date, { time, end_time: CLOCK.test(end || "") ? end : null }]);
   return {
     title,
     starts_on: startsOn,
@@ -93,6 +96,7 @@ function rawEvent(row) {
     dates: dates.length > 1 ? dates : null,
     time: CLOCK.test(row.time || "") ? row.time : null,
     end_time: CLOCK.test(row.end_time || "") ? row.end_time : null,
+    ...(clocks.length ? { clocks: Object.fromEntries(clocks) } : {}),
     venue: plain(row.venue, 160),
     address: plain(row.address, 200),
     city: plain(row.city, 80),

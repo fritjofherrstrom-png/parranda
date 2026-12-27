@@ -1,28 +1,38 @@
 /**
  * The day's own few from what is on: at most four rows inside the Live card,
- * and the way to all of them. The rows are links to the pages they were read
- * from; nothing here can change the day.
+ * and the way to all of them. A row leads to the page it was read from; its
+ * one button puts the event in the day, or takes it out again.
  */
 import { useEffect, useRef, useState, type Ref } from "react";
-import { CATEGORY_WORDS, chooseForCard, clockOn, emptyDayWords, eventsOn, onDayWords, openWords, priceWords, readSources, untilWords,
+import { CATEGORY_WORDS, checkedWords, chooseForCard, clockOn, emptyDayWords, eventsOn, onDayWords, openWords, priceWords, readSources, ticketWords, untilWords,
   type WhatsOnAnswer, type WhatsOnClock, type WhatsOnEvent } from "../../lib/whats-on.mjs";
 import { walkingLegDistanceLabel } from "../../lib/route-context-view.mjs";
-import { ChevronRightIcon, ExternalIcon } from "../shared/icons";
+import { CheckIcon, ChevronRightIcon, ExternalIcon, PlusIcon } from "../shared/icons";
 import { RingMark } from "../shared/RingMark";
-import { buttonClass, dataLine, pressRow } from "../shared/ui";
+import { buttonClass, choiceOff, dataLine, pressable, pressRow } from "../shared/ui";
 import type { Lang, Translate } from "./copy";
 
 /** Chinese, Japanese and Korean have no spaces to wrap at. */
 const WRAPS_ANYWHERE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 
-/** One event. The whole row opens its page; the title is the link. */
-export function WhatsOnRow({ t, lang, event, dayIso, compact = false, onOpenPage }: {
+/** How the day on screen takes an event in; null while it cannot. */
+export type WhatsOnPlanning = {
+  isInDay: (event: WhatsOnEvent) => boolean;
+  canJoin: (event: WhatsOnEvent) => boolean;
+  /** The day holds as many events as it can. */
+  full: boolean;
+  onToggle: (event: WhatsOnEvent) => void;
+} | null;
+
+/** One event. The whole row opens its page; the title is the link. The button at its end is the day's. */
+export function WhatsOnRow({ t, lang, event, dayIso, compact = false, planning = null, onOpenPage }: {
   t: Translate;
   lang: Lang;
   event: WhatsOnEvent;
   dayIso: string;
   /** The card's row: a word where there is no clock, and no source line. */
   compact?: boolean;
+  planning?: WhatsOnPlanning;
   onOpenPage?: () => void;
 }) {
   const running = event.kind === "running";
@@ -32,9 +42,13 @@ export function WhatsOnRow({ t, lang, event, dayIso, compact = false, onOpenPage
   const place = event.venue || event.address;
   const lastWord = event.title.lastIndexOf(" ") + 1;
   const source = place?.startsWith(event.source_label) ? "" : event.source_label;
-  const facts = compact ? [] : [event.category !== "other" && CATEGORY_WORDS[event.category][lang], priceWords(event.price, lang), source];
+  const facts = compact ? [] : [event.category !== "other" && CATEGORY_WORDS[event.category][lang], priceWords(event.price, lang), source, checkedWords(event.checked_at, lang)];
+  const tickets = ticketWords(event.tickets, lang);
+  const inDay = Boolean(planning?.isInDay(event));
+  const joins = inDay || Boolean(planning && !planning.full && planning.canJoin(event));
+  const timed = clocked || compact;
   return (
-    <li data-event-row={event.id} className={`relative min-w-0 border-t-line border-parranda-live/15 py-2.5 wrap-anywhere ${pressRow} ${clocked || compact ? "grid grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-3" : ""}`}>
+    <li data-event-row={event.id} data-row="" className={`relative min-w-0 border-t-line border-parranda-live/15 py-2.5 wrap-anywhere ${pressRow} ${timed ? `grid items-baseline gap-x-3 ${joins ? "grid-cols-[3.5rem_minmax(0,1fr)_2.75rem]" : "grid-cols-[3.5rem_minmax(0,1fr)]"}` : joins ? "grid grid-cols-[minmax(0,1fr)_2.75rem] items-baseline gap-x-3" : ""}`}>
       {clocked ? (
         <p className="type-data flex flex-col leading-tight">
           <span className="text-15 font-bold text-parranda-live">{event.time}</span>
@@ -50,11 +64,20 @@ export function WhatsOnRow({ t, lang, event, dayIso, compact = false, onOpenPage
           {event.title.slice(0, lastWord)}<span className={event.title.length - lastWord < 24 && !WRAPS_ANYWHERE.test(event.title) ? "whitespace-nowrap" : ""}>{event.title.slice(lastWord)}<ExternalIcon className="ml-1 inline-block h-3.5 w-3.5 align-baseline text-parranda-ink-meta" /></span>
         </a>
         {until && <p className={dataLine}>{until}</p>}
-        {(place || distance) && <p className={dataLine}>
+        {(place || distance || tickets) && <p className={dataLine}>
           {place}{place && distance ? " · " : ""}{distance && <span className="font-semibold text-parranda-live">{distance}</span>}
+          {tickets && <>{place || distance ? " · " : ""}<span className="font-semibold text-parranda-ink">{tickets}</span></>}
         </p>}
         {facts.some(Boolean) && <p className={dataLine}>{facts.filter(Boolean).join(" · ")}</p>}
       </div>
+      {planning && joins && (
+        // Above the row's own link, which covers all of it.
+        <button type="button" data-event-plan={inDay ? "in" : "out"} onClick={() => planning.onToggle(event)}
+          aria-label={inDay ? t(`Ta bort ${event.title} ur dagen`, `Remove ${event.title} from the day`) : t(`Lägg in ${event.title} i dagen`, `Add ${event.title} to the day`)}
+          className={`relative z-(--p-z-raised) flex h-11 w-11 items-center justify-center self-center rounded-parranda-btn ${inDay ? `bg-parranda-live text-parranda-on-live ${pressable}` : choiceOff}`}>
+          {inDay ? <CheckIcon className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
+        </button>
+      )}
     </li>
   );
 }
@@ -69,11 +92,12 @@ export interface WhatsOnCardProps {
   dayIso: string;
   clock: WhatsOnClock;
   interests: string[];
+  planning: WhatsOnPlanning;
   openRef: Ref<HTMLButtonElement>;
   onOpen: () => void;
 }
 
-export default function WhatsOnCard({ t, lang, answer, searching, where, dayIso, clock, interests, openRef, onOpen, beside }: WhatsOnCardProps & {
+export default function WhatsOnCard({ t, lang, answer, searching, where, dayIso, clock, interests, planning, openRef, onOpen, beside }: WhatsOnCardProps & {
   /** The day's own events stand above: only the way to the calendars is left to show. */
   beside: boolean;
 }) {
@@ -98,7 +122,7 @@ export default function WhatsOnCard({ t, lang, answer, searching, where, dayIso,
     <div ref={list} data-whats-on-card="" className={`${beside ? "mt-1" : "mt-4"} flex flex-col`}>
       {rows.length > 0 ? (
         <ul className="flex flex-col">
-          {rows.map((event) => <WhatsOnRow key={event.id} t={t} lang={lang} event={event} dayIso={dayIso} compact />)}
+          {rows.map((event) => <WhatsOnRow key={event.id} t={t} lang={lang} event={event} dayIso={dayIso} planning={planning} compact />)}
         </ul>
       ) : !beside && (
         <p className="text-15 leading-relaxed text-parranda-ink-muted">
