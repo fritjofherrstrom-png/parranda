@@ -110,6 +110,11 @@ function occurrenceDays(event, from, to) {
   return days;
 }
 
+// "Teatro Costanzi" in the opera's own list and "Teatro dell'Opera di Roma" in
+// the city's: one list bears the name of the house the other one names.
+const namesHouse = (a, b) => [[a, b], [b, a]].some(([own, other]) => own.houseKey && other.venueKey && similarVenues({ ...own, venueKey: own.houseKey }, other));
+const oneHour = (a, b) => a.times.some(({ date, time }) => time && b.times.some((slot) => slot.date === date && slot.time === time));
+
 const tellingWords = ({ tokens }) => [...tokens].filter((word) => word.length > 3 || !/[a-zа-яα-ω]/.test(word)).length;
 
 function sameEvent(a, b) {
@@ -118,6 +123,7 @@ function sameEvent(a, b) {
   if (a.venueKey && b.venueKey) {
     if (similarVenues(a, b)) return km === null || km <= SAME_HOUSE_KM;
     if (km !== null) return km <= SAME_PLACE_KM;
+    if (a.key === b.key && namesHouse(a, b) && oneHour(a, b)) return true;
     // Midnight mass is at eleven in every church of the town.
     return Boolean(a.time) && a.time === b.time && Math.min(tellingWords(a), tellingWords(b)) >= 3;
   }
@@ -138,7 +144,7 @@ function entryOf({ event, source, point, off = false, state = null, checked_at: 
     times: days.map((date) => ({ date, time: event.clocks?.[date]?.time || time, end_time: event.clocks?.[date] ? event.clocks[date].end_time : event.end_time })),
     sessions: event.dates || [event.starts_on], starts_on: event.starts_on, ends_on: event.dates?.at(-1) || event.ends_on,
     shows: source.shows || null, url: event.url, price: event.price, categories: event.categories, year_inferred: event.year_inferred,
-    rank: LINK_RANK[source.kind] ?? 2, sources: [{ label: source.label, url: event.url, key: source.key, page: pageOf(event.url), host: new URL(event.url).hostname }],
+    houseKey: nameKey(source.label), rank: LINK_RANK[source.kind] ?? 2, sources: [{ label: source.label, url: event.url, key: source.key, page: pageOf(event.url), host: new URL(event.url).hostname }],
   };
 }
 

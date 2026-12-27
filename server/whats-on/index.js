@@ -29,7 +29,8 @@ const { createPageReader } = require("./page-reader");
 const { choiceId, chosenStop, planIdOf } = require("../planner/chosen-events");
 const { DAY, addDays, daysBetween, localParts } = require("./raw-event");
 const { createAddressMap, createMapService, createVenueMap, createWikidata } = require("./sources");
-const { readAddress, readTitle, readVenue } = require("./titles");
+const { isEventName } = require("./page-events");
+const { readAddress, readNames, readTitle } = require("./titles");
 const { createVenueTable, isRoom, nameKey, townKeys } = require("./venues");
 
 const CONTRACT = "whats_on_v1";
@@ -53,7 +54,22 @@ const HOUSE_OF_TOWN = /^(?:musikhuset|kon[sc]erthuset|konserthus|konzerthaus|phi
 const HOUSES_MS = 7 * 24 * 60 * 60 * 1000;
 const REGISTER_MS = 170_000;
 const NEAR_KM = 25;
+const EAST_ASIA = new Set(["JP", "CN", "TW", "HK", "MO", "KR", "SG", "MY"]);
+/** An abandoned address is soon a Japanese shop: a used telephone was "on" in Palermo. A film with both its names stays. */
+const isInEastAsianScript = (text) => (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length * 2 > (text.match(/\p{L}/gu) || []).length;
+/** A house has one address, or two; a page with this many is a list of other houses. */
+const ADDRESSES_OF_A_LIST = 5;
 const NEAR_SMALL_PLACE_KM = 40;
+
+/**
+ * The map gives a roof terrace the site of an agenda for the whole town: it is
+ * named for what it is. What it lists elsewhere still has to be found on the map.
+ */
+function asList(source) {
+  if (source.kind !== "venue") return source;
+  const at = new Set(source.events.filter(({ venue }) => venue).map(({ address }) => readAddress(address)).filter((address) => /\d/.test(address || "")).map(nameKey));
+  return at.size < ADDRESSES_OF_A_LIST ? source : { ...source, kind: "directory", label: source.host.replace(/^www\./, ""), shows: null };
+}
 const SMALL_PLACE = 20_000;
 const SAME_TOWN_KM = 10;
 const SAME_SPOT_KM = 0.3;
@@ -328,17 +344,20 @@ function createWhatsOn({
     const today = todayIn(city);
     const listings = [];
     const perSource = new Map();
+    const isElsewhere = !EAST_ASIA.has(String(city.country || "").toUpperCase());
     // "Blue Hall, BERLIN" is the Blue Hall to somebody in Berlin.
     const cityNames = new Set(city.names.map(fold));
     // A club with houses in three towns writes only the town.
     const isTown = (venue) => cityNames.has(fold(venue));
     const withoutCity = (venue) => (isTown(venue) ? null : cityNames.has(fold(venue?.match(/^.{3,},\s*([^,]+)$/)?.[1])) ? venue.replace(/\s*,[^,]+$/, "") : venue);
-    for (const source of Object.values(city.sources)) {
+    for (const stored of Object.values(city.sources)) {
+      const source = asList(stored);
       const inTowns = source.events.some(({ venue }) => isTown(venue));
       for (const listed of source.events) {
         if (inTowns && !isTown(listed.venue) && townNamed(listed.venue, area)?.far) continue;
-        const said = readTitle(listed.title);
-        const printed = { ...listed, title: said.title, venue: readVenue(withoutCity(listed.venue)), address: readAddress(listed.address) };
+        if (!isEventName(listed.title) || (isElsewhere && isInEastAsianScript(listed.title))) continue;
+        const said = readNames(listed.title, withoutCity(listed.venue));
+        const printed = { ...listed, title: said.title, venue: said.venue, address: readAddress(listed.address) };
         // "Theatermuseum" at the Theatermuseum, all year: the house, not what is on in it.
         if (listed.ends_on && !printed.time && nameKey(said.title) === nameKey(source.label)) continue;
         if (!touches(printed, query.from, query.to) || (printed.ends_on || printed.dates?.at(-1) || printed.starts_on) < today || lastsTooLong(printed)) continue;
@@ -349,14 +368,14 @@ function createWhatsOn({
         const event = own.event || printed;
         if (!isUsable(off ? { ...event, cancelled: false } : event) || !touches(event, query.from, query.to)) continue;
         const street = event.lat === null ? venues.addressPoint(event.address) || venues.addressPoint(event.venue) : null;
-        const house = event.lat === null && !street ? venues.houseOf(event, source) : null;
-        const place = within(house ? { ...event, ...house.point } : street ? { ...event, ...street } : event, source, area);
+        const house = event.lat === null && !street ? venues.houseOf(event, stored) : null;
+        const place = within(house ? { ...event, ...house.point } : street ? { ...event, ...street } : event, stored, area);
         if (!place) continue;
         listings.push({
           event: house ? { ...event, venue: house.venue } : event, source, point: place.point, off, state: said.state || own.state,
           checked_at: own.checked ? page.at : null, names: page?.facts?.names || [], doubted: Boolean(own.missing) && source.host === new URL(listed.url).hostname,
         });
-        if (!off) perSource.set(source, (perSource.get(source) || 0) + 1);
+        if (!off) perSource.set(stored, (perSource.get(stored) || 0) + 1);
       }
     }
     const houses = new Set(Object.values(city.sources).filter(({ kind }) => kind === "venue").map(({ host }) => host.replace(/^www\./, "")));

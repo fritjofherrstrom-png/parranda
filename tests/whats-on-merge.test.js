@@ -24,6 +24,15 @@ test("one event in several sources becomes one, linked to the venue's own page",
   assert.deepEqual(only.sources.map((source) => source.label), ["The Hall", "City feed", "Tickets"]);
 });
 
+test("a house its own page calls by another name is the same house", () => {
+  const own = { starts_on: "2026-12-30", title: "Il lago dei cigni", venue: "Teatro Costanzi", time: "15:00", url: "https://hall.example.org/lago" };
+  const other = { ...own, venue: "The Hall", url: "https://feed.example.org/lago" };
+  assert.equal(merge([listing("venue", own), listing("feed", other, { lat: 45.76, lng: 4.83 })]).length, 1);
+  assert.equal(merge([listing("venue", own), listing("feed", { ...other, venue: "Arena" })]).length, 2);
+  assert.equal(merge([listing("venue", { ...own, title: "Messa" }), listing("feed", { ...other, title: "Messa", venue: "Arena" })]).length, 2);
+  assert.equal(merge([listing("venue", { ...own, title: "Messa" }), listing("feed", { ...other, title: "Messa" })]).length, 1);
+});
+
 test("different days, places or hours keep events apart", () => {
   const apart = (a, b, points = []) => assert.equal(merge([listing("feed", a, points[0]), listing("tickets", b, points[1])]).length, 2);
   apart({}, { starts_on: "2026-12-27" });

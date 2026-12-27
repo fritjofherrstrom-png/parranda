@@ -81,7 +81,13 @@ const TONGUE = "(?:dansk?|da|eng(?:elsk|lish|lisch|elska)?|en|svenska?|sv|swedis
 const SPEECH = "(?:tale|tekst(?:et)?|tal|text(?:ad|ning)?|undertext(?:er)?|sprache?|fassung|untertiteln?|subs?|subtitles?|subtitled|spoken|audio|version|ov|omu|omeu|omdu|vost(?:fr|f)?|legendado|legendada|dobrado|dobrada|dubbed|dublado|dublada)";
 const VERSION_ONLY = new RegExp(`^(?=.*(?<![a-z])${SPEECH}(?![a-z]))(?=.*(?<![a-z])(?:${TONGUE}|omu|omeu|omdu|vost(?:fr|f)?)(?![a-z]))(?:(?:${TONGUE}|${SPEECH}|mit|m|med|with|utan|uden|uten|no|ingen|[2-4]d|imax|atmos)(?![a-z])|[.,/|()&+·\\s-])+$`, "u");
 const ABOUT_ONE = /^open post by .*$|^(?:winter|summer|sommer|sommar|jul|weihnachts|christmas)[ -]?(?:pause|paus|break|uppehall|ferien|sperre)$|^(?:betriebsferien|(?:reservation|reservierung|reserva|prenotazione|bokning|booking) (?:obligatoire|recommandee|conseillee|erforderlich|obligatoria|kravs|required|recommended)|spielfrei|ingen forestallning|no performance|relache|chiuso|private event|closed for a private event)$|^(?:©|\(c\) |(?:foto|photo|bild|image|billede|bilde)(?:graf|grafi|credit)?s?\s*[:©]).*$|^abo(?:nnement)?s? \d+$|^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^(?:italiano|inglese|francese|english|francais|deutsch|espanol|versione originale|lingua originale)$|^(?:stagione|saison|season|temporada|spielzeit|sasong|saeson|sesong)(?: \p{L}+)? 20\d\d(?:[/–-]\d{2,4})?$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
-const isAboutOne = text => { const plain = fold(text); return ABOUT_ONE.test(plain) || PRICE_ONLY.test(plain) || VERSION_ONLY.test(plain); };
+// "Eventos para 29 diciembre" is a day in a month's table, "piątek, sobota i święta" a price list's, and "***** 2% are added" a footnote.
+const ABOUT_A_DAY = /^(?:eventos? (?:para|del)|events? (?:for|on)|evenements? (?:du|le)|veranstaltungen (?:am|fur)|eventi (?:del|per)) (?:el |the )?(?:\p{L}+ )?\d.*$|^\*{3,}.*$|^(?:ab|von) \d{1,2}(?:[:.]\d\d)?(?: uhr)? geoffnet.*$|^courtesy of .*$|^(?:table|private|group) bookings?$|^opens in a new (?:tab|window)\.?$|^(?:full )?live music listings$|^(?:les |our |all )?(?:expositions|exhibitions|ausstellungen|exposiciones)$|^(?:ruszaja zapisy|registration (?:is )?(?:now )?open|anmalan oppen).*$/u;
+const WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mandag(?:ar)?|tisdag(?:ar)?|onsdag(?:ar)?|torsdag(?:ar)?|fredag(?:ar)?|lordag(?:ar)?|sondag(?:ar)?|(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|poniedzialek|wtorek|sroda|czwartek|piatek|sobota|niedziela";
+const ONLY_WEEKDAYS = new RegExp(`^(?=.*(?:${WEEKDAY}))(?:(?:${WEEKDAY}|and|och|und|et|y|e|i|till|to|bis|swieta|holidays|helgdagar|feiertage|jours feries|festivos|festivi)(?![\\p{L}])|[\\s,/&–-])+$`, "u");
+/** false for what stands among the events and is about them, or about the house. */
+const isEventName = text => { const plain = fold(text).trim(); return !ABOUT_A_DAY.test(plain) && !ONLY_WEEKDAYS.test(plain) && !ABOUT_ONE.test(plain); };
+const isAboutOne = text => { const plain = fold(text); return !isEventName(text) || PRICE_ONLY.test(plain) || VERSION_ONLY.test(plain); };
 
 function isTitle(text) {
   if (text.length < 3 || text.length > 160 || isAboutOne(text)) return false;
@@ -1456,6 +1462,7 @@ function readPageEvents({ url, body, contentType = "", language = null, timezone
 }
 
 module.exports = {
+  isEventName,
   datedUrl, readPageEvents,
   // For own-page.js, which reads one event's page with the same eyes.
   pageParts: { ADDRESS_CLASS, HEADINGS, VENUE_CLASS, VENUE_LABEL, absolute, blocksOf, elementText, emptyPage, isCancelled, isDayText, postponement, readJsonLd, readTree, stampsIn },

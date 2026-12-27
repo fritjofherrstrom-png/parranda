@@ -48,15 +48,19 @@ function alike(text) {
 const KEEP_CAPITALS = /^(?:(?!(?:DI|IL|MI|CI|LI|MIX|DIM|CIVIL|VIVID|LIVID)$)[IVXLCDM]+|DJS?|MC|VIP|NYE|NYC|UK|USA|US|EU|TV|FM|AM|PM|EP|LP|CD|DVD|LED|XXL|XL|VR|AI|BBC|ABBA|AC\/DC|LGBTQ?\+?|LGBTQIA\+?|BYOB|RSVP|Q&A|A\/V|3D|4DX|IMAX|THX|HD|4K|SK|FC|IF|IK|BK|HK|FF|AB|GMBH|E\.?V\.?)$/;
 const SMALL = new Set("a al an and at by for from in of on or the to with vs och i på med av för till en ett und mit von der die das im am zu et de du des la le les aux au en pour avec y del los las el con para por e do da dos das na no em com di il lo gli del della".split(" "));
 
+const isShouted = (text) => /\p{Lu}{2}/u.test(text || "") && !/\p{Ll}/u.test(text);
+
 // A name shouted from the first letter to the last is written as names are.
-function calm(text) {
+// Two words may be initials, unless the list shouts everything it prints.
+function calm(text, least = 3) {
   const words = text.match(/\p{L}[\p{L}'’]*/gu) || [];
-  if (words.length < 3 || /\p{Ll}/u.test(text) || !/\p{Lu}/u.test(text)) return text;
+  if (words.length < least || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) || /\p{Ll}/u.test(text) || !/\p{Lu}/u.test(text)) return text;
   let first = true;
   return text.replace(/[\p{L}\p{N}][\p{L}\p{N}'’.&/+]*/gu, (word, at) => {
     const starts = first || /[:|–—(!?."“«]\s*$/u.test(text.slice(0, at));
     first = false;
     if (word === "DR") return "Dr";
+    if (word === "AM" && !starts && !/\d\s*$/.test(text.slice(0, at))) return "am";
     if (/^\p{Lu}{2,3}$/u.test(word) && text[at - 1] === "(" && text[at + word.length] === ")") return word;
     if (KEEP_CAPITALS.test(word) || /\d/.test(word) || /\.\p{L}/u.test(word) || !/[AEIOUYÅÄÖÜÉÈÊÁÀÂÍÓÔÚÆØΑΕΗΙΟΥΩ]/u.test(word)) return word;
     const lower = word.toLowerCase();
@@ -68,6 +72,13 @@ const trimmed = (text) => text.replace(/\s+([,.;:!?])(?=\s|$)/g, "$1").replace(/
 
 const KIND = /^\s*(?:performance|concert|show|film|f[oö]rest[aä]llning|konsert|vorstellung|konzert|spectacle|funci[oó]n|concierto|espect[aá]culo|espet[aá]culo|concerto|spettacolo|voorstelling|forestilling|esitys|konsertti)\s*$/iu;
 const VENUE_LABELS = /^\s*(?:[《【［[(（]\s*)?(?:集合場所|会場|開催場所|場所|会場名|venue|meeting point|treffpunkt|samlingsplats|plats|lokal|ort|lieu|lugar|local)\s*(?:[》】］\])）]\s*|[:：]\s*|[［[]\s*)/iu;
+// What a page's menu or a paragraph about the way there leaves in the field.
+const NO_HOUSE = /skip to content|open menu|see event details|^contact us$|^kontakt$/i;
+const WAY_THERE = /^(\p{Lu}.{2,60}?) (?:is (?:located|situated|on level)|befindet sich|se encuentra|si trova|se trouve)(?!\p{L}).*$/u;
+// "Operahus" in a tourist office's list is a shelf, not the opera's name; "Operan" would be one.
+const ONLY_A_KIND = /^(?:operahus|teater|theat(?:er|re)|teatro|th[eé][aâ]tre|museum|mus[eé]e|museo|konserthus|konzerthaus|concert hall|kyrka|church|kirche|iglesia|[eé]glise|chiesa|restaurang(?:er)?|restaurants?|bars?|pubs?|galleri(?:er)?|galler(?:y|ies)|galerien?|galer[ií]a|arena|biograf(?:er)?|cinemas?|kino|nattklubb(?:ar)?|(?:night)?clubs?|park(?:er)?|parks|hotell?|hotels|b[aå]tturer|rundturer|boat tours?|sightseeing|attraktion(?:er)?|attractions?|sev[aä]rdhet(?:er)?|shopping|caf[eé]s?|venues?|event ?venues?|location|scen|bibliotek|library|bibliothek|various(?: venues| locations| places)?|lieux?|about|verschiedene orte|(?:flera|olika) platser|plusieurs lieux|varios lugares|luoghi vari)$/iu;
+const LONG_FOR_A_HOUSE = 70;
+
 /**
  * The house itself: without "Venue:", its postal address after a "〒", and
  * what a site puts behind a bar ("Stockholm Nature | Kayak & Outdoor Tours").
@@ -81,7 +92,8 @@ function readVenue(printed) {
   const [first] = text.split(/\s+[|｜]\s+/u);
   // "Konsert | Lilla salen" is what it is, then where.
   if (KIND.test(first)) return printed;
-  const name = (first.trim().length >= 3 ? first : text).replace(/[\s,、・|［[(（]+$/u, "").trim();
+  const name = (first.trim().length >= 3 ? first : text).replace(WAY_THERE, "$1").replace(/[\s,、・|［[(（]+$/u, "").trim();
+  if (NO_HOUSE.test(name) || ONLY_A_KIND.test(name) || (name.length > LONG_FOR_A_HOUSE && (/^\p{Ll}/u.test(name) || name.split(/\s+/).length > 11))) return null;
   return (name.match(/[\p{L}\p{N}]/gu) || []).length >= 2 ? name : printed;
 }
 
@@ -100,17 +112,33 @@ function readTitle(printed) {
 // "Monkey Business 1931, Norman Z. McLeod" is how a film museum writes a film.
 const FILM_AND_MAKER = /^(\P{Nd}.{1,80}?) ((?:19|20)\d\d), (?:\p{Lu}[\p{L}.'’-]*(?: |$|, )){2,6}(?:[Dd]avor: .*|(?:\+|with|mit) .*)?$/u;
 
+const REACHED_BY = /[\s,;|]*(?<!\p{L})(?:(?:t(?:el)?|tfn|phone|telefon|telefono|téléphone)\s*[:.]*\s*\+?[\d(][\d\s()/.-]{6,}|(?:e-?mail|mail)\s*[:.]+|\S+@\S+\.\p{L}{2,}).*$/iu;
 /** An address, unless hours or a telephone stand in its field. */
-function readAddress(printed) {
-  if (!printed) return null;
+function readAddress(field) {
+  if (!field) return null;
+  const cut = field.replace(REACHED_BY, "");
+  const printed = /\p{L}{3}.*\d|\d.*\p{L}{3}/u.test(cut) ? cut : field;
   // The switchboard and the mail of a museum are no street.
   if (/\S@\S+\.\p{L}{2}|(?<!\p{L})(?:växel|reception|telefon|phone|kontakta|contact|kontakt)(?!\p{L})/iu.test(printed)) return null;
   return /\d{1,2}[:.]\d\d\s*(?:uhr\s*)?(?:[–—-]|bis|to|a|al|till)\s*\d{1,2}[:.]\d\d|\d{1,2}[:.]\d\d\s*uhr|^\s*(?:t(?:el)?\.?|phone|telefon)?\s*[:.]?\s*\+?\d[\d\s/()-]{6,}/iu.test(printed) && !/^\s*\d{1,5}\s+\p{L}/u.test(printed) ? null : printed;
 }
 
+const READ_MORE = /\s+(?:read more|läs mer|mehr lesen|weiterlesen|lire la suite|leer más|leggi (?:tutto|di più)|ler mais)\s*[→»>…]*(?:\s.*)?$/iu;
+const FIRST_A_DAY = /^((?:\p{L}{3,9}\.? \d{1,2}|\d{1,2}\.? \p{L}{3,9}),? 20\d\d)(?=\s)/u;
+// "December 30, 2026 Braided December 30, 2026 Read more → December 30, 2026".
+function withoutCardText(printed) {
+  let text = printed.replace(READ_MORE, "");
+  const day = FIRST_A_DAY.exec(text)?.[1];
+  if (day && text.indexOf(day, day.length) > 0) {
+    const span = new RegExp(`${day}(?:\\s*[–-]\\s*(?:\\p{L}{3,9}\\.? \\d{1,2}|\\d{1,2}\\.? \\p{L}{3,9}),? 20\\d\\d)?`, "gu");
+    text = text.replace(span, " ").trim();
+  }
+  return (text.match(/\p{L}/gu) || []).length >= 3 ? text : printed;
+}
+
 function cleaned(printed) {
   // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
-  let text = String(printed || "").trim().replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "");
+  let text = withoutCardText(String(printed || "").trim()).replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "");
   const named = text.replace(RUNS_BETWEEN, "");
   if ((named.match(/\p{L}/gu) || []).length >= 4 && IN_A_CALENDAR.test(text.slice(named.length))) text = named.replace(/(?<=\p{L}{3}.*)\s+(?:exposition|exhibition|ausstellung|utställning|mostra|exposición|exposição)$/iu, "");
   let state = null;
@@ -131,4 +159,11 @@ function cleaned(printed) {
   return { title: title || String(printed || "").trim(), state };
 }
 
-module.exports = { readAddress, readTitle, readVenue };
+/** A list that shouts both the name and the house is read in a normal voice. */
+function readNames(title, venue) {
+  const said = readTitle(title), house = readVenue(venue);
+  if (!isShouted(said.title) || !isShouted(house)) return { ...said, venue: house && calm(house) };
+  return { ...said, title: calm(said.title, 2), venue: calm(house, 2) };
+}
+
+module.exports = { readAddress, readNames, readTitle, readVenue };

@@ -168,6 +168,18 @@ test("a venue's site is followed to its second link when the first gives nothing
   assert.deepEqual(answer.events.map((row) => [row.title, row.category, row.source_label, row.venue]), [["Evening one", "music", "The Hall", "The Hall"]], "the hall says what kind it is, and that it is held there");
 });
 
+test("a house whose site lists the town's other houses is named as the list it is", async () => {
+  const pages = { "https://agenda.example.org/": page({ events: [1, 2, 3, 4, 5].map((number) => event(`Evening ${number} with friends`, { venue: `Club ${number}`, address: `Main street ${number}`, lat: 55.43, lng: 13.82 + number / 1000, url: `https://agenda.example.org/${number}` })) }) };
+  const venues = [{ item: "http://www.wikidata.org/entity/Q1", itemLabel: "The Roof", classes: "http://www.wikidata.org/entity/Q8719053", website: "https://agenda.example.org/", lat: 55.43, lng: 13.82, dist: 0.1 }];
+  const answer = await world({ pages, venues }).settled();
+  assert.deepEqual([answer.events.length, new Set(answer.events.map((row) => row.source_label))], [5, new Set(["agenda.example.org"])]);
+});
+
+test("an abandoned site that sells telephones in Japanese holds no events in Europe", async () => {
+  const pages = { "https://town.example.org/": page({ events: [event("在庫限り ２台目として購入。携帯電話本体 Hot!", { url: "https://town.example.org/1" }), event("Spirited Away (千と千尋の神隠し)", { url: "https://town.example.org/2" })] }) };
+  assert.deepEqual((await world({ pages, directory: directory("https://town.example.org/") }).settled()).events.map((row) => row.title), ["Spirited Away (千と千尋の神隠し)"]);
+});
+
 test("a calendar is followed until the days are covered, no further", async () => {
   const url = (number) => `https://town.example.org/calendar?page=${number}`;
   const days = ["2026-12-26", "2026-12-30", "2027-01-08", "2027-01-20"];
