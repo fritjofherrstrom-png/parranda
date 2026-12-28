@@ -28,9 +28,13 @@ export async function assertExactNavigation({ page, navigate, expectedEntry, rea
     liveNames: stops.filter(stop => stop.is_live_event).map(stop => stop.label || stop.name),
     listName, empty: expectedEntry.classification.status === 'edited_empty' };
   const waitForView = ({ publication = null } = {}) => page.waitForFunction(({ names, liveNames, listName, empty, publication }) => {
-    const island = [...document.querySelectorAll('astro-island')]
-      .find(element => element.getAttribute('component-url')?.includes('AnywherePlanner'));
-    if (!island || island.hasAttribute('ssr')) return false;
+    // Before a native reload the accepted day can still be hosted by the
+    // hydrated landing. A reload must boot the dedicated planner island.
+    const island = document.querySelector('main')?.closest('astro-island');
+    const component = island?.getAttribute('component-url') || '';
+    const fromSearch = publication && location.pathname === '/anywhere' &&
+      component.includes('LandingHero') && !island.querySelector('#landingCity');
+    if (!island || island.hasAttribute('ssr') || (!component.includes('AnywherePlanner') && !fromSearch)) return false;
     if (publication) {
       const marker = history.state?.parrandaDayView;
       const records = JSON.parse(sessionStorage.getItem('parranda:anywhere:navigation:v1') || 'null')?.records;
