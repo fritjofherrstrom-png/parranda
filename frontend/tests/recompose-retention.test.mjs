@@ -159,7 +159,9 @@ test("an ordinary non-edit refusal still clears the held day, while manual failu
 });
 
 test("the full-page loader never doubles up with a held day", () => {
-  assert.match(component, /\{phase === "loading" && !staleNotice && \(/);
+  assert.match(component, /const dayIsComing = phase === "loading" && !staleNotice;/);
+  assert.match(component, /\{dayIsComing && \(searchHeading/);
+  assert.match(component, /\{dayIsComing && <DayPlaceholder part="body"/);
   // And the held day must be visibly labelled while it is not current.
   assert.match(component, /staleNotice === "updating"/);
   assert.match(component, /staleNotice === "update_failed"/);

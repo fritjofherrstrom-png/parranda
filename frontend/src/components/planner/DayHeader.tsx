@@ -184,6 +184,7 @@ export default function DayHeader({
   tripDay = null,
   primaryRoute,
   finish = null,
+  earlier = null,
   walkingOriginal = true,
   date,
   eveningIsTonight = false,
@@ -221,6 +222,7 @@ export default function DayHeader({
   tripDay?: string | null;
   primaryRoute: any;
   finish?: { headline: string; detail: string } | null;
+  earlier?: { start: string; done: string; apply: () => void } | null;
   walkingOriginal?: boolean;
   /** The date of the answer on screen, including held or restored days. */
   date: string | null | undefined;
@@ -491,6 +493,21 @@ export default function DayHeader({
             <p role="status" className="mt-1 text-pretty text-15 leading-relaxed text-parranda-ink-muted">
               <strong className="font-semibold text-parranda-ink">{finish.headline}</strong>{" "}{finish.detail}
             </p>
+          )}
+          {earlier && (
+            <details key={earlier.start} className="text-15 text-parranda-ink">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold underline underline-offset-4">
+                {t(`Kan du börja ${earlier.start}?`, `Can you start at ${earlier.start}?`)}
+              </summary>
+              <p className="text-pretty leading-relaxed text-parranda-ink-muted">
+                {t(`Med samma stopp blir du klar runt ${earlier.done}. Stoppen kan ändras om du planerar om.`,
+                  `With these stops you’d finish around ${earlier.done}. Replanning may change the stops.`)}
+              </p>
+              <button type="button" className={buttonClass("secondary", "mt-2 min-h-11 px-4 text-15")} onClick={earlier.apply}>
+                <ClockIcon className="h-4 w-4" />
+                {t(`Planera från ${earlier.start}`, `Plan from ${earlier.start}`)}
+              </button>
+            </details>
           )}
           {farAhead && (
             <p data-far-ahead="" className="text-13 leading-snug text-parranda-ink-muted">

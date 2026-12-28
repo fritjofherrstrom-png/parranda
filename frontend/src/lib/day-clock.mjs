@@ -315,13 +315,13 @@ export function lunchGap(stops, clock) {
 }
 
 /** The assumption, said once where the times begin. */
-export function dayClockNote(clock, lang = "en") {
+export function dayClockNote(clock, lang = "en", { finishShown = false } = {}) {
   if (!clock) return "";
   const [least, most] = clock.stay;
   const stay = least === most ? `${least}` : `${least}–${most}`;
   const wait = clock.free === undefined ? "" : lang === "sv" ? ` Före stoppet ${clock.times[clock.free]} har du fri tid.` : ` You have free time before the ${clock.times[clock.free]} stop.`;
   // The end the traveller must keep comes first when the day does not hold it.
-  const ending = !clock.end ? "" : lang === "sv"
+  const ending = finishShown || !clock.end ? "" : lang === "sv"
     ? clock.over ? ` Klar först runt ${clock.done}, efter din sluttid ${clock.end}: hoppa över ett stopp eller korta ett besök.` : ` Klar runt ${clock.done}.`
     : clock.over ? ` Done only around ${clock.done}, after your ${clock.end}: skip a stop or shorten a visit.` : ` Done around ${clock.done}.`;
   if (lang === "sv") return (clock.suggested

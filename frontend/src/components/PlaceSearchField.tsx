@@ -36,7 +36,7 @@ const waitLine = `max-sm:sr-only sm:pointer-events-none sm:absolute sm:inset-x-0
 const phoneWait = `shrink-0 whitespace-nowrap ${dataLine} motion-safe:animate-panel-in sm:hidden`;
 
 /** Prefix search stays at the field. Choosing a row commits identity, not navigation. */
-export default function PlaceSearchField({ value, lang, selected, inputRef, onChange, onSelect, geoDenied }: {
+export default function PlaceSearchField({ value, lang, selected, inputRef, onChange, onSelect, geoDenied, invalid = false }: {
   value: string;
   lang: "sv" | "en";
   selected: PlaceSuggestion | null;
@@ -44,6 +44,7 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onSelect: (choice: PlaceSuggestion) => void;
   geoDenied: boolean;
+  invalid?: boolean;
 }) {
   const listId = useId();
   const [choices, setChoices] = useState<PlaceSuggestion[]>([]);
@@ -203,6 +204,7 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
         (geoDenied ? "border-parranda-glow focus-within:border-parranda-ember" : "border-transparent hover:not-focus-within:bg-parranda-fill-strong focus-within:border-parranda-ember")}>
         <span aria-hidden="true" className="h-[18px] w-[18px] shrink-0 rounded-full border-[4px] border-parranda-ember" />
         <input id="landingCity" ref={inputRef} value={value} onChange={onChange}
+          aria-invalid={invalid || undefined} aria-errormessage={invalid ? "placeRequired" : undefined}
           role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={shown ? listId : undefined}
           aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
           onFocus={() => { dismissed.current = false; setOpen(status === "ready"); if (pendingLong.current && status === "loading") setWaitShown(true); }}

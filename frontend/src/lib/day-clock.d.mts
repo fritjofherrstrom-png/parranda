@@ -9,7 +9,7 @@ export interface RunningClock extends Omit<DayClock, "times"> {
 export function retimeDay(input: { stops: any[]; walks: (number | null)[]; start: string; from?: number;
   skipped?: (index: number) => boolean; planned?: (string | null)[] | null; planEnd?: string | null }): RunningClock | null;
 export function stopDayparts(stops: any[], clock: DayClock | RunningClock | null): string[];
-export function dayClockNote(clock: DayClock | RunningClock | null, lang?: "sv" | "en"): string;
+export function dayClockNote(clock: DayClock | RunningClock | null, lang?: "sv" | "en", options?: { finishShown?: boolean }): string;
 export function lunchGap(stops: any[], clock: DayClock | RunningClock | null): { before: number; at: string } | null;
 export function clockLabel(minute: number): string;
 export function usualStay(stop: any): number;

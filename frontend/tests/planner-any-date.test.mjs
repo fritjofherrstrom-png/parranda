@@ -4,7 +4,7 @@ import { mountPlanner } from "./helpers/planner-harness.mjs";
 import { LAST_KEY, buildSavedEntry, savedEntryId } from "../src/lib/anywhere-storage.mjs";
 import { isoDateFromOffset, offsetOfDate } from "../src/lib/anywhere-payload.mjs";
 import { decodeShareParams, encodeShareParams } from "../src/lib/anywhere-share.mjs";
-import { dayEndNotes, finishAdvice } from "../src/lib/day-end.mjs";
+import { dayEndNotes, finishAdvice, earlierStart } from "../src/lib/day-end.mjs";
 import { dayClock, dayClockNote } from "../src/lib/day-clock.mjs";
 
 const stops = [{ id: "a", label: "Museum", lat: 55.6, lng: 13, type: "museum", tags: [] }, { id: "b", label: "Square", lat: 55.601, lng: 13, type: "square", tags: [] }];
@@ -200,8 +200,41 @@ for (const lang of ["sv", "en"]) test(`${lang} flags a late finish above the map
   assert.match(facts.textContent, /17:25.*17:00/);
   assert.match(facts.textContent, lang === "sv" ? /35 min på sista stoppet/ : /35 min at the last stop/);
   assert.doesNotMatch(facts.textContent, /Lagom tempo|Balanced pace/);
+  assert.doesNotMatch(h.container.querySelector("[data-day-clock]").textContent, /17:25/, "the clock does not repeat the conflict");
   assert.equal(h.container.querySelector("[data-day-idea]"), null, "one piece of advice in the available space");
   assert.equal(calls(h).length, 1);
+  const option = facts.querySelector("details");
+  assert.ok(option);
+  assert.match(option.textContent, /15:30.*16:55/);
+  await click(h, option.querySelector("summary"));
+  assert.equal(calls(h).length, 1, "preview never requests another day");
+  await click(h, option.querySelector("button"));
+  await h.clock.advance(500);
+  assert.equal(calls(h).length, 2);
+  assert.ok(h.container.querySelector("[data-day-facts]"), "keep the accepted day during the update");
+  assert.ok(!h.container.querySelector("[data-day-shape], [data-arrival]"), "the loader must not cover an accepted day");
+  assert.deepEqual(calls(h)[1].body.day_window, { start: "15:30", end: "17:00" });
+  assert.deepEqual(calls(h)[1].body.dates, [day]);
+  const earlier = structuredClone(result);
+  earlier.agnostic_route_output_experiment.context.time.plan_start = "15:30";
+  await h.fetchMock.respond(calls(h)[1], earlier);
+  assert.doesNotMatch(h.container.querySelector("[data-day-facts]").textContent, /17:25/);
+  assert.deepEqual(h.readStorage(LAST_KEY).inputs.dayWindow, { start: "15:30", end: "17:00" });
+});
+
+test("the latest feasible half hour respects walks, opening hours, events, and the place's own date", () => {
+  const stops = [{ type: "square" }, { type: "restaurant" }];
+  const day = { stops, walks: [0, 10], date: "2027-01-03", now: "2027-01-02T09:00:00", start: "16:00", end: "17:00" };
+  assert.deepEqual(earlierStart(day), { start: "15:30", done: "16:55" });
+  assert.deepEqual(earlierStart({ ...day, walks: [0, 20] }), { start: "15:00", done: "16:35" }, "do not propose even a five-minute overrun");
+  const opens = { status: "known", windows: [{ opens: "16:30", closes: "20:00" }] };
+  for (const patch of [
+    { start: "06:00", end: "07:00" }, { start: null }, { end: null }, { walks: [0, null] },
+    { now: "2027-01-03T08:00:00" }, { local: { date: day.date, clock: "15:32" } },
+    { stops: [stops[0], { ...stops[1], selected_day_hours: opens }] },
+    { stops: [{ ...stops[0], chosen_event: {} }, stops[1]] },
+    { stops: [stops[0], { ...stops[1], is_live_event: true }] },
+  ]) assert.equal(earlierStart({ ...day, ...patch }), null);
 });
 
 test("finish advice never suggests shortening a fixed event or guessing incomplete times", () => {
