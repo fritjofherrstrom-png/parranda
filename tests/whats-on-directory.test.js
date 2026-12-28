@@ -36,6 +36,17 @@ test("the directory has the agreed shape", () => {
         assert.ok(["film", "music"].includes(calendar.shows), calendar.url);
         keys.push("shows");
       }
+      if ("rooms" in calendar) {
+        const { url, names } = calendar.rooms;
+        assert.deepEqual(Object.keys(calendar.rooms), ["url", "names"]);
+        assert.equal(calendar.wide, undefined, calendar.url);
+        assert.equal(publicHttpsUrl(url), url);
+        assert.equal(new URL(url).origin, new URL(calendar.url).origin);
+        assert.ok(Array.isArray(names) && names.length > 0 && names.length <= 30, url);
+        assert.ok(names.every(name => typeof name === "string" && name === name.trim() && name.length >= 3 && name.length <= 80), url);
+        assert.deepEqual(repeated(names), []);
+        keys.push("rooms");
+      }
       assert.deepEqual(Object.keys(calendar), keys, calendar.url);
     }
   }
