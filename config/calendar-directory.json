@@ -137,7 +137,8 @@
         { "url": "https://www.artscape.co.za/events/", "label": "Artscape", "checked": "2026-12-25", "events": 17 },
         { "url": "https://zeitzmocaa.museum/", "label": "Zeitz MOCAA", "checked": "2026-12-25", "events": 20 },
         { "url": "https://www.norvalfoundation.org/", "label": "Norval Foundation", "checked": "2026-12-25", "events": 12 },
-        { "url": "https://cpo.org.za/", "label": "Cape Town Philharmonic Orchestra", "checked": "2026-12-25", "events": 10 }
+        { "url": "https://cpo.org.za/", "label": "Cape Town Philharmonic Orchestra", "checked": "2026-12-25", "events": 10 },
+        { "url": "https://thegalileo.co.za/movies/", "label": "The Galileo Open Air Cinema", "checked": "2026-12-28", "events": 9, "wide": true, "shows": "film" }
       ]
     },
     {
@@ -460,7 +461,14 @@
         { "url": "https://www.turismoroma.it/", "label": "Turismo Roma", "checked": "2026-12-25", "events": 22 },
         { "url": "https://www.auditorium.com/it/eventi/", "label": "Auditorium Parco della Musica", "checked": "2026-12-25", "events": 10 },
         { "url": "https://www.operaroma.it/", "label": "Teatro dell'Opera di Roma", "checked": "2026-12-25", "events": 53 },
-        { "url": "https://santacecilia.it/calendario/", "label": "Accademia di Santa Cecilia", "checked": "2026-12-25", "events": 17 }
+        { "url": "https://santacecilia.it/calendario/", "label": "Accademia di Santa Cecilia", "checked": "2026-12-25", "events": 17 },
+        { "url": "https://www.casadelcinema.it/it/", "label": "Casa del Cinema", "checked": "2026-12-28", "events": 19 },
+        { "url": "https://cinematroisi.it/", "label": "Cinema Troisi", "checked": "2026-12-28", "events": 71, "shows": "film" },
+        { "url": "https://www.maxxi.art/events/categories/mostre/", "label": "MAXXI", "checked": "2026-12-28", "events": 34 },
+        { "url": "https://www.palazzoesposizioniroma.it/", "label": "Palazzo delle Esposizioni", "checked": "2026-12-28", "events": 10 },
+        { "url": "https://www.museomacro.it/", "label": "MACRO - Museo d'Arte Contemporanea di Roma", "checked": "2026-12-28", "events": 15 },
+        { "url": "https://www.museodiroma.it/it/mostre_ed_eventi/mostre", "label": "Museo di Roma", "checked": "2026-12-28", "events": 1 },
+        { "url": "https://www.museodiromaintrastevere.it/it/mostre_ed_eventi/mostre", "label": "Museo di Roma in Trastevere", "checked": "2026-12-28", "events": 3 }
       ]
     },
     {
@@ -585,7 +593,9 @@
         { "url": "https://onsevilla.com/conciertos-en-sevilla", "label": "OnSevilla", "checked": "2026-12-27", "events": 145 },
         { "url": "https://onsevilla.com/exposiciones-en-sevilla", "label": "OnSevilla", "checked": "2026-12-27", "events": 23 },
         { "url": "https://www.caac.es/", "label": "Centro Andaluz de Arte Contemporáneo", "checked": "2026-12-25", "events": 8 },
-        { "url": "https://www.juntadeandalucia.es/cultura/teatros/teatro-central/", "label": "Teatro Central", "checked": "2026-12-25", "events": 5 }
+        { "url": "https://www.juntadeandalucia.es/cultura/teatros/teatro-central/", "label": "Teatro Central", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.salacustom.com/", "label": "Sala Custom", "checked": "2026-12-28", "events": 32, "shows": "music" },
+        { "url": "https://fibes.es/eventos/", "label": "FIBES", "checked": "2026-12-28", "events": 13 }
       ]
     },
     {

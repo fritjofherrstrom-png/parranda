@@ -379,7 +379,14 @@ function toAnswer(entry, origin) {
   // Strip a repeated start only for display. It still distinguishes the
   // cinema's separate ticket links and the corresponding choices in the day.
   const clocks = clockTimes(times, entry.days);
-  const title = clocks.time && entry.title.startsWith(`${clocks.time} `) ? entry.title.slice(clocks.time.length).trim() : entry.title;
+  let title = clocks.time && entry.title.startsWith(`${clocks.time} `) ? entry.title.slice(clocks.time.length).trim() : entry.title;
+  // Some calendars append the full local timestamp to each performance.
+  // Change only the label, and only when both parts agree with that one day.
+  if (clocks.time && entry.days.length === 1 && !entry.running) {
+    const [year, month, day] = entry.days[0].split("-");
+    const stamp = ` - ${day}/${month}/${year} ${clocks.time}`;
+    if (title.endsWith(stamp) && title.length > stamp.length) title = title.slice(0, -stamp.length).trim();
+  }
   return {
     span,
     vague: entry.running && entry.shortest > VAGUE_RUN_DAYS && !DAILY_FOR_LONG.has(category),

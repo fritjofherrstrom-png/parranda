@@ -153,6 +153,14 @@ function createVenueTable({ dir = null, city }) {
       if (!isTelling(key) || isCity(key)) continue;
       const exact = pointOf(venues, [key]);
       if (exact) return exact;
+      // A garden programme may omit "National Botanical". Only accept an
+      // exact name stem and matching map entries at one location.
+      const garden = /^(.{6,}) gardens?$/.exec(key);
+      if (garden && isTelling(garden[1]) && !isCity(garden[1])) {
+        const points = ["botanical garden", "botanical gardens", "national botanical garden", "national botanical gardens"]
+          .map((kind) => pointOf(venues, [`${garden[1]} ${kind}`])).filter(Boolean);
+        if (points.length) return points.every((point) => haversineKm(point, points[0]) <= 0.3) ? points[0] : null;
+      }
       const words = key.split(" ");
       for (let count = words.length - 1; count >= 2; count -= 1) { const begins = pointOf(venues, [words.slice(0, count).join(" ")].filter((part) => part.length >= 9 && !isCity(part) && !/ (?:de|da|do|der|die|das|the|of|la|le|du|del|di|i|och|and|e|y|und)$/.test(part))); if (begins) return begins; }
       if (words.length < 2 && key.length < 7) continue;

@@ -66,7 +66,10 @@ const NOT_TITLES = new RegExp(`^(?:${[
 ].join("|")})[\\s.!…>→»-]*$`, "iu");
 // "Biljetter till lör 23 januari kl 19:00" is the button of one evening.
 const TICKETS_FOR = /^(?:(?:buy|get|book|kop|boka|kob|kjop|kaufen|acheter|reserver|comprar) )?(?:biljett(?:er)?|billett?(?:er)?|tickets?|karten|billets?|entradas?|bilhetes?|biglietti|kaarten|bilety|liput) (?:till|til|to|for|fur|zum|zur|pour|para|per|voor|na) (?:\p{L}+\.? )?\d/u;
-const isButtonText = text => NOT_TITLES.test(fold(text)) || TICKETS_FOR.test(fold(text));
+// A ticket link beside the title can contain both the start and a seat count.
+// It belongs to the performance card, not to the group of title links.
+const SEAT_STATUS = /^(?:(?:[01]?\d|2[0-3]):[0-5]\d\s*h?\.?\s+)?[¡!]?(?:disponible|(?:ya )?solo quedan? \d+ (?:plazas?|entradas?))[!.]?$/;
+const isButtonText = text => NOT_TITLES.test(fold(text)) || TICKETS_FOR.test(fold(text)) || SEAT_STATUS.test(fold(text));
 // Opening hours, notices and calls for a cast stand among the events of many houses.
 const NOTICE = /(?<!\p{L})(?:opening (?:hours|times)|oppettider(?:na)?|offnungszeiten|horaires d'ouverture|horario de apertura|horarios?|orari(?:o)? di apertura|openingstijden|abningstider|apningstider|aukioloajat|delovni cas|radno vrijeme)(?!\p{L})\s*:?$|(?<!\p{L})(?:will be closed|is closed|remains? closed|closed (?:to the public|for (?:the )?(?:season|holidays?|public))|holder (?:jule)?(?:ferie)?lukket|har stangt|haller stangt|bleibt geschlossen|sera ferme|estara cerrad[oa]|sara chius[oa]|estara fechad[oa])(?!\p{L})|^(?:open|closed|stangt|geschlossen|ferme|cerrado|chiuso) (?:today|idag|heute|aujourd'hui|hoy|oggi)$|^(?:idag|i dag|today|heute|aujourd'hui|hoy|oggi) (?:stangt|closed|geschlossen|ferme|cerrado|chiuso)$|営業時間|開館時間|休館日?の|のお知らせ|お願い$|スタッフ募集|キャスト(?:を)?募集|募集します$/u;
 // "kl 19:30 -" and ", opens in a new tab" are what is left when a name is missing.

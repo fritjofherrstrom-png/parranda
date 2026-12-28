@@ -26,7 +26,18 @@ test("the directory has the agreed shape", () => {
     assert.match(place.country, /^[A-Z]{2}$/, place.name);
     assert.match(place.language, /^[a-z]{2}$/, place.name);
     assert.ok(place.calendars.length > 0, place.name);
-    for (const calendar of place.calendars) assert.deepEqual(Object.keys(calendar), ["url", "label", "checked", "events"], calendar.url);
+    for (const calendar of place.calendars) {
+      const keys = ["url", "label", "checked", "events"];
+      if ("wide" in calendar) {
+        assert.equal(calendar.wide, true, calendar.url);
+        keys.push("wide");
+      }
+      if ("shows" in calendar) {
+        assert.ok(["film", "music"].includes(calendar.shows), calendar.url);
+        keys.push("shows");
+      }
+      assert.deepEqual(Object.keys(calendar), keys, calendar.url);
+    }
   }
 });
 

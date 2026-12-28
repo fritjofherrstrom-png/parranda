@@ -512,3 +512,15 @@ test("a page says which town it is in only when asked, footer included", () => {
   assert.equal(read(body).elsewhere, null);
   assert.equal(read(body, { city: { lat: 55.95, lng: -3.19, names: ["Edinburgh"] } }).elsewhere, "birmingham");
 });
+
+test("a ticket link with the hour and remaining seats belongs to its play and is never another title", () => {
+  const performance = (name, time, status) => `<div class="performance"><a href="/play/${name}"><h4>${name}</h4></a>
+    <a href="https://tickets.example.org/buy/${name}"><p class="time">${time}h. <span class="statusdesc">${status}</span></p></a></div>`;
+  const days = [28, 29].map(day => `<div class="day_cell"><div class="day_number">${day} diciembre 2026</div>
+    ${performance("Alba", "17:00", "Disponible")}${performance("Bruma", "20:00", "¡Ya solo quedan " + day + " plazas!")}</div>`);
+  const result = read(html(days.join(""), { lang: "es" }), { language: "es" });
+  assert.deepEqual(result.events.map(e => [e.title, e.time, e.url]).sort(), [
+    ["Alba", "17:00", "https://venue.example/play/Alba"], ["Bruma", "20:00", "https://venue.example/play/Bruma"],
+  ]);
+  assert.ok(result.events.every(e => e.dates?.length === 2));
+});

@@ -261,3 +261,13 @@ test("a list that names the house knows better than whose site it was read on", 
   // The house has had it since April, the tourist office names its last fortnight: it is on.
   assert.deepEqual(rows.map(({ venue, lat }) => [venue, lat]), [["Nationalmuseum", 45.76]]);
 });
+
+test("display a single screening's repeated local date and hour only once, keeping the session identities", () => {
+  const film = (time, stamp) => listing("directory", { venue: "Elm Cinema", title: "Winter - " + stamp, time });
+  const result = merge([film("13:30", "26/12/2026 13:30"), film("19:30", "26/12/2026 19:30")]);
+  assert.deepEqual(result.map(e => [e.title, e.time]).sort(), [["Winter", "13:30"], ["Winter", "19:30"]]);
+  assert.equal(new Set(result.map(e => e.id)).size, 2);
+  for (const stamp of ["25/12/2026 13:30", "26/12/2026 12:30", "26/12/2026 13:30 Part II"]) {
+    assert.equal(merge([film("13:30", stamp)])[0].title, "Winter - " + stamp);
+  }
+});
