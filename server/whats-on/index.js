@@ -400,7 +400,12 @@ function createWhatsOn({
       if (!others.length || !names.length || isItsOwn || others.every(({ label }) => label === owner.label)) return owner;
       return houses.find((house) => { const words = wordsOf(house); return words.length && words.every((word) => plainKey(at.pathname).includes(word)); }) || null;
     };
-    const houseOf = (event, listed, stored) => { const owner = ownerOf(listed, stored); return owner && venues.houseOf(event, owner); };
+    // Consult the current directory even for pages already in the city cache.
+    const roomLists = new Map(directoryCalendars(directory, city).filter(c => c.rooms && !c.wide).map(c => [c.url, c]));
+    const houseOf = (event, listed, stored) => {
+      const owner = ownerOf(listed, stored);
+      return owner && venues.houseOf(event, owner, roomLists.get(owner.url));
+    };
     // A ticket shop with an office here sells the whole country's evenings.
     const factsOf = ({ url }) => city.pages?.[pageOf(url)]?.facts;
     const soldIn = new Map();

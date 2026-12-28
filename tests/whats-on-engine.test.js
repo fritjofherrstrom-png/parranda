@@ -715,3 +715,45 @@ test("a touring cinema gets its category from the calendar and its location only
   const stops = state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${answer.events[0].plan_id}`], date });
   assert.deepEqual(stops.map(s => [s.lat, s.time_window.local_start]), [[55.44, "20:30"]]);
 });
+
+test("a named auditorium stays with its checked calendar and cannot move other events into the building", async () => {
+  const url = "https://picture.example/upcoming", label = "Picture Palace";
+  const rooms = { url: "https://picture.example/auditoriums", names: ["Sala Aurora", "Sala Luna"] };
+  const calendars = [{ url, label, rooms }];
+  const link = "https://picture.example/film";
+  const screening = (title, overrides) => event(title, { venue: "Sala Aurora", time: "15:30", url: link, ...overrides });
+  const pages = { [url]: page({ events: [
+    screening("Morning lights"), screening("Elsewhere", { url: "https://other.example/screen" }),
+    screening("Second screen", { venue: "Sala Aurora West" }), screening("A tour", { address: "Unlisted Way 24" }),
+    screening("On the road", { city: "Ystad" }), screening("Moonlight", { venue: "Sala Luna" }),
+  ] }) };
+  const map = [{ tags: { name: label }, lat: 55.44, lon: 13.82 },
+    { tags: { name: "Sala Luna" }, lat: 55.42, lon: 13.81 }];
+  const state = world({ pages, map, directory: { places: [{ ...PLACE, calendars }] } });
+  const answer = await state.settled();
+  const byTitle = (name) => answer.events.find(e => e.title === name);
+  const own = byTitle("Morning lights");
+  assert.deepEqual([own.venue, own.lat, own.lng], ["Picture Palace, Sala Aurora", 55.44, 13.82]);
+  assert.equal(byTitle("Moonlight").lat, 55.42);
+  for (const name of ["Elsewhere", "Second screen", "A tour", "On the road"]) {
+    assert.equal(byTitle(name).lat, null, name);
+    assert.equal(byTitle(name).plan_id, null, name);
+  }
+  const date = "2026-12-27";
+  const stops = state.whatsOn.chosen(PLACE, { date, ids: [`live:${date}:${own.plan_id}`] });
+  assert.deepEqual(stops.map(s => [s.chosen_event.venue, s.time_window.local_start, s.source.url]),
+    [["Picture Palace, Sala Aurora", "15:30", link]]);
+});
+
+test("the same room name outside the checked programme gives no location", async () => {
+  const url = "https://picture.example/upcoming", label = "Picture Palace";
+  const rooms = { url: "https://picture.example/auditoriums", names: ["Sala Aurora"] };
+  const entry = event("Winter light", { venue: "Sala Aurora", time: "15:30", url: "https://picture.example/show" });
+  const pages = { [url]: page({ events: [entry] }) };
+  const map = [{ tags: { name: label }, lat: 55.44, lon: 13.82 }];
+  for (const [calendar, points] of [[{ url, label }, map], [{ url, label, rooms }, []], [{ url, label, rooms, wide: true }, map]]) {
+    const state = world({ pages, map: points, directory: { places: [{ ...PLACE, calendars: [calendar] }] } });
+    const answer = await state.settled();
+    assert.deepEqual(answer.events.map(e => e.plan_id), calendar.wide ? [] : [null]);
+  }
+});

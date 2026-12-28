@@ -201,7 +201,15 @@ function createVenueTable({ dir = null, city }) {
    * The house a listing belongs to when it is read in the house's own calendar
    * and names no place, or only a room there.
    */
-  function houseOf(event, source) {
+  function houseOf(event, source, calendar = null) {
+    // A detail page can name an auditorium without repeating its building.
+    // Require that building's own room list and an exact local map entry.
+    if (calendar && source.kind === "directory" && !source.wide && calendar.label === source.label &&
+        !event.city && !event.address && event.venue && calendar.rooms.names.includes(event.venue) &&
+        new URL(event.url).origin === new URL(calendar.url).origin && !venuePoint(event.venue)) {
+      const point = pointOf(venues, [nameKey(source.label)]);
+      if (point) return { venue: `${source.label}, ${event.venue}`, point };
+    }
     // "Performance | Main stage": the room comes last.
     const [, room = event.venue] = event.venue?.match(KIND_AND_ROOM) || [];
     // An unresolved second place field may name a different building.
