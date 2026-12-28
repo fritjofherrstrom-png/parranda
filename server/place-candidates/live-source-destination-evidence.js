@@ -45,9 +45,22 @@ function data(object, key) {
 const dataOnly = (object, keys) => object && typeof object === 'object' && !isProxy(object) &&
   Reflect.ownKeys(object).length === keys.length && keys.every(key =>
     Object.hasOwn(Object.getOwnPropertyDescriptor(object, key) || {}, 'value'));
+function ticketmasterSource(source) {
+  return source?.kind === 'global' && source.id === 'ticketmaster-global' && source.source_identity === 'ticketmaster.com';
+}
+// Discovery publishes fixed language and referral suffixes on these public
+// event pages. Keep the exact original for both the witness and the recipient.
+// Never parse away duplicate parameters, credentials, fragments or extra data.
+function providerDestination(source, loc) {
+  if (publicEventDestination(loc)) return true;
+  if (!ticketmasterSource(source) || typeof loc !== 'string' || loc.length > 1000) return false;
+  const fixed = /^https:\/\/www\.ticketmaster\.(?:at|de|dk|pl|se)\/event\/[a-z0-9-]+\/[1-9]\d{0,19}\?language=en-us$/.test(loc) ||
+    /^https:\/\/www\.universe\.com\/events\/[a-z0-9-]+-tickets-[A-Z0-9]{6}\?ref=ticketmaster$/.test(loc);
+  return fixed && publicEventDestination(loc.slice(0, loc.indexOf('?')));
+}
 function publicProviderSource(source) {
   return (configurations.has(source) && PUBLIC_EVENT_ADAPTERS.has(source.adapter)) ||
-    (source?.kind === 'global' && source.id === 'ticketmaster-global' && source.source_identity === 'ticketmaster.com');
+    ticketmasterSource(source);
 }
 function bindConfiguredPublicProvider(provider, source) {
   if (provider && publicProviderSource(source)) publicFactories.set(provider, fingerprint(source));
@@ -62,7 +75,7 @@ function attestPublicProviderOutput(provider, source, result) {
     const row = data(rows, String(i));
     const loc = data(row, 'source_url') || data(row, 'url');
     const id = data(row, 'id') || data(row, 'source_event_id') || data(row, 'provider_id') || loc;
-    if (publicEventDestination(loc) && typeof id === 'string' && id.length <= 1000 && id === id.trim())
+    if (providerDestination(source, loc) && typeof id === 'string' && id.length <= 1000 && id === id.trim())
       details.set(row, Object.freeze({ kind: 'public_event_output_v1', source: sourceHash, loc, id, source_url: loc }));
   }
   return result;
@@ -226,7 +239,7 @@ function carryWixDetail(from, to) {
 }
 function inputValid(input, source) {
   if (input?.kind === 'public_event_output_v1') return publicProviderSource(source) &&
-    input.source === fingerprint(source) && publicEventDestination(input.loc) &&
+    input.source === fingerprint(source) && providerDestination(source, input.loc) &&
     input.source_url === input.loc && typeof input.id === 'string' && input.id.length <= 1000;
   return input && declared(source) && input.source === fingerprint(source) && input.root === ROOT &&
     (input.child === null || childDestination(input.child)) && eventDestination(input.loc) &&

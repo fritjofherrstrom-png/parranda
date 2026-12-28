@@ -24,6 +24,7 @@ test('real configured Linked Events factory -> collector -> HTTP completion publ
 });
 
 for(const [name,url] of [
+  ['Ticketmaster language link from a different provider','https://www.ticketmaster.de/event/evening-show-tickets/849416774?language=en-us'],
   ['booking query','https://events.example.org/programme/concert?ticket=private'],
   ['login credentials','https://member:private@events.example.org/concert'],
   ['private IP','http://192.168.1.2/event/1'],
