@@ -40,6 +40,8 @@ export function WhatsOnRow({ t, lang, event, dayIso, compact = false, planning =
   const until = running ? untilWords(event, dayIso, lang) : "";
   const clocked = Boolean(event.time) && !running;
   const place = event.venue || event.address;
+  const screening = event.category === "film" && clocked ? [event.title, event.time, place].filter(Boolean).join(", ") : undefined;
+  const item = screening ?? event.title;
   const lastWord = event.title.lastIndexOf(" ") + 1;
   const source = place?.startsWith(event.source_label) ? "" : event.source_label;
   const facts = compact ? [] : [event.category !== "other" && CATEGORY_WORDS[event.category][lang], priceWords(event.price, lang), source, checkedWords(event.checked_at, lang)];
@@ -58,7 +60,7 @@ export function WhatsOnRow({ t, lang, event, dayIso, compact = false, planning =
         <p className="type-data text-13 leading-tight text-parranda-ink-meta">{running ? t("pågår", "running") : t("tid saknas", "no time")}</p>
       )}
       <div className="flex min-w-0 flex-col gap-0.5">
-        <a href={event.url} target="_blank" rel="noopener noreferrer" onClick={onOpenPage}
+        <a href={event.url} aria-label={screening} target="_blank" rel="noopener noreferrer" onClick={onOpenPage}
           className="line-clamp-2 text-15 font-bold leading-snug text-parranda-ink no-underline transition-colors duration-150 ease-out after:absolute after:inset-0 after:content-[''] hover:text-parranda-live focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-parranda-live">
           {/* The mark stays on the last word's line, never alone on one of its own. */}
           {event.title.slice(0, lastWord)}<span className={event.title.length - lastWord < 24 && !WRAPS_ANYWHERE.test(event.title) ? "whitespace-nowrap" : ""}>{event.title.slice(lastWord)}<ExternalIcon className="ml-1 inline-block h-3.5 w-3.5 align-baseline text-parranda-ink-meta" /></span>
@@ -73,7 +75,7 @@ export function WhatsOnRow({ t, lang, event, dayIso, compact = false, planning =
       {planning && joins && (
         // Above the row's own link, which covers all of it.
         <button type="button" data-event-plan={inDay ? "in" : "out"} onClick={() => planning.onToggle(event)}
-          aria-label={inDay ? t(`Ta bort ${event.title} ur dagen`, `Remove ${event.title} from the day`) : t(`Lägg in ${event.title} i dagen`, `Add ${event.title} to the day`)}
+          aria-label={inDay ? t(`Ta bort ${item} ur dagen`, `Remove ${item} from the day`) : t(`Lägg in ${item} i dagen`, `Add ${item} to the day`)}
           className={`relative z-(--p-z-raised) flex h-11 w-11 items-center justify-center self-center rounded-parranda-btn ${inDay ? `bg-parranda-live text-parranda-on-live ${pressable}` : choiceOff}`}>
           {inDay ? <CheckIcon className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
         </button>

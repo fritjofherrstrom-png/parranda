@@ -36,7 +36,7 @@ function House({ house, events, lang, t, row }: { house: string; events: WhatsOn
         className={`flex min-h-14 w-full items-center justify-between gap-3 py-2.5 text-left ${pressRow}`}>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-15 font-bold leading-snug text-parranda-ink">{house}</span>
-          <span className={dataLine}>{[t(`${events.length} filmer`, `${events.length} films`), span, km].filter(Boolean).join(" · ")}</span>
+          <span className={dataLine}>{[t(`${events.length} visningar`, `${events.length} screenings`), span, km].filter(Boolean).join(" · ")}</span>
         </span>
         <ChevronDownIcon className={`h-4 w-4 shrink-0 text-parranda-ink-meta transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`} />
       </button>
@@ -109,7 +109,7 @@ export default function WhatsOnSheet({ t, lang, answer, searching, where, from, 
   const lines = gathered.reduce((total, group) => total + group.events.length, 0);
   const groups = firstRows(gathered, limit);
   const here = day === dayIso ? planning : null;
-  const joinable = here ? onDay.some((event) => here.canJoin(event)) : false;
+  const joinable = here ? rows.some((event) => !here.isInDay(event) && here.canJoin(event)) : false;
   const row = (event: WhatsOnEvent) => <WhatsOnRow key={event.id} t={t} lang={lang} event={event} dayIso={day} planning={here} onOpenPage={() => setReading(true)} />;
   const chips = categoryCounts(onDay, categories);
   const { names, read, unread } = readSources(answer.sources);

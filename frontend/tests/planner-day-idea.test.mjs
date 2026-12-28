@@ -37,3 +37,34 @@ for (const lang of ['sv', 'en']) test(`${lang} the day has a readable idea from 
   await h.clock.advance(500);
   assert.equal(routes(h).length, 1, 'explaining the existing day must not acquire or recompose');
 });
+
+for (const lang of ['sv', 'en']) test(`${lang} highlights a long walk between published stops without changing the route`, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-16T10:00:00Z') });
+  const h = await mountPlanner({ url: `http://localhost/anywhere?place=Fixture%20Town&prefs=culture&lang=${lang}`, props: { lang } });
+  t.after(() => h.unmount());
+  await h.clock.advance(500);
+  const result = answer();
+  result.days[0].primary_route.legs = [
+    { from_label: 'Private start', to_label: stops[0].label, estimated_walk_minutes: 65 },
+    { from_label: stops[0].label, to_label: stops[1].label, estimated_walk_minutes: 30 },
+    { from_label: stops[1].label, to_label: stops[2].label, estimated_walk_minutes: 45 },
+  ];
+  await h.fetchMock.respond(routes(h)[0], result);
+  const intro = h.container.querySelector('[data-day-walk]');
+  assert.ok(intro);
+  assert.match(intro.textContent, lang === 'sv' ? /45 min till fots från Fixture Botanical Garden till Fixture Bakery/ : /45 min on foot from Fixture Botanical Garden to Fixture Bakery/);
+  assert.doesNotMatch(h.container.querySelector('[data-day-facts]').textContent, /Lagom tempo|Balanced pace/);
+  assert.equal(routes(h).length, 1);
+});
+
+test('the walk names the cinema and ignores short, unknown and unrelated legs', async () => {
+  const { longWalk } = await import('../src/lib/day-idea.mjs');
+  const film = { label: 'Film title', chosen_event: { venue: 'Cinema' } };
+  const walk = minutes => longWalk({ main_stops: [film, stops[0]], legs: [
+    { from_label: 'Unrelated', to_label: stops[0].label, estimated_walk_minutes: 80 },
+    { from_label: film.label, to_label: stops[0].label, estimated_walk_minutes: minutes },
+  ] });
+  assert.equal(walk(29), null);
+  assert.equal(walk(null), null);
+  assert.deepEqual(walk(30), { minutes: 30, from: 'Cinema', to: stops[0].label });
+});

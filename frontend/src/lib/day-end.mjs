@@ -34,3 +34,22 @@ function localClock(instant, timeZone) {
     return null;
   }
 }
+
+/** The existing clock decides whether the day runs late, including its rounding
+ * and grace. Only give a time budget for a flexible final stop on that same day. */
+export function finishAdvice(clock, lastStop, lang = 'en') {
+  if (!clock?.over || !clock.done || !clock.end) return null;
+  const end = clockMinutes(clock.end), done = clockMinutes(clock.done);
+  if (end === null || done === null) return null;
+  const sv = lang === 'sv';
+  const next = done <= end ? (sv ? ' nästa dag' : ' the next day') : '';
+  const headline = sv ? `Klar runt ${clock.done}${next}. Du valde ${clock.end}.`
+    : `Finish around ${clock.done}${next}. You chose ${clock.end}.`;
+  const arrival = clockMinutes(clock.times.at(-1));
+  const left = arrival === null ? 0 : end - arrival;
+  const flexible = lastStop && !lastStop.is_live_event && !lastStop.chosen_event;
+  const detail = flexible && !next && left > 0
+    ? sv ? `Du har cirka ${left} min på sista stoppet.` : `You have about ${left} min at the last stop.`
+    : sv ? 'Se över stoppen eller ändra sluttiden.' : 'Review your stops or change the end time.';
+  return { headline, detail };
+}

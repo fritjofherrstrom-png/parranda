@@ -128,7 +128,7 @@ import CopyDayText from "./planner/CopyDayText";
 import OnTheStreet from "./planner/OnTheStreet";
 import { useStreetDay } from "./planner/useStreetDay";
 import { dayAsText, stopId, streetLine } from "../lib/street-day.mjs";
-import { dayEndNotes } from "../lib/day-end.mjs";
+import { dayEndNotes, finishAdvice } from "../lib/day-end.mjs";
 import AddPlace from "./planner/AddPlace";
 import { dayEditWithPlace, MAX_REQUESTED_PLACES, requestedPlaceRefs, type PlaceResult } from "../../../shared/requested-places.mjs";
 import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
@@ -3629,20 +3629,6 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       className="mb-2 block min-h-11 w-full rounded-xl border-line border-parranda-line bg-transparent px-3 text-15 text-parranda-ink" />
   ) : null;
   const sharingAnswer = shareLinkField ? <>{shareLinkField}{sharingNote}</> : sharingNote;
-  // The day as it reads on screen, times included; a position day names no place.
-  const dayText = () => {
-    const { clock } = streetLine({
-      core: split.core, live: split.woven.length > 0, startLeg, date: shownDate, now: placeNowWhenBuilt, planHours,
-      legs: split.core.map((stop: any) => (routeStops.indexOf(stop) === 0 ? null : legForStop(stop))),
-      skipped: street.skipped, timesFrom: street.timesFrom,
-    });
-    return dayAsText({
-      lang, place: anchorIsPosition ? null : primaryLocality(classification?.placeLabel) || typedPlaceLabel || null, date: shownDate, stops: routeStops, skipped: street.skipped, mapsPlaceContext,
-      // An event says its own hour, on the line under its name.
-      timeOf: (stop) => (stop?.chosen_event && stop.time_window?.local_start && !isOpenHouse(stop) ? null : clock?.times[split.core.indexOf(stop)]),
-      timingOf: (stop) => stop?.is_live_event === true ? eventTiming(stop, lang, new Date(), liveEvents?.selected_date) : "",
-    });
-  };
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
@@ -3651,6 +3637,24 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const shownDate = safeResponse?.days?.[0]?.date;
   const placeNowWhenBuilt = safeResponse?.agnostic_route_output_experiment?.context?.time?.now ?? null;
   const planHours = safeResponse?.agnostic_route_output_experiment?.context?.time ?? null;
+  // The overview and copied day use the same local skips, times and published walks.
+  const currentClock = () => streetLine({
+    core: split.core, live: split.woven.length > 0, startLeg, date: shownDate, now: placeNowWhenBuilt, planHours,
+    legs: split.core.map((stop: any) => (routeStops.indexOf(stop) === 0 ? null : legForStop(stop))),
+    skipped: street.skipped, timesFrom: street.timesFrom,
+  }).clock;
+  const finish = planHours?.plan_end
+    ? finishAdvice(currentClock(), publishedEnd || street.skipped.size ? null : split.core.at(-1), lang)
+    : null;
+  const dayText = () => {
+    const clock = currentClock();
+    return dayAsText({
+      lang, place: anchorIsPosition ? null : primaryLocality(classification?.placeLabel) || typedPlaceLabel || null, date: shownDate, stops: routeStops, skipped: street.skipped, mapsPlaceContext,
+      // An event says its own hour, on the line under its name.
+      timeOf: (stop) => (stop?.chosen_event && stop.time_window?.local_start && !isOpenHouse(stop) ? null : clock?.times[split.core.indexOf(stop)]),
+      timingOf: (stop) => stop?.is_live_event === true ? eventTiming(stop, lang, new Date(), liveEvents?.selected_date) : "",
+    });
+  };
   // Read at render from the place's trusted calendar day, never the viewer's.
   const eveningIsTonight = timeAnchoring === "evening_plan" && routeEveningIsTonight(safeResponse, Date.now());
   const shownDay = typeof shownDate === "string" ? navigationDayPresentation(shownDate, lang) : null;
@@ -3968,6 +3972,8 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           anchorLabel={anchorLabel}
           tripDay={inTrip ? tripName(tripEntry?.dateIso ?? shownDate) : null}
           primaryRoute={primaryRoute}
+          finish={finish}
+          walkingOriginal={street.skipped.size === 0 && !street.timesFrom}
           date={shownDate}
           eveningIsTonight={eveningIsTonight}
           holiday={holidayName(shownDate, liveEvents, lang, safeResponse?.agnostic_route_output_experiment?.intake?.resolved?.country_code)}

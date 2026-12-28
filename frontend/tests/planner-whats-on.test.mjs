@@ -336,3 +336,23 @@ test("an event is put in the day with one press, and the day's other stops stand
   assert.deepEqual(compose.body.live_event_choices, [{ occurrence_id: name, action: "keep" }]);
   assert.deepEqual(compose.body.standing_candidate_ids, ["a", "b"]);
 });
+
+for (const lang of ["sv", "en"]) test(`${lang} counts screenings, distinguishes repeated titles and only explains available actions`, async t => {
+  setClock(t, "2026-11-16T08:00:00Z");
+  const h = await open(t, { lang });
+  const films = ["11:00", "12:00", "13:45", "14:00"].map((time, i) =>
+    event("film" + i, { title: ["Sun", "Blue", "Sun", "Sea"][i], time, category: "film", plan_id: String(i).repeat(32) }));
+  await h.fetchMock.respond(asked(h)[0], found([...films, ...Array.from({ length: 40 }, (_, i) => event("other" + i))]));
+  await click(h, button(h, /^(See all|Se alla) 44/));
+  const cinema = button(h, /^The Hall/, sheet(h));
+  assert.match(cinema.textContent, lang === "sv" ? /4 visningar/ : /4 screenings/);
+  await click(h, cinema);
+  const names = [...sheet(h).querySelectorAll("[data-event-plan]")].map(b => b.getAttribute("aria-label")).filter(label => label.includes("Sun"));
+  assert.equal(names.length, 2);
+  assert.match(names[0], /Sun.*11:00.*The Hall/);
+  assert.match(names[1], /Sun.*13:45.*The Hall/);
+  const hint = /Plusset|The plus/;
+  assert.match(sheet(h).textContent, hint);
+  await type(h, sheet(h).querySelector('input[type="search"]'), "other");
+  assert.doesNotMatch(sheet(h).textContent, hint);
+});
