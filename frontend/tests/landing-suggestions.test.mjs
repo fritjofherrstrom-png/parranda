@@ -4,6 +4,14 @@ import {mountPlanner} from './helpers/planner-harness.mjs';
 import {LAST_KEY} from '../src/lib/anywhere-storage.mjs';
 const choice=(title='Harbour Quarter',context='First City · Country')=>({title,context,query:`${title}, ${context.replace(' · ', ', ')}`,selection_id:`signed-choice-${context}`,attribution:'© OpenStreetMap contributors',license:'ODbL'});
 const mount=options=>mountPlanner({entry:'components/LandingHero.tsx',url:'http://localhost/?lang=en',...options});
+function requestedPlace(h, place, selection) {
+ const calls=h.fetchMock.calls.filter(c=>c.url.startsWith('/api/route-recommendations'));
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].body.place,place);
+ assert.equal(calls[0].body.place_selection,selection);
+ assert.equal(h.window.sessionStorage.getItem('parranda:place-choice'),null);
+ assert.ok(!decodeURIComponent(h.window.location.href).includes('signed-choice-'));
+}
 async function type(h,value) {
  await h.act(()=>{const input=h.document.querySelector('#landingCity');Object.getOwnPropertyDescriptor(h.window.HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new h.window.Event('input',{bubbles:true}));});
 }
@@ -32,7 +40,7 @@ test('typing debounces suggestions attached to a combobox; keyboard choice fills
   assert.equal(h.document.querySelectorAll('[role=option]').length,2);assert.match(h.text(),/First City · Country/);
   await key(h,'ArrowDown');await key(h,'Enter');assert.equal(input.value,choice().query);assert.equal(h.document.querySelector('[role=listbox]'),null);
   await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
-  assert.equal(JSON.parse(h.window.sessionStorage.getItem('parranda:place-choice')).selection,choice().selection_id);
+  requestedPlace(h,choice().query,choice().selection_id);
  }finally{await h.unmount();}
 });
 test('an older response cannot replace the current query; Escape dismisses pending results',async()=>{
@@ -174,9 +182,7 @@ test('a registered-city suggestion carries its qualified choice into shared any-
   await h.fetchMock.respond(h.fetchMock.calls[0],{status:'ready',choices:[selected]});
   await key(h,'ArrowDown');await key(h,'Enter');
   await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
-  const carried=JSON.parse(h.window.sessionStorage.getItem('parranda:place-choice'));
-  assert.equal(carried?.selection,selected.selection_id);
-  assert.equal(carried?.place,selected.query,'receipt stays bound to the full selected query');
+  requestedPlace(h,selected.query,selected.selection_id);
  }finally{await h.unmount();}
 });
 test('Enter with suggestions shown but none highlighted searches the typed text, never the first row',async()=>{
@@ -187,7 +193,7 @@ test('Enter with suggestions shown but none highlighted searches the typed text,
   await key(h,'Enter');
   assert.equal(h.document.querySelector('#landingCity').value,'Harbour Quarter','an unhighlighted Enter does not fill a row');
   await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
-  assert.equal(h.window.sessionStorage.getItem('parranda:place-choice'),null,'the server resolves the typed name and asks when it is ambiguous');
+  requestedPlace(h,'Harbour Quarter',undefined);
  }finally{await h.unmount();}
 });
 test('editing the text after choosing a row drops that chosen identity',async()=>{
@@ -197,7 +203,7 @@ test('editing the text after choosing a row drops that chosen identity',async()=
   await key(h,'ArrowDown');await key(h,'Enter');
   await type(h,`${choice().query} North`);
   await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
-  assert.equal(h.window.sessionStorage.getItem('parranda:place-choice'),null,'a changed name never travels with the old selection');
+  requestedPlace(h,`${choice().query} North`,undefined);
  }finally{await h.unmount();}
 });
 
@@ -494,4 +500,28 @@ for (const [lang, none, short, count] of [
   await key(h, 'ArrowDown'); await key(h, 'Enter');
   assert.equal(status().textContent, '', 'a choice ends the search');
  } finally { await h.unmount(); }
+});
+
+test('day and time buttons take the first tap while phone suggestions are open', async t => {
+ const h = await mount();
+ t.after(() => h.unmount());
+ await type(h, 'Harbour Quarter');
+ await h.clock.advance(200);
+ await h.fetchMock.respond(h.fetchMock.calls[0], {status:'ready',choices:[choice()]});
+ const input = h.document.querySelector('#landingCity');
+ for (const text of ['Tomorrow', 'Set hours', 'Several days']) {
+  const control = [...h.document.querySelectorAll('button')].find(b => b.textContent.trim() === text);
+  await h.act(() => input.focus());
+  assert.ok(h.document.querySelector('[role=listbox]'));
+  await h.act(() => {
+   const down = new h.window.MouseEvent('pointerdown', {bubbles:true,cancelable:true,button:0});
+   if (control.dispatchEvent(down)) control.focus();
+  });
+  assert.ok(h.document.querySelector('[role=listbox]'), 'hold the pressed control in place');
+  await h.act(() => control.click());
+  assert.ok(!h.document.querySelector('[role=listbox]'));
+  assert.equal(control.getAttribute(text === 'Tomorrow' ? 'aria-pressed' : 'aria-expanded'),'true');
+ }
+ assert.equal(h.document.querySelectorAll('select').length,1);
+ assert.equal(h.fetchMock.calls.length,1);
 });

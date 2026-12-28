@@ -39,3 +39,22 @@ export function dayIdea(route, lang = 'en') {
   return { headline, journey: first && last && first !== last
     ? lang === 'sv' ? `Från ${first} till ${last}.` : `From ${first} to ${last}.` : null };
 }
+
+// A single long walk can matter more than the chosen pace. Match both ends
+// to consecutive published stops, excluding travel to and from the route.
+export function longWalk(route, lang = 'en') {
+  if (!Array.isArray(route?.main_stops) || !Array.isArray(route.legs)) return null;
+  const stops = route.main_stops;
+  const place = stop => name(stop?.chosen_event?.venue ? { label: stop.chosen_event.venue } : stop, lang);
+  let walk = null;
+  for (const leg of route.legs) {
+    const minutes = leg?.estimated_walk_minutes;
+    if (!Number.isFinite(minutes) || minutes < 30 || (walk && minutes <= walk.minutes)) continue;
+    const index = stops.findIndex((stop, i) => i > 0 && stop?.label && stops[i - 1]?.label &&
+      stop.label === leg.to_label && stops[i - 1].label === leg.from_label);
+    if (index < 1) continue;
+    const from = place(stops[index - 1]), to = place(stops[index]);
+    if (from && to && from !== to) walk = { minutes, from, to };
+  }
+  return walk;
+}

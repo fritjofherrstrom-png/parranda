@@ -226,6 +226,7 @@ export default function StopLine({
   dayDate = null,
   placeNow = null,
   planHours = null,
+  finishShown = false,
   street = NOT_TODAY,
   assemblyNotes = [],
   split,
@@ -281,6 +282,7 @@ export default function StopLine({
   placeNow?: string | null;
   /** The hours the traveller gave the day, as the server planned with them. */
   planHours?: { plan_start?: string; plan_end?: string } | null;
+  finishShown?: boolean;
   /** What the reader does with today's line, on this device only (useStreetDay). */
   street?: StreetDay;
   /** Where the places came from and how the day sits on the clock. */
@@ -649,7 +651,7 @@ export default function StopLine({
               right over the stop it opens, as every later one does. */}
           {notes && <div data-day-notes="" className="flex flex-col pb-1 pl-14">{notes}</div>}
           {clock && (
-            <p data-day-clock="" aria-live="polite" className={`${dataLine} pb-1 pt-1 pl-14 text-balance${stale ? " opacity-45" : ""}`}>{dayClockNote(clock, lang).replace(/ (?=\d\d:\d\d\.$)/, "\u00a0")}</p>
+            <p data-day-clock="" aria-live="polite" className={`${dataLine} pb-1 pt-1 pl-14 text-balance${stale ? " opacity-45" : ""}`}>{dayClockNote(clock, lang, { finishShown }).replace(/ (?=\d\d:\d\d\.$)/, "\u00a0")}</p>
           )}
           {headingRow && (
             <div className="stop-line-heading-row flex min-h-11 flex-wrap items-center gap-x-5 pl-14">

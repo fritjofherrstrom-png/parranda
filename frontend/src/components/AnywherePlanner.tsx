@@ -1,5 +1,6 @@
 import { isLiveOccurrenceId, scopeLiveChoices, selectableLiveOccurrenceId } from "../lib/live-stop-choice.mjs";
 import { urlEntryCommitments } from "../lib/url-entry-commitments.mjs";
+import { SearchHeading } from "./shared/SearchHeading";
 import type { Commitments } from "./planner/commitments";
 /**
  * Modern planner surface for freeform places, coordinates, and registered cities.
@@ -128,7 +129,7 @@ import CopyDayText from "./planner/CopyDayText";
 import OnTheStreet from "./planner/OnTheStreet";
 import { useStreetDay } from "./planner/useStreetDay";
 import { dayAsText, stopId, streetLine } from "../lib/street-day.mjs";
-import { dayEndNotes } from "../lib/day-end.mjs";
+import { dayEndNotes, earlierStart, finishAdvice } from "../lib/day-end.mjs";
 import AddPlace from "./planner/AddPlace";
 import { dayEditWithPlace, MAX_REQUESTED_PLACES, requestedPlaceRefs, type PlaceResult } from "../../../shared/requested-places.mjs";
 import { noDayMessage, pickLabel, unkeptReasonSentence, type Lang } from "./planner/copy";
@@ -257,7 +258,7 @@ function hasStoredChoices(entry: SavedEntry | null): boolean {
   return Object.keys(stored.entries).length > 0;
 }
 
-export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: Lang }) {
+export default function AnywherePlanner({ lang: initialLang = "en", searchPending }: { lang?: Lang; searchPending?: ReactNode }) {
   // Static output can't read query params at request time, so honor the
   // production language contract (?lang=sv) client-side: EN default, SV explicit.
   const [lang, setLang] = useState<Lang>(initialLang);
@@ -1812,10 +1813,15 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     // An explicit local view or this history entry's pointer identifies one
     // accepted answer. It must never borrow global LAST or compose a substitute.
     const navigation = window.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+    // The timing entry belongs to the landing in a same-document search.
+    // pushState starts clean. Only Forward can bring an accepted day back.
+    const arrivalType = searchPending
+      ? (window.history.state?.[NAVIGATION_STATE_KEY] ? "back_forward" : "navigate")
+      : navigation?.type;
     try {
       const restored = readNavigationPublication(window.sessionStorage, {
         pathname: window.location.pathname, search: window.location.search,
-        state: window.history.state, navigationType: navigation?.type,
+        state: window.history.state, navigationType: arrivalType,
       });
       if (restored.kind === "invalid") {
         setNavigationRestoreUnavailable(true);
@@ -1910,14 +1916,13 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       const linkedPriority = normalizePreferencePriority(shared.preferencePriority, preferences);
       const linkedEdit = normalizeDayEdit(shared.dayEdit);
       dayEditScopeRef.current = linkedEdit ? { anchorKey: anchorKey(anchor), dateIso } : null;
-      const navigation = window.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
       const saved = readLS<SavedEntry | null>(LAST_KEY, null);
       const recovered = urlEntryCommitments(saved, {
-        navigationType: navigation?.type, anchor, dateIso, selected: preferences, walkKey: shared.walkKey,
+        navigationType: arrivalType, anchor, dateIso, selected: preferences, walkKey: shared.walkKey,
         preferencePriority: linkedPriority, dayEdit: linkedEdit, intentMode: choosesEnabled ? intentMode : null,
         dayWindow: shared.dayWindow ?? null,
       });
-      setChoicesNotCarried(navigation?.type === "reload" && !recovered.applies && hasStoredChoices(saved));
+      setChoicesNotCarried(arrivalType === "reload" && !recovered.applies && hasStoredChoices(saved));
       if (recovered.applies) {
         commitmentAnchorKeyRef.current = anchorKey(anchor);
         setCommitments(recovered.entries);
@@ -2249,7 +2254,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   }, [arrivalRead, safeResponse, classification, completedLive, restoredAt, lang, publicReference, publicReadState, commitments]);
 
   const leavePlanner =(target: "home" | "language") => {
-    if (mode === "typed" && placeSelection) storePlaceChoice({ place, selection: placeSelection, label: selectionLabel });
+    if ((target === "language" || !searchPending) && mode === "typed" && placeSelection) storePlaceChoice({ place, selection: placeSelection, label: selectionLabel });
     if (target === "language" && mode === "near_me" && !navigationPublication) {
       const coords = nearMeCoords;
       if (coords) storeAnchorCoords(coords);
@@ -3552,6 +3557,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   // shape on the left, the map's frame on the right — so the day lands where
   // its shape stood instead of jumping sideways when it arrives.
   const dayIsComing = phase === "loading" && !staleNotice;
+  const searchHeading = Boolean(searchPending && dayIsComing && hasAnchor && !anchorIsPosition && anchorLabel);
   const splitLayout = wideScreen && (dayWithRoute || dayIsComing);
   const selectedCoreStop = split.core.find((stop: any, i: number) => {
     const id = String(stop?.id ?? stop?.place_id ?? stop?.candidate_id ?? "").trim();
@@ -3629,20 +3635,6 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
       className="mb-2 block min-h-11 w-full rounded-xl border-line border-parranda-line bg-transparent px-3 text-15 text-parranda-ink" />
   ) : null;
   const sharingAnswer = shareLinkField ? <>{shareLinkField}{sharingNote}</> : sharingNote;
-  // The day as it reads on screen, times included; a position day names no place.
-  const dayText = () => {
-    const { clock } = streetLine({
-      core: split.core, live: split.woven.length > 0, startLeg, date: shownDate, now: placeNowWhenBuilt, planHours,
-      legs: split.core.map((stop: any) => (routeStops.indexOf(stop) === 0 ? null : legForStop(stop))),
-      skipped: street.skipped, timesFrom: street.timesFrom,
-    });
-    return dayAsText({
-      lang, place: anchorIsPosition ? null : primaryLocality(classification?.placeLabel) || typedPlaceLabel || null, date: shownDate, stops: routeStops, skipped: street.skipped, mapsPlaceContext,
-      // An event says its own hour, on the line under its name.
-      timeOf: (stop) => (stop?.chosen_event && stop.time_window?.local_start && !isOpenHouse(stop) ? null : clock?.times[split.core.indexOf(stop)]),
-      timingOf: (stop) => stop?.is_live_event === true ? eventTiming(stop, lang, new Date(), liveEvents?.selected_date) : "",
-    });
-  };
   const saveFailed = savedWriteError?.action === "save" && savedWriteError.entry === lastEntryRef.current;
   // Before a day is on screen the card names the place and the day; once it
   // is, the day's heading names the place and the card keeps which day, the
@@ -3651,6 +3643,32 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
   const shownDate = safeResponse?.days?.[0]?.date;
   const placeNowWhenBuilt = safeResponse?.agnostic_route_output_experiment?.context?.time?.now ?? null;
   const planHours = safeResponse?.agnostic_route_output_experiment?.context?.time ?? null;
+  // The overview and copied day use the same local skips, times and published walks.
+  const currentLine = () => streetLine({
+    core: split.core, live: split.woven.length > 0, startLeg, date: shownDate, now: placeNowWhenBuilt, planHours,
+    legs: split.core.map((stop: any) => (routeStops.indexOf(stop) === 0 ? null : legForStop(stop))),
+    skipped: street.skipped, timesFrom: street.timesFrom,
+  });
+  const timedLine = planHours?.plan_end ? currentLine() : null;
+  const finish = finishAdvice(timedLine?.clock ?? null, publishedEnd || street.skipped.size ? null : split.core.at(-1), lang);
+  // A window change normally relaxes manual edits. Never offer the shortcut
+  // where that could undo a deliberate choice or change a day already in use.
+  const startOption = finish && timedLine && livePlanningAvailable && canAddPlace && !pendingRecompose &&
+    !dayEdit && !Object.keys(commitments).length && !interestFailure && !liveChoiceCount &&
+    !publishedStart && !publishedEnd && !anchorIsPosition && !street.skipped.size && !street.timesFrom &&
+    dayWindow?.start && dayWindow.start === planHours?.plan_start && dayWindow.end === planHours.plan_end
+    ? earlierStart({ stops: split.core, walks: timedLine.walks, date: shownDate, now: placeNowWhenBuilt,
+        start: dayWindow.start, end: dayWindow.end, local: street.placeNow() })
+    : null;
+  const dayText = () => {
+    const clock = (timedLine ?? currentLine()).clock;
+    return dayAsText({
+      lang, place: anchorIsPosition ? null : primaryLocality(classification?.placeLabel) || typedPlaceLabel || null, date: shownDate, stops: routeStops, skipped: street.skipped, mapsPlaceContext,
+      // An event says its own hour, on the line under its name.
+      timeOf: (stop) => (stop?.chosen_event && stop.time_window?.local_start && !isOpenHouse(stop) ? null : clock?.times[split.core.indexOf(stop)]),
+      timingOf: (stop) => stop?.is_live_event === true ? eventTiming(stop, lang, new Date(), liveEvents?.selected_date) : "",
+    });
+  };
   // Read at render from the place's trusted calendar day, never the viewer's.
   const eveningIsTonight = timeAnchoring === "evening_plan" && routeEveningIsTonight(safeResponse, Date.now());
   const shownDay = typeof shownDate === "string" ? navigationDayPresentation(shownDate, lang) : null;
@@ -3727,7 +3745,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         onChangePlace={cancelActivePlannerForNavigation}
         rebuild={adjustRebuild}
         pendingRecompose={pendingRecompose}
-        compact={dayWithRoute}
+        compact={dayWithRoute || searchHeading}
         // Which day is said once, in the header's facts (Linje 2).
         summary={dayWithRoute && shownPickCoverage.length > 0 ? (
           <PickSummary t={t} lang={lang} pickCoverage={shownPickCoverage}
@@ -3906,6 +3924,26 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
     </>
   ) : null;
 
+  if (searchPending && !arrivalRead) return <>{searchPending}</>;
+  const progress = dayIsComing && (
+    <p className="flex items-start gap-2 text-15 text-parranda-ink-muted" aria-live="polite">
+      <RingMark className="mt-[3px] h-3.5 w-3.5" />
+      {/* One line: a long place name must not wrap and then unwrap
+          when the next stage arrives. */}
+      <span className={supplyPending ? "min-w-0 truncate" : undefined}>
+        {supplyPending && supplySentence}
+        {!supplyPending && loadingStage === 0 && t("Hittar platsen …", "Finding the place …")}
+        {!supplyPending && loadingStage === 1 && t("Letar efter platser …", "Looking for places …")}
+        {!supplyPending && loadingStage === 2 &&
+          t(
+            "Bygger din dag — det kan ta en liten stund …",
+            "Building your day — this may take a little while …",
+          )}
+      </span>
+      {longWaitNote && <span className="sr-only"> {longWaitNote}</span>}
+    </p>
+  );
+
   return (
     <div
       className={
@@ -3928,7 +3966,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
         </p>}
       </div>
 
-      <main className={"flex min-w-0 flex-col gap-8 sm:gap-10" + (splitLayout ? " col-start-1 row-start-2 px-8 pb-16 pt-6 xl:px-10" : "")}>
+      <main className={"flex min-w-0 flex-col " + (searchHeading ? "gap-5" : "gap-8 sm:gap-10") + (splitLayout ? " col-start-1 row-start-2 px-8 pb-16 pt-6 xl:px-10" : "")}>
       {/* The day leads, compact: "A day in Lyon" with Change, which day and
           the picks with Adjust, on a phone the map's short overview, the
           facts — then the route's stops. While a day composes, its heading's
@@ -3955,7 +3993,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           onApply={(dates) => { if (lastEntryRef.current) trip.applyToOthers(lastEntryRef.current, dates); }}
         />
       )}
-      <div ref={dayTopRef} className="-mb-8 scroll-mt-4 sm:-mb-10" />
+      <div ref={dayTopRef} className={searchHeading ? "-mb-5 scroll-mt-4" : "-mb-8 scroll-mt-4 sm:-mb-10"} />
       {dayWithRoute && (
         <DayHeader
           t={t}
@@ -3968,6 +4006,9 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           anchorLabel={anchorLabel}
           tripDay={inTrip ? tripName(tripEntry?.dateIso ?? shownDate) : null}
           primaryRoute={primaryRoute}
+          finish={finish}
+          earlier={startOption && { ...startOption, apply: () => chooseHours({ start: startOption.start, end: planHours.plan_end }) }}
+          walkingOriginal={street.skipped.size === 0 && !street.timesFrom}
           date={shownDate}
           eveningIsTonight={eveningIsTonight}
           holiday={holidayName(shownDate, liveEvents, lang, safeResponse?.agnostic_route_output_experiment?.intake?.resolved?.country_code)}
@@ -3993,32 +4034,11 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           resolveAndRun={() => retryPlan({ sameDate: true })}
         />
       )}
-      {phase === "loading" && !staleNotice && (
-        <DayPlaceholder
-          part="heading"
-          note={longWaitNote}
-          status={
-            // Where "Your day" will stand, with the drawing ring: the day
-            // lands under the line the reader is already looking at.
-            <p className="flex items-start gap-2 text-15 text-parranda-ink-muted" aria-live="polite">
-              <RingMark className="mt-[3px] h-3.5 w-3.5" />
-              {/* One line: a long place name must not wrap and then unwrap
-                  when the next stage arrives. */}
-              <span className={supplyPending ? "min-w-0 truncate" : undefined}>
-                {supplyPending && supplySentence}
-                {!supplyPending && loadingStage === 0 && t("Hittar platsen …", "Finding the place …")}
-                {!supplyPending && loadingStage === 1 && t("Letar efter platser …", "Looking for places …")}
-                {!supplyPending && loadingStage === 2 &&
-                  t(
-                    "Bygger din dag — det kan ta en liten stund …",
-                    "Building your day — this may take a little while …",
-                  )}
-              </span>
-              {longWaitNote && <span className="sr-only"> {longWaitNote}</span>}
-            </p>
-          }
-        />
-      )}
+      {dayIsComing && (searchHeading ? (
+        <SearchHeading lang={lang} place={anchorLabel} hours={dayWindow} date={navigationDateIsoRef.current ?? freezeComposeDateIso({ dayOffset })}
+          progress={<>{progress}{longWaitNote && <p aria-hidden="true" className="text-13 text-parranda-ink-meta">{longWaitNote}</p>}</>}
+          change={<ChangePlaceLink t={t} lang={lang} onChangePlace={cancelActivePlannerForNavigation} />} />
+      ) : <DayPlaceholder part="heading" note={longWaitNote} status={progress} />)}
       {!dayWithRoute && anchorCard}
 
       {/* One permanently mounted result region: ready or final unavailable.
@@ -4031,7 +4051,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
             )
           : unavailableMessage)}
       </p>
-      {hasAnchor && !dayWithRoute && <h1 className="sr-only">{anchorIsPosition
+      {hasAnchor && !dayWithRoute && !searchHeading && <h1 className="sr-only">{anchorIsPosition
         ? t("Din dag nära dig", "Your day near you")
         : !anchorLabel || (placeRef && intakeStatus !== "resolved")
           ? t("Din dag", "Your day")
@@ -4107,7 +4127,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
 
       {!dayWithRoute && dayNotes}
 
-      {phase === "loading" && !staleNotice && <DayPlaceholder part="body" inlineMap={!splitLayout} />}
+      {dayIsComing && <DayPlaceholder part="body" inlineMap={!splitLayout} compact={searchHeading} />}
 
       {phase === "error" && staleNotice !== "update_failed" && (
         <div className={`flex flex-col items-start gap-3 ${noticeCard}`} role="alert">
@@ -4262,6 +4282,7 @@ export default function AnywherePlanner({ lang: initialLang = "en" }: { lang?: L
           dayDate={typeof shownDate === "string" ? shownDate : null}
           placeNow={placeNowWhenBuilt}
           planHours={planHours}
+          finishShown={Boolean(finish)}
           street={street}
           assemblyNotes={dayAssemblyNotes(t, { sourceBackedDay, timeAnchoring, eveningIsTonight, eveningDate: shownDate, lang })}
           split={split}

@@ -23,9 +23,11 @@ import { dayStationLine } from "../lib/day-summary.mjs";
 import { liveDateLabel } from "../lib/live-event-query.mjs";
 import { landingPageCopy } from "../lib/page-copy.mjs";
 import AppBar from "./shared/AppBar";
-import { ChevronRightIcon, CrosshairIcon } from "./shared/icons";
-import { DayPicker, StayPicker } from "./shared/WhenPicker";
-import { freezeComposeDateIso } from "../lib/anywhere-payload.mjs";
+import { CalendarIcon, ChevronRightIcon, ClockIcon, CrosshairIcon } from "./shared/icons";
+import SearchDay, { preparePlanner } from "./SearchDay";
+import type { DayWindow } from "../../../shared/day-window.mjs";
+import { DayPicker, HoursPicker, StayPicker } from "./shared/WhenPicker";
+import { freezeComposeDateIso, MAX_DAYS_AHEAD } from "../lib/anywhere-payload.mjs";
 import { readTrips, tripEntries, tripOfEntry } from "../lib/trip-store.mjs";
 import { tripTitle } from "../lib/trip-names.mjs";
 import { busyButton, buttonClass, dataLine, pressRow } from "./shared/ui";
@@ -118,14 +120,22 @@ function savedDays(lang: Lang, lastId: string | null, inTrips: Set<string>): Sta
 
 export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang }) {
   const [lang, setLang] = useState<Lang>(initialLang);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [empty, setEmpty] = useState(false);
+  const [hoursOpen, setHoursOpen] = useState(false);
+  const [hours, setHours] = useState<DayWindow | null>(null);
+  const [stayOpen, setStayOpen] = useState(false);
+  const preparing = useRef(false);
+  const pendingLocation = useRef(0);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("lang");
     if (q === "sv" || q === "en") setLang(q);
   }, []);
   useEffect(() => {
+    if (opening) return;
     document.title = landingPageCopy(lang).title;
     document.documentElement.lang = lang;
-  }, [lang]);
+  }, [lang, opening]);
 
   const [value, setValue] = useState("");
   const [selectedPlace, setSelectedPlace] = useState<PlaceSuggestion | null>(null);
@@ -169,20 +179,38 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   }, []);
   // Re-read with the language: the stations' links and lines speak it.
   useEffect(() => {
+    if (opening) return;
     let lastId: string | null = null;
     try { lastId = JSON.parse(window.localStorage.getItem(LAST_KEY) || "null")?.id ?? null; } catch { /* unreadable */ }
     const trips = tripStations(lang, lastId);
     const last = lastId && trips.ids.has(lastId) ? null : lastDay(lang);
     setStations([...(last ? [last] : []), ...trips.stations, ...savedDays(lang, lastId, trips.ids)]);
     setStationsRead(true);
-  }, [lang]);
+  }, [lang, opening]);
+
+  // Forward carries the latest planner address, even after an edit.
+  useEffect(() => {
+    const pop = () => {
+      pendingLocation.current++;
+      setLocating(false);
+      if (window.location.pathname === "/anywhere") setOpening(window.location.href);
+      else if (window.location.pathname === "/") setOpening(null);
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
 
   const t = (sv: string, en: string) => (lang === "en" ? en : sv);
 
   function onChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setEmpty(false);
     setSelectedPlace(null);
     const el = e.target;
     const typed = el.value;
+    if (!preparing.current && typed.trim().length >= 2) {
+      preparing.current = true;
+      preparePlanner();
+    }
     const inserting =
       typeof (e.nativeEvent as InputEvent).inputType !== "string" ||
       (e.nativeEvent as InputEvent).inputType.indexOf("insert") === 0;
@@ -205,6 +233,14 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     setValue(typed);
   }
 
+  function withHours(href: string) {
+    if (several || !hours) return href;
+    const url = new URL(href, window.location.origin);
+    if (hours.start) url.searchParams.set("from", hours.start);
+    if (hours.end) url.searchParams.set("until", hours.end);
+    return url.pathname + url.search;
+  }
+
   function submit(e?: { preventDefault?: () => void }) {
     e?.preventDefault?.();
     // Every selected suggestion uses the shared any-place intake, including
@@ -216,10 +252,24 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     // Empty submit isn't a dead end: focus the field so the next keystroke lands
     // where it should (the CTA stays visually live rather than reading as broken).
     if (!route) {
+      setEmpty(true);
       inputRef.current?.focus();
       return;
     }
-    window.location.href = route.href;
+    pendingLocation.current++;
+    setLocating(false);
+    const href = withHours(route.href);
+    // Keep multi-day trips on their existing dedicated entry path.
+    if (several || !window.history.pushState) {
+      window.location.href = href;
+      return;
+    }
+    try {
+      window.history.pushState(null, "", href);
+      setOpening(href);
+    } catch {
+      window.location.href = href;
+    }
   }
 
   // "Use my location": permission is requested ONLY on this tap. Success →
@@ -227,17 +277,36 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   // focus the input (never a full-screen block).
   async function useLocation() {
     if (locating) return;
+    const request = ++pendingLocation.current;
     setLocating(true);
     setGeoIssue(null);
     try {
       const coords = await requestPosition();
+      if (request !== pendingLocation.current) return;
       storeAnchorCoords(coords);
-      window.location.href = `/anywhere?anchor=near&planner=open${dayOffset ? `&day=${day()}` : ""}&lang=${lang}`;
+      window.location.href = withHours(`/anywhere?anchor=near&planner=open${dayOffset ? `&day=${day()}` : ""}&lang=${lang}`);
     } catch (reason) {
+      if (request !== pendingLocation.current) return;
       setLocating(false);
       setGeoIssue((reason as { code?: string } | null)?.code === "denied" ? "denied" : "unavailable");
       requestAnimationFrame(() => inputRef.current?.focus());
     }
+  }
+
+  if (opening) return <SearchDay lang={lang} href={opening} />;
+
+  function pickDay(offset: number) {
+    setDayOffset(offset);
+    const nights = Math.min(stay.nights, MAX_DAYS_AHEAD - offset);
+    if (nights !== stay.nights) setStay({ ...stay, nights });
+    if (offset >= MAX_DAYS_AHEAD) setStayOpen(false);
+  }
+
+  // Keep the mobile suggestion list in place from press through activation.
+  // A blur between pointer-down and pointer-up moves the pressed control.
+  function pendingChoice(target: EventTarget) {
+    return inputRef.current?.getAttribute("aria-expanded") === "true"
+      && (target as Element).closest("button, input[type=date]");
   }
 
   return (
@@ -246,7 +315,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
 
       {/* Phone: the question sits high, so the field is in reach of the thumb
           and the page does not open on a blank band. Wider: centred. */}
-      <main className="flex flex-1 flex-col justify-start gap-7 pt-[12svh] pb-10 sm:justify-center sm:gap-9 sm:py-16">
+      <main className="flex flex-1 flex-col justify-start gap-6 pt-[7svh] pb-10 sm:justify-center sm:gap-9 sm:py-16">
         <header className="flex flex-col gap-4">
           {/* Signage, not a slogan: the question the whole product answers. */}
           <h1 className="type-display text-[clamp(3rem,17vw,4rem)] leading-[0.86] text-parranda-ink min-[400px]:text-[4.5rem] sm:text-[7rem] lg:text-[8.5rem]">
@@ -260,29 +329,56 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
           </p>
         </header>
 
-        <div className="flex w-full flex-col gap-3 sm:max-w-2xl">
-          <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex w-full flex-col gap-3 sm:max-w-2xl"
+          onPointerDown={event => {
+            if (event.button === 0 && pendingChoice(event.target)) event.preventDefault();
+          }}
+          onClick={event => {
+            if (pendingChoice(event.target)) inputRef.current?.blur();
+          }}>
+          <form onSubmit={submit} className="flex flex-col gap-3">
             <label htmlFor="landingCity" className="sr-only">
               {t("Skriv en stad eller plats", "Type a city or place")}
             </label>
             <PlaceSearchField value={value} lang={lang} selected={selectedPlace} inputRef={inputRef}
-              onChange={onChange} geoDenied={geoIssue !== null}
+              onChange={onChange} geoDenied={geoIssue !== null} invalid={empty}
               onSelect={choice => { setSelectedPlace(choice); setValue(choice.query); inputRef.current?.focus(); }} />
+            {empty && <p id="placeRequired" role="alert" className="text-15 font-semibold text-parranda-clay">
+              {t("Skriv en stad eller plats för att fortsätta.", "Enter a city or place to continue.")}
+            </p>}
+            <DayPicker lang={lang} dateIso={freezeComposeDateIso({ dayOffset })} onPick={pickDay} />
+            <div className="-my-1 flex flex-wrap items-center gap-x-5">
+              {!several && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-15 font-semibold text-parranda-ink-soft hover:text-parranda-clay"
+                aria-expanded={hoursOpen} aria-controls="landingHours" onClick={() => { setStayOpen(false); setHoursOpen(open => !open); }}>
+                <ClockIcon className="h-4 w-4" />
+                {hours ? [hours.start || t("Start", "Start"), hours.end || t("öppet slut", "open")].join(" – ") : t("Välj tider", "Set hours")}
+              </button>}
+              {dayOffset < MAX_DAYS_AHEAD && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-15 font-semibold text-parranda-ink-soft hover:text-parranda-clay"
+                aria-expanded={stayOpen} aria-controls="landingStay" onClick={() => {
+                  if (several) setStay({ nights: 0, start: null, end: null });
+                  setHoursOpen(false);
+                  setStayOpen(!stayOpen);
+                }}>
+                <CalendarIcon className="h-4 w-4" />
+                {several ? t("Tillbaka till en dag", "Back to one day") : t("Flera dagar", "Several days")}
+              </button>}
+            </div>
+            <div id="landingHours" hidden={!hoursOpen || several}>
+              {hoursOpen && !several && <HoursPicker lang={lang} value={hours} isToday={dayOffset === 0} onChange={setHours} />}
+            </div>
+            <div id="landingStay" hidden={!stayOpen}>
+              {stayOpen && <StayPicker lang={lang} firstOffset={dayOffset} {...stay} onChange={next => {
+                setStay(next);
+                if (!next.nights) setStayOpen(false);
+              }} />}
+            </div>
             <button
               type="submit"
-              onPointerDown={event => {
-                // Keep focus in the combobox until the click submits. Blurring
-                // it on pointer-down removes the mobile's in-flow suggestions
-                // and moves this button before pointer-up can activate it.
-                if (event.button === 0) event.preventDefault();
-              }}
               className={buttonClass("primary", "min-h-14 whitespace-nowrap px-8 text-17 [font-stretch:110%] sm:min-h-16")}
             >
               {several ? t("Planera resan", "Plan my trip") : t("Bygg min dag", "Build my day")}
             </button>
           </form>
-          <DayPicker lang={lang} dateIso={freezeComposeDateIso({ dayOffset })} onPick={setDayOffset} />
-          <StayPicker lang={lang} firstOffset={dayOffset} {...stay} onChange={setStay} />
 
           {/* The second way in, in words: a quiet button under the field, its
               mark in ink (ember is the route's). What it does is its
@@ -362,7 +458,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
             <ol className="flex flex-col sm:grid sm:max-w-2xl sm:grid-cols-3">
               {[
                 t("Skriv en plats", "Name a place"),
-                t("Få en gånglinje av stopp", "Get a walking line of stops"),
+                t("Få en rutt till fots", "Get a walking route"),
                 t("Ta med den till Maps", "Take it to Maps"),
               ].map((step, index, steps) => (
                 <li key={index} className="relative flex min-h-11 items-center gap-3 sm:min-h-0 sm:flex-col sm:items-start sm:pr-4">

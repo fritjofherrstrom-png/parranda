@@ -1,0 +1,1 @@
+import{t as e}from"./offline-page.Cw3v8j6r.js";e();

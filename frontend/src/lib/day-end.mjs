@@ -1,5 +1,6 @@
 import { TRUSTED_TIMEZONES } from "./place-timezones.mjs";
-import { clockMinutes } from "../../../shared/day-window.mjs";
+import { clockLabel, dayClock } from "./day-clock.mjs";
+import { clockMinutes, EARLIEST_START } from "../../../shared/day-window.mjs";
 import { stopTitleText } from "../../../shared/readable-name.mjs";
 
 /**
@@ -33,4 +34,43 @@ function localClock(instant, timeZone) {
   } catch {
     return null;
   }
+}
+
+/** The existing clock decides whether the day runs late, including its rounding
+ * and grace. Only give a time budget for a flexible final stop on that same day. */
+export function finishAdvice(clock, lastStop, lang = 'en') {
+  if (!clock?.over || !clock.done || !clock.end) return null;
+  const end = clockMinutes(clock.end), done = clockMinutes(clock.done);
+  if (end === null || done === null) return null;
+  const sv = lang === 'sv';
+  const next = done <= end ? (sv ? ' nästa dag' : ' the next day') : '';
+  const headline = sv ? `Klar runt ${clock.done}${next}. Du valde ${clock.end}.`
+    : `Finish around ${clock.done}${next}. You chose ${clock.end}.`;
+  const arrival = clockMinutes(clock.times.at(-1));
+  const left = arrival === null ? 0 : end - arrival;
+  const flexible = lastStop && !lastStop.is_live_event && !lastStop.chosen_event;
+  const detail = flexible && !next && left > 0
+    ? sv ? `Du har cirka ${left} min på sista stoppet.` : `You have about ${left} min at the last stop.`
+    : sv ? 'Se över stoppen eller ändra sluttiden.' : 'Review your stops or change the end time.';
+  return { headline, detail };
+}
+
+/** Preview the latest earlier start offered by the hours picker. Use the same
+ * clock as the line, including waits for doors. No grace after a chosen end. */
+export function earlierStart({ stops, walks, date, now, start, end, local = null }) {
+  const from = clockMinutes(start), until = clockMinutes(end);
+  if (from === null || until === null || from >= until || !date || typeof now !== "string" ||
+      !Array.isArray(stops) || stops.some(stop => !stop || stop.is_live_event || stop.chosen_event)) return null;
+  // A build timestamp alone cannot tell us whether an hour today is still ahead.
+  if (!local && date <= now.slice(0, 10)) return null;
+  if (local && date < local.date) return null;
+  const gone = local?.date === date ? clockMinutes(local.clock) : -1;
+  if (gone === null) return null;
+  for (let at = Math.floor((from - 1) / 30) * 30; at >= EARLIEST_START && at > gone; at -= 30) {
+    const planStart = clockLabel(at);
+    const plan = dayClock({ stops, walks, date, now, planStart, planEnd: end });
+    const done = clockMinutes(plan?.done);
+    if (done !== null && !plan.over && done >= at && done <= until) return { start: planStart, done: plan.done };
+  }
+  return null;
 }

@@ -13,7 +13,7 @@ import { CheckIcon, ChevronRightIcon, ClockIcon, CloudIcon, CloudSunIcon, Extern
 import { busyButton, buttonClass, Eyebrow, inlineLinkTarget, labelChip } from "../shared/ui";
 import { pickLabel, type Lang, type Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
-import { dayIdea } from "../../lib/day-idea.mjs";
+import { dayIdea, longWalk } from "../../lib/day-idea.mjs";
 import { offsetOfDate } from "../../lib/anywhere-payload.mjs";
 import { daySummary } from "../../lib/day-summary.mjs";
 
@@ -183,6 +183,9 @@ export default function DayHeader({
   anchorLabel,
   tripDay = null,
   primaryRoute,
+  finish = null,
+  earlier = null,
+  walkingOriginal = true,
   date,
   eveningIsTonight = false,
   holiday = null,
@@ -218,6 +221,9 @@ export default function DayHeader({
   /** Within a trip the place is already named above: the day is called by its weekday. */
   tripDay?: string | null;
   primaryRoute: any;
+  finish?: { headline: string; detail: string } | null;
+  earlier?: { start: string; done: string; apply: () => void } | null;
+  walkingOriginal?: boolean;
   /** The date of the answer on screen, including held or restored days. */
   date: string | null | undefined;
   /** The evening is tonight on the place's own trusted calendar day (routeEveningIsTonight). */
@@ -269,7 +275,8 @@ export default function DayHeader({
   const unconfirmedList = unconfirmedTonight.length > 1
     ? `${unconfirmedTonight.slice(0, -1).join(", ")} ${t("och", "and")} ${unconfirmedTonight[unconfirmedTonight.length - 1]}`
     : unconfirmedTonight[0] || "";
-  const idea = dayIdea(primaryRoute, lang);
+  const walk = !finish && walkingOriginal ? longWalk(primaryRoute, lang) : null;
+  const idea = finish || walk ? null : dayIdea(primaryRoute, lang);
   const isEvening = routeIsEvening(primaryRoute);
   const displayedDate = selectedDate(date);
   // Set when the forecast covers only the hours left of the day. Those can be
@@ -480,8 +487,28 @@ export default function DayHeader({
               </>
             )}
             {/* Said to assistive tech with the picks (PickSummary). */}
-            {pace && <span aria-hidden="true">{weatherChip ? ` ${pace}.` : displayedDate ? ` · ${pace}` : pace}</span>}
+            {!finish && !walk && pace && <span aria-hidden="true">{weatherChip ? ` ${pace}.` : displayedDate ? ` · ${pace}` : pace}</span>}
           </p>
+          {finish && (
+            <p role="status" className="mt-1 text-pretty text-15 leading-relaxed text-parranda-ink-muted">
+              <strong className="font-semibold text-parranda-ink">{finish.headline}</strong>{" "}{finish.detail}
+            </p>
+          )}
+          {earlier && (
+            <details key={earlier.start} className="text-15 text-parranda-ink">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold underline underline-offset-4">
+                {t(`Kan du börja ${earlier.start}?`, `Can you start at ${earlier.start}?`)}
+              </summary>
+              <p className="text-pretty leading-relaxed text-parranda-ink-muted">
+                {t(`Med samma stopp blir du klar runt ${earlier.done}. Stoppen kan ändras om du planerar om.`,
+                  `With these stops you’d finish around ${earlier.done}. Replanning may change the stops.`)}
+              </p>
+              <button type="button" className={buttonClass("secondary", "mt-2 min-h-11 px-4 text-15")} onClick={earlier.apply}>
+                <ClockIcon className="h-4 w-4" />
+                {t(`Planera från ${earlier.start}`, `Plan from ${earlier.start}`)}
+              </button>
+            </details>
+          )}
           {farAhead && (
             <p data-far-ahead="" className="text-13 leading-snug text-parranda-ink-muted">
               {t("Så långt fram finns ingen väderprognos, och få evenemang är publicerade. Titta igen när dagen närmar sig.",
@@ -489,6 +516,12 @@ export default function DayHeader({
             </p>
           )}
         </div>
+        {walk && (
+          <p data-day-walk="" className="mt-2 text-pretty text-15 leading-relaxed text-parranda-ink-muted [overflow-wrap:anywhere]">
+            <strong className="font-semibold text-parranda-ink">{t(`Cirka ${walk.minutes} min till fots`, `About ${walk.minutes} min on foot`)}</strong>{" "}
+            {t(`från ${walk.from} till ${walk.to}.`, `from ${walk.from} to ${walk.to}.`)}
+          </p>
+        )}
         {/* The day's character from its published places, said once and
             quietly under the facts: "Culture, food and history. From
             Postmuseum to Strömparterren." */}

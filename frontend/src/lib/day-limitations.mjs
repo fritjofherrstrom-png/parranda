@@ -50,7 +50,7 @@ function phrases(stopCount) {
   return {
     capped_by_thin_day: stops
       ? {
-          sv: `En kortare dag — ${stops} ${stops === 1 ? "stopp" : "stopp"} håller vi för`,
+          sv: `En kortare dag med ${stops} stopp`,
           en: `A shorter day — ${stops} ${stops === 1 ? "stop" : "stops"} we can stand behind`,
         }
       : { sv: "En kortare dag än vanligt", en: "A shorter day than usual" },

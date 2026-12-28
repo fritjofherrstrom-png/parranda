@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { MAX_DAYS_AHEAD, MAX_TRIP_DAYS, freezeComposeDateIso, isoDateFromOffset, offsetOfDate } from "../../lib/anywhere-payload.mjs";
-import { clockMinutes, normalizeDayWindow, type DayWindow } from "../../../../shared/day-window.mjs";
+import { clockMinutes, EARLIEST_START, normalizeDayWindow, SHORTEST_WINDOW, type DayWindow } from "../../../../shared/day-window.mjs";
 import { segmentClass, segmentGroup } from "./ui";
 
 type Lang = "sv" | "en";
@@ -130,9 +130,13 @@ export function HoursPicker({ lang, value, isToday, now = null, onChange, ring =
   const t = (sv: string, en: string) => (lang === "sv" ? sv : en);
   const gone = isToday ? clockMinutes(now) : null;
   const start = value?.start ?? null, end = value?.end ?? null;
-  const set = (next: DayWindow) => onChange(normalizeDayWindow(next)
-    // A start moved past the end leaves the end open rather than an impossible day.
-    ?? normalizeDayWindow({ start: next.start === start ? null : next.start, end: next.end === end ? null : next.end }));
+  // A fixed finish is a commitment. Only clearing that field can remove it.
+  const finish = clockMinutes(end);
+  const latestStart = finish === null ? 21 * 60 : Math.min(21 * 60, finish - SHORTEST_WINDOW);
+  const set = (next: DayWindow) => {
+    const valid = normalizeDayWindow(next);
+    if (valid || (next.start === null && next.end === null)) onChange(valid);
+  };
   const field = (label: string, chosen: string | null, open: string, options: string[], pick: (value: string | null) => void) => (
     <label className="flex min-w-0 flex-1 flex-col gap-1 text-13 font-semibold text-parranda-ink-muted">
       {label}
@@ -145,9 +149,9 @@ export function HoursPicker({ lang, value, isToday, now = null, onChange, ring =
   );
   return (
     <div className="flex gap-2 sm:max-w-xs">
-      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(6 * 60, 21 * 60).filter((time) => gone === null || (clockMinutes(time) ?? 0) > gone), (next) => set({ start: next, end }))}
-      {field(t("Klar senast", "Done by"), end, t("Öppet slut", "Open"), halfHours(Math.max(8 * 60, (clockMinutes(start) ?? 0) + 60), 23 * 60 + 30)
-        .filter((time) => gone === null || (clockMinutes(time) ?? 0) >= gone + 60), (next) => set({ start, end: next }))}
+      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(EARLIEST_START, latestStart).filter((time) => gone === null || (clockMinutes(time) ?? 0) > gone), (next) => set({ start: next, end }))}
+      {field(t("Klar senast", "Done by"), end, t("Öppet slut", "Open"), halfHours(Math.max(8 * 60, (clockMinutes(start) ?? 0) + SHORTEST_WINDOW), 23 * 60 + 30)
+        .filter((time) => gone === null || (clockMinutes(time) ?? 0) >= gone + SHORTEST_WINDOW), (next) => set({ start, end: next }))}
     </div>
   );
 }

@@ -121,3 +121,38 @@ test('a dropped map download is named as such and can be tried again', { timeout
   await page.locator('.route-map-marker:visible').first().waitFor({ timeout: 15000 });
   assert.equal(await page.getByText("The map couldn't be loaded.", { exact: false }).count(), 0);
 });
+
+test('one landing submission opens a day in place, revisits it and reloads it offline', { timeout: 60000 }, async t => {
+  const { page, origin, stop } = await setup(t);
+  let documents = 0, plans = 0;
+  page.on('request', request => {
+    if (request.resourceType() === 'document' && request.frame() === page.mainFrame()) documents++;
+    if (new URL(request.url()).pathname === '/api/route-recommendations') plans++;
+  });
+  await page.goto(`${origin}/?lang=en`);
+  await kept(page, '/__page/?lang=en');
+  const field = page.getByRole('combobox', { name: 'Type a city or place' });
+  await field.fill('Fixture Area');
+  await page.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+  assert.equal(plans, 0);
+  await page.getByRole('button', { name: 'Build my day', exact: true }).click();
+  await stopRows(page).first().waitFor({ timeout: 25000 });
+  const names = await stopRows(page).allInnerTexts();
+  assert.ok(names.length >= 2);
+  assert.equal(new URL(page.url()).pathname, '/anywhere');
+  await kept(page, '/__page/anywhere?lang=en');
+  assert.doesNotMatch((await storedPaths(page)).join('\n'), /Fixture|place=|\/api\//);
+  await page.getByRole('link', { name: 'Change place', exact: true }).click();
+  await field.waitFor({ timeout: 5000 });
+  assert.equal(await field.inputValue(), 'Fixture Area');
+  assert.equal(await page.getByRole('button', { name: 'Tomorrow', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.goForward();
+  await stopRows(page).first().waitFor({ timeout: 5000 });
+  assert.deepEqual(await stopRows(page).allInnerTexts(), names);
+  assert.equal(documents, 1, 'one document covers search, day, Back and Forward');
+  assert.equal(plans, 1, 'Forward uses the same accepted answer');
+  await stop();
+  await page.reload();
+  await stopRows(page).first().waitFor({ timeout: 15000 });
+  assert.deepEqual(await stopRows(page).allInnerTexts(), names);
+});

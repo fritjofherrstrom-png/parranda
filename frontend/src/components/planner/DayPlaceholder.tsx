@@ -30,7 +30,7 @@ const NAME_WIDTHS = ["62%", "46%", "70%", "54%", "40%"];
  * bar's place in the same row, so nothing below it moves. The caller's live
  * region says it; here it is only seen.
  */
-export default function DayPlaceholder({ status, note, inlineMap = true, part = "all" }: { status?: ReactNode; note?: string | null; inlineMap?: boolean; part?: "all" | "heading" | "body" }) {
+export default function DayPlaceholder({ status, note, inlineMap = true, part = "all", compact = false }: { compact?: boolean; status?: ReactNode; note?: string | null; inlineMap?: boolean; part?: "all" | "heading" | "body" }) {
   const heading = (
       <div className="flex flex-col gap-4">
         {status}
@@ -48,13 +48,13 @@ export default function DayPlaceholder({ status, note, inlineMap = true, part = 
             note on missing sources only stands when a source fell short, so
             the shape leaves it out: it is the healthy day that should land
             without moving. */}
-        <div className="flex flex-col gap-2">
+        {!compact && <div className="flex flex-col gap-2">
           <div className={`${bar} h-4 w-3/4`} />
           <div className={`${bar} h-3 w-1/2`} />
-        </div>
+        </div>}
         {/* On a phone the map's overview follows, the strip it will be: the
             same height, and below 640px the same edge-to-edge band. */}
-        {inlineMap && <div data-day-shape="map" className={`${shape} mt-6 h-60 rounded-parranda max-sm:-mx-4 max-sm:rounded-none`} />}
+        {inlineMap && <div data-day-shape="map" className={`${shape} ${compact ? "" : "mt-6"} h-60 rounded-parranda max-sm:-mx-4 max-sm:rounded-none`} />}
         {/* The line's lead-in as today's day has it (the first daypart,
             Follow the day): a quiet row, so the stations land where they stood. */}
         <div className="mb-1 mt-4 flex min-h-11 items-center pl-14">
