@@ -181,3 +181,15 @@ test("a source's house is looked up once, and again when more houses are known",
   table.learnVenue("Nouveau Théâtre (Grande Scène)", { lat: 45.75, lng: 4.85 });
   assert.deepEqual(table.houseOf({ city: null, venue: null }, source).point, { lat: 45.75, lng: 4.85 });
 });
+
+test("an abbreviated garden name needs a single matching botanical garden on the local map", () => {
+  const table = createVenueTable({ city: newCity(LYON) });
+  const point = { lat: 45.76, lng: 4.85 };
+  table.learnVenue("Evergreen Botanical Gardens", point);
+  table.learnVenue("Evergreen Craft Market", { lat: 45.77, lng: 4.85 });
+  assert.deepEqual(table.venuePoint("Evergreen Garden"), point);
+  assert.equal(table.venuePoint("Garden"), null);
+  assert.equal(table.venuePoint("Evergreen Gardens Cafe"), null);
+  table.learnVenue("Evergreen National Botanical Garden", { lat: 45.78, lng: 4.85 });
+  assert.equal(table.venuePoint("Evergreen Garden"), null);
+});

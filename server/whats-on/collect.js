@@ -38,8 +38,8 @@ const resting = (source, now) => source.rest_until !== null && source.rest_until
 const readLately = (source, { from, to }, now) => Boolean(source.last) && ["ok", "empty"].includes(source.status) &&
   source.last.from <= from && source.last.to >= to && now - source.last.at < FRESH_MS;
 
-function pageSource(city, kind, { url, label, shows, at }) {
-  return sourceRow(city, { shows, at, key: `${kind}:${hostOf(url)}${kind === "directory" ? new URL(url).pathname : ""}`, label, kind, host: hostOf(url), url });
+function pageSource(city, kind, { url, label, shows, at, wide = false }) {
+  return sourceRow(city, { shows, at, wide, key: `${kind}:${hostOf(url)}${kind === "directory" ? new URL(url).pathname : ""}`, label, kind, host: hostOf(url), url });
 }
 
 /**
@@ -304,7 +304,9 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     for (const { url } of calendars) known.add(hostOf(url));
     for (const calendar of calendars) {
       city.language ||= calendar.language;
-      begin(pageSource(city, "directory", { url: calendar.url, label: calendar.label || hostOf(calendar.url) }));
+      // Touring programmes can cover venues far outside the directory city.
+      begin(pageSource(city, "directory", { url: calendar.url, label: calendar.label || hostOf(calendar.url),
+        wide: calendar.wide === true, shows: calendar.shows }));
     }
     const sites = Promise.all([findPlace, findOffices, findVenues].map(attempt)).finally(() => { expecting -= 1; wake(); });
     await Promise.all([

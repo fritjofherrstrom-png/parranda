@@ -699,3 +699,19 @@ test("a city that could not be read says it is looking while it is asked again, 
   assert.equal((await state.whatsOn.read(PLACE)).status, "collecting");
   assert.deepEqual(titles(await state.settled()), ["Jazz"]);
 });
+
+test("a touring cinema gets its category from the calendar and its location only from a named screening site", async () => {
+  const url = "https://screenings.example/program";
+  const calendars = [{ label: "Roving Cinema", url, wide: true, shows: "film" }];
+  const screens = [["Blue skies", "Evergreen Garden"], ["Hillside", "Orchard Estate"], ["A long walk", null]];
+  const pages = { [url]: page({ events: screens.map(([title, venue]) => event(title, { venue, time: "20:30" })) }) };
+  const map = [{ tags: { name: "Roving Cinema" }, lat: 55.42, lon: 13.82 },
+    { tags: { name: "Evergreen National Botanical Garden" }, lat: 55.44, lon: 13.82 }];
+  const state = world({ pages, map, directory: { places: [{ ...PLACE, calendars }] } });
+  const answer = await state.settled();
+  assert.deepEqual(answer.events.map(e => [e.title, e.venue, e.category, e.lat, e.time]),
+    [["Blue skies", "Evergreen Garden", "film", 55.44, "20:30"]]);
+  const date = "2026-12-27";
+  const stops = state.whatsOn.chosen(PLACE, { ids: [`live:${date}:${answer.events[0].plan_id}`], date });
+  assert.deepEqual(stops.map(s => [s.lat, s.time_window.local_start]), [[55.44, "20:30"]]);
+});
