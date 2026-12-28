@@ -100,6 +100,8 @@ function categoryOf({ title, categories = [], venue = null, running = false }, s
   const shelved = new Set(categories.filter((word) => SHELF.test(word)).map(fold)
     .flatMap((word) => CATEGORY_PATTERNS.filter(([, pattern]) => pattern.test(word)).map(([name]) => name)));
   const exact = kinds(categories.filter((word) => !SHELF.test(word)));
+  // A subtitled screening may have "opera" or "festival" in its title.
+  if (shows === "film" && !exact.size && /\bOm[ed]?U\b/i.test(title)) return "film";
   if (exact.has(byTitle) || shelved.has(byTitle)) return byTitle;
   const first = (kindsOf) => CATEGORIES.find((name) => kindsOf.has(name) && name !== "family");
   // "Film, Theater, Opera & Show, Dance & Circus" at a playhouse is a play.
@@ -122,6 +124,7 @@ function categoryOf({ title, categories = [], venue = null, running = false }, s
 
 function isUsable(event) {
   if (event.cancelled) return false;
+  if (/グッズ販売会場\s*$/u.test(event.title)) return false;
   const title = fold(event.title);
   if (!title || CANCELLED_TITLE.test(title)) return false;
   if (event.venue && ONLINE_VENUE.test(fold(event.venue))) return false;

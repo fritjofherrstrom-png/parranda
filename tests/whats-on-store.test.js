@@ -80,6 +80,14 @@ test("a venue is found by its name, its house and without accents", () => {
   assert.equal(table.venuePoint("Théâtre"), null, "a bare kind of place is no name");
 });
 
+test("a cached map answer for a room alone cannot put another building's events there", (t) => {
+  const dir = folder(t), city = newCity(LYON);
+  const table = createVenueTable({ dir, city });
+  table.learnAddresses([{ id: "name:koncertsalen", name: "Koncertsalen" }], [{ ...LYON, name: "Koncertsalen" }]);
+  table.save();
+  assert.equal(createVenueTable({ dir, city }).venuePoint("Koncertsalen"), null);
+});
+
 test("venues over forty kilometres away and names two houses share are not learned", () => {
   const table = createVenueTable({ city: newCity(LYON), now: () => NOW });
   table.learnVenue("Opéra de Paris", { lat: 48.87, lng: 2.33 });

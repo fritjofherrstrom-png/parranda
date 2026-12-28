@@ -121,6 +121,11 @@ test("a house is its name, without label, postal address or slogan", () => {
   assert.equal(readVenue(null), null);
 });
 
+test("only a clock with a projection format is removed from the venue field", () => {
+  assert.deepEqual(["12:00 OmeU", "14:20 OmU", "OmU Kino", "12:00 Club", "23a Galeria"].map(readVenue),
+    [null, null, "OmU Kino", "12:00 Club", "23a Galeria"]);
+});
+
 test("among a source's many words the house, then the one said most, tells the kind", () => {
   assert.equal(categoryOf({ title: "Hamlet", categories: ["Film", "Theater", "Theaterstück"], venue: null }), "stage");
   assert.equal(categoryOf({ title: "Hamlet", categories: ["Film", "Theater"], venue: null }, "stage"), "stage");
@@ -152,6 +157,23 @@ test("\"Capitol 2\" is the second screen of the Capitol; another house is not", 
   assert.deepEqual(venues.houseOf({ venue: "CAPITOL 2", city: null }, source), { venue: "CAPITOL 2", point: { lat: 57.699, lng: 11.95 } });
   assert.equal(venues.houseOf({ venue: null, city: null }, source).venue, "Capitol");
   assert.equal(venues.houseOf({ venue: "Bio Roy", city: null }, source), null);
+});
+
+test("a floor or room alone needs a known host, even if a different house has mapped that room", () => {
+  const table = createVenueTable({ city: city() });
+  const source = { label: "Casa das Artes", at: [57.701, 11.97] };
+  for (const room of ["1º Andar", "Rés do Chão", "2nd floor", "ホールC", "ホールＤ５", "Koncertsalen"]) {
+    table.learnVenue(room, { lat: 57.72, lng: 11.99 });
+    assert.equal(table.venuePoint(room), null, room);
+    assert.equal(table.nameToAsk(room), null, room);
+    assert.deepEqual(table.houseOf({ venue: room }, source), { venue: `Casa das Artes, ${room}`, point: { lat: 57.701, lng: 11.97 } });
+    assert.equal(table.houseOf({ venue: room, city: "Elsewhere" }, source), null);
+    assert.equal(table.houseOf({ venue: room }, { ...source, wide: true }), null);
+  }
+  assert.equal(table.houseOf({ venue: "2nd Floor Gallery" }, source), null);
+  assert.equal(table.houseOf({ venue: "2nd floor", address: "room 245" }, source), null);
+  assert.equal(table.houseOf({ venue: "ホールC", address: "Other Street 15" }, source), null);
+  assert.equal(table.houseOf({ venue: "音楽ホールC" }, source), null);
 });
 
 test("streets are asked of the map in few, spaced questions, and no more when it is busy", async () => {

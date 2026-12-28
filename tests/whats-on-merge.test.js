@@ -42,6 +42,48 @@ test("different days, places or hours keep events apart", () => {
   apart({ title: "Jazz night" }, { title: "Quiz night" });
 });
 
+test("two neighbouring cinemas showing the same film at the same time keep their own tickets", () => {
+  const screening = (key, venue, lat) => ({
+    ...listing("venue", { title: "Night on the River", venue, time: "15:15", url: `https://${key}.example/film` }, { lat, lng: 4.84 }),
+    source: { key, label: venue, kind: "venue", shows: "film" },
+  });
+  const park = screening("park", "Kino Park", 45.76);
+  const gardens = screening("gardens", "Botanical Gardens Kino", 45.761);
+  const seats = merge([park, gardens]);
+  assert.deepEqual(seats.map(({ venue, url }) => [venue, url]).sort(), [
+    ["Botanical Gardens Kino", "https://gardens.example/film"], ["Kino Park", "https://park.example/film"],
+  ]);
+  assert.equal(merge([park, { ...gardens, off: true }]).length, 1, "a cancellation at the other cinema leaves this screening on");
+  assert.equal(merge([park, screening("second", "Kino Park Lyon", 45.761)]).length, 1, "the same cinema may use a longer name");
+});
+
+test("a cinema and its children's programme on a subdomain can list the same screening", () => {
+  const at = (name, host, lat, time) => ({
+    ...listing("venue", { title: "Night on the River", venue: name, time, url: `https://${host}/films/river` }, { lat, lng: 4.84 }),
+    source: { key: host, label: name, kind: "venue", shows: "film" },
+  });
+  const main = at("Cinema Riverside", "riverside.example", 45.76, "16:00");
+  const kids = (host, lat = 45.7601, time = "16:00") => at("Kids Club", host, lat, time);
+  const together = merge([main, kids("kids.riverside.example")]);
+  assert.deepEqual(together.map((row) => row.sources.length), [2]);
+  assert.equal(merge([main, kids("notriverside.example")]).length, 2);
+  assert.equal(merge([main, kids("kids.riverside.example", 45.763)]).length, 2);
+  assert.equal(merge([main, kids("kids.riverside.example", 45.7601, "14:00")]).length, 2);
+});
+
+test("the clock is printed once without losing separate screenings or their links", () => {
+  const show = (clock, title) => listing("venue", { time: clock, title, venue: "Palace Cinema", url: `https://palace.example/${clock}` });
+  const screenings = merge([
+    show("15:15", "15:15 Night Train (OmU)"), show("17:00", "17:00 Night Train (OmU)"),
+    show("19:30", "12:00 Midnight"), show("20:00", "20:00"),
+  ]);
+  assert.deepEqual(screenings.map(({ time, title, url }) => [time, title, url]).sort(), [
+    ["15:15", "Night Train (OmU)", "https://palace.example/15:15"], ["17:00", "Night Train (OmU)", "https://palace.example/17:00"],
+    ["19:30", "12:00 Midnight", "https://palace.example/19:30"], ["20:00", "20:00", "https://palace.example/20:00"],
+  ]);
+  assert.equal(new Set(screenings.map(({ id }) => id)).size, 4);
+});
+
 test("two sessions of one title at one venue become one event with its days", () => {
   const [only, ...rest] = merge([
     listing("feed", { venue: "Opera", time: "20:00" }), listing("feed", { venue: "Opera", time: "20:00", starts_on: "2026-12-28" }),

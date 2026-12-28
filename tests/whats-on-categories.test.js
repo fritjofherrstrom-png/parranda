@@ -23,6 +23,14 @@ test("the source's own words go before the title, and family yields to any other
   assert.equal(categoryOf({ title: "Peter and the Wolf", categories: ["Family"] }), "family");
 });
 
+test("a subtitled film at a cinema stays a screening when its name suggests a stage show", () => {
+  const title = "The Phantom of the Opera (OmU)";
+  assert.equal(categoryOf({ title }, "film"), "film");
+  assert.equal(categoryOf({ title }, "stage"), "stage");
+  assert.equal(categoryOf({ title, categories: ["Concerts"] }, "film"), "music");
+  assert.equal(categoryOf({ title: "Jazz trio" }, "film"), "music");
+});
+
 test("the house decides only when neither words nor title do", () => {
   assert.equal(categoryOf({ title: "Passagier 23", venue: "Kriminaltheater" }), "stage");
   assert.equal(categoryOf({ title: "Next to nothing" }, "nightlife"), "nightlife");
@@ -40,6 +48,11 @@ test("listings a visitor cannot use are dropped", () => {
   assert.equal(isUsable(event({ venue: "Online" })), false);
   assert.equal(isUsable(event({ categories: ["members only"] })), false);
   assert.equal(isUsable(event({ title: "Jazz at the Village" })), true);
+});
+
+test("a merchandise sales location is not the concert itself", () => {
+  assert.equal(isUsable({ title: "Winter Concert 2026 グッズ販売会場" }), false);
+  assert.equal(isUsable({ title: "Winter Concert 2026" }), true);
 });
 
 test("story hours, courses and library activities count as low interest", () => {
