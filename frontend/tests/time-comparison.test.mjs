@@ -105,6 +105,7 @@ test("the optional walking ceiling is applied to the returned route before it ca
   await h.act(()=>limit.click());
   await click(h,/^Show alternative/);
   const req=calls(h)[1];
+  assert.equal(req.body.day_edit.walk_limit_minutes,15);
   await h.fetchMock.respond(req,answer([terrace,square],26,req.body.day_edit));
   assert.match(h.container.querySelector("[data-time-comparison]").textContent,/26 min.*15 min/);
   assert.equal(Boolean(button(h,/^Use alternative/)),false);
@@ -116,6 +117,28 @@ test("the optional walking ceiling is applied to the returned route before it ca
   assert.match(h.text(),/17:45/);
   await click(h,/^Keep current day/);
   assert.equal(h.readStorage(LAST_KEY).safeResponse.days[0].primary_route.main_stops[1].id,"b");
+});
+
+test("changing the ceiling cancels the comparison and a new one uses the new value",async t=>{
+  const h=await start(t);
+  const pending=await compare(h);
+  await h.fetchMock.respond(pending,answer([terrace,square],26,pending.body.day_edit),200,{deferBody:true});
+  await h.act(()=>h.container.querySelector("[data-time-comparison] input[type=checkbox]").click());
+  assert.equal(pending.aborted,true);
+  await h.fetchMock.releaseBody(pending);
+  await click(h,/^Show alternative/);
+  const retry=calls(h)[2];
+  assert.equal(retry.body.day_edit.walk_limit_minutes,15);
+  assert.deepEqual(retry.body.excluded_candidate_ids,["b"]);
+  await h.fetchMock.respond(retry,answer([terrace,square],9,retry.body.day_edit));
+  assert.match(h.container.querySelector("[data-time-comparison]").textContent,/9 min on foot/);
+  await click(h,/^Use alternative/);
+  await h.clock.advance(500);
+  assert.equal(calls(h).length,3);
+  assert.equal(h.readStorage(LAST_KEY).inputs.dayEdit.walk_limit_minutes,undefined);
+  assert.deepEqual(h.readStorage(LAST_KEY).inputs.dayEdit.retained_candidate_ids,["a","c"]);
+  await click(h,/^Undo/);
+  assert.match(h.text(),/17:45/);
 });
 
 test("cancel while the comparison is warming releases only that request",async t=>{

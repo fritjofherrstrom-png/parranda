@@ -37,6 +37,8 @@ export interface DayEdit {
   /** Only false is emitted canonically; absence/true preserves retained venues. */
   preserve_retained?: boolean;
   release_extent?: true;
+  /** Comparison only. An applied edit keeps the reviewed IDs. */
+  walk_limit_minutes?: number;
 }
 /** Bounded canonical copy, or null for any malformed/unsupported edit. */
 export declare function normalizeDayEdit(value: unknown): DayEdit | null;

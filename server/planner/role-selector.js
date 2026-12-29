@@ -313,6 +313,30 @@ function selectPlannerRoleCandidates(cityConfig, payload = {}, helpers = {}) {
       candidates,
     };
   });
+  // The ordinary top N can all be far from the visit the traveller kept.
+  // Reserve at most one role's depth from the same assessed supply. Keep
+  // these separate from the public roles, the first selection and Add.
+  const swaps = [];
+  const swap = localFeelActive && helpers.walkSwap;
+  if (swap && requestedIntents.has(swap.intent) && commitmentAdmission.get(swap.keptId)) {
+    const kept = roleCandidatePool.pool.find(entry => entry.candidate.id === swap.keptId)?.candidate;
+    if (validCoordinates(kept)) {
+      const byId = new Map();
+      for (const role of activeRoleOrder) {
+        if (!activeRoleSpec[role].intents.includes(swap.intent)) continue;
+        for (const entry of roleEntries[role]) {
+          const { candidate } = entry;
+          if (!validCoordinates(candidate) || candidate.id === kept.id || byId.has(candidate.id) ||
+              !commitmentAdmission.get(candidate.id) || (!entry.fit.covered_preferences.includes(swap.intent) &&
+                !entry.fit.partial_preferences.includes(swap.intent)) ||
+              !plannerUsableOptionsForRole({ candidates: [roleAdmissionFields(entry)] }).length) continue;
+          byId.set(candidate.id, { role, entry, distance: distanceKm(kept, candidate) });
+        }
+      }
+      const nearest = [...byId.values()].sort((a, b) => a.distance - b.distance).slice(0, MAX_LIMIT_PER_ROLE);
+      for (const { role, entry } of nearest) swaps.push({ role, ...formatRoleCandidate(entry, role, roleEntries, activeRoleSpec) });
+    }
+  }
   const roleSurfaceCandidateCount = new Set(
     roles.flatMap((entry) => entry.candidates.map((candidate) => candidate.candidate_id).filter(Boolean)),
   ).size;
@@ -359,6 +383,7 @@ function selectPlannerRoleCandidates(cityConfig, payload = {}, helpers = {}) {
     commitment_admissible_ids: commitmentAdmissibleIds,
     // Private sibling; never append these to public role lists or Add supply.
     ...(walkingFitCandidates.length ? { walking_fit_candidates: walkingFitCandidates } : {}),
+    ...(swaps.length ? { walking_swap_candidates: swaps } : {}),
     summary: summarizeRoles(roles),
     pipeline_summary: {
       identity_resolved_candidate_count: candidatePool.allCandidates.length,
