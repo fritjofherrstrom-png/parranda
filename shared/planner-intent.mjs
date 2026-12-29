@@ -104,6 +104,11 @@ export function normalizeDayEdit(value) {
       (Object.hasOwn(value, "preserve_retained") && typeof value.preserve_retained !== "boolean") ||
       (Object.hasOwn(value, "release_extent") && (value.release_extent !== true ||
         value.action !== "remove" || value.preserve_retained !== false))) return null;
+  const limited = Object.hasOwn(value, "walk_limit_minutes");
+  if (limited && (value.action !== "replace" || value.target_stop_count !== 2 ||
+      value.preserve_retained === false || value.slot_index > 1 ||
+      !Number.isInteger(value.walk_limit_minutes) || value.walk_limit_minutes < 0 ||
+      value.walk_limit_minutes > 1440)) return null;
   const retained = value.retained_candidate_ids;
   if (retained.includes(value.candidate_id) || value.removed_candidate_ids.some(id => retained.includes(id)) ||
       value.target_stop_count !== retained.length + (value.action === "replace" ? 1 : 0)) return null;
@@ -118,5 +123,6 @@ export function normalizeDayEdit(value) {
     removed_candidate_ids: [...value.removed_candidate_ids].sort(),
     ...(value.preserve_retained === false ? { preserve_retained: false } : {}),
     ...(value.release_extent === true ? { release_extent: true } : {}),
+    ...(limited ? { walk_limit_minutes: value.walk_limit_minutes } : {}),
   };
 }

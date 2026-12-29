@@ -37,6 +37,9 @@ const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target"
 
 const { normalizeUserIntents } = require("../candidates/intent-vocabulary");
 const { matchesPreferenceFocus, preferenceFit } = require("./preference-focus");
+const { candidateTrustRank } = require("./agnostic-candidate-set");
+const { distanceKm } = require("./candidate-reach-policy");
+const { usualStayOf } = require("../../shared/usual-stays.mjs");
 
 const AGNOSTIC_ENGINE_CITY_KEY = "agnostic-engine-area";
 const MAX_CAPACITY_FRONTIER_CANDIDATES = 2;
@@ -933,6 +936,37 @@ function mapAdmittedSelectionToSourceCandidates({
   return out;
 }
 
+// A two-place trial still goes through the normal editor and walking gates.
+// Straight-line distance only prioritizes the single alternative to measure.
+function shorterSwapCandidates({ candidates, plannerRoles, dayEdit, previousId, available, anchored }) {
+  const kept = candidates.find(item => item.id === dayEdit.retained_candidate_ids[0]);
+  const previous = candidates.find(item => item.id === previousId);
+  const intent = normalizeUserIntents([dayEdit.replacement_preference]).intents[0];
+  if (!kept || !previous || !intent) return null;
+  const pool = new Map(candidates.map(item => [item.id, item]));
+  // A time-anchored pool has already been trimmed. Never reintroduce a place
+  // that was outside the retained band.
+  if (!anchored) for (const rich of plannerRoles.walking_swap_candidates || []) {
+    if (pool.has(rich.candidate_id) || !finiteCoords(rich.coordinates) || !isIndividuallyAdmitted(rich) ||
+        !(rich.gates?.may_anchor_route || rich.gates?.may_influence_routes || isExperimentallyAdmitted(rich))) continue;
+    pool.set(rich.candidate_id, toSourceCandidate({ plannerRoles, rich, pick: rich,
+      coords: rich.coordinates, city: kept.city, role: rich.role, requestedIntents: plannerRoles.requested_preferences }));
+  }
+  const excluded = new Set([kept.id, previousId, dayEdit.candidate_id, ...dayEdit.removed_candidate_ids]);
+  const exact = preferenceFit(previous).coveredPreferences.includes(intent);
+  const eligible = [...pool.values()].filter(item => {
+    if (excluded.has(item.id) || item.label === kept.label || (previous.city_pack_owned && !item.city_pack_owned) ||
+        (previous.candidate_status === 'filled' && item.candidate_status !== 'filled') ||
+        candidateTrustRank(item) < candidateTrustRank(previous) ||
+        (item.food_need_rank ?? 1) > (previous.food_need_rank ?? 1) ||
+        usualStayOf(kept.type) + usualStayOf(item.type) > available) return false;
+    const fit = preferenceFit(item);
+    return fit.coveredPreferences.includes(intent) || (!exact && fit.partialPreferences.includes(intent));
+  });
+  const [next] = eligible.sort((a, b) => distanceKm(kept, a) - distanceKm(kept, b));
+  return next ? [kept, next] : null;
+}
+
 // At most three one-for-one alternatives, with the same reservoir size. This
 // does not relax role-depth gates or change the published commitment contract.
 function buildWalkingFitReservoirs({sourceCandidates, plannerRoles, origin, walkingKmTarget}) {
@@ -967,4 +1001,5 @@ module.exports = {
   mapAdmittedSelectionToSourceCandidates,
   mapPlannerReservoirToSourceCandidates,
   buildWalkingFitReservoirs,
+  shorterSwapCandidates,
 };

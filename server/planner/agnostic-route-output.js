@@ -62,6 +62,7 @@ const { areaPointsOf } = require("./area-places");
 const { operatorClosureForWindow } = require('../place-candidates/operator-visit-evidence');
 const { dayStopCap, opensAfterDay } = require("./mealtimes");
 const { clockMinutes } = require("../../shared/day-window.mjs");
+const { dayClock } = require("../../shared/day-clock.mjs");
 const { closureAtArrival, dayStartMinute } = require("./arrival-estimate");
 const { placeChosenEvents } = require("./chosen-events");
 const { buildAgnosticRouteOrdering, daypartForRole, knownLastDaypartForRole, timeBandRank } = require("./agnostic-route-ordering");
@@ -92,6 +93,7 @@ const {
   mapPlannerReservoirToSourceCandidates,
   mapSameRoleReserve,
   buildWalkingFitReservoirs,
+  shorterSwapCandidates,
 } = require("./agnostic-engine-compose");
 
 // A route needs at least an ordered pair of geocoded, stable-id stops. Fewer
@@ -1522,6 +1524,9 @@ async function composeAgnosticRouteOutputCore({
       ...(namedArea ? { namedArea } : {}),
       walkingTargetBand: resolveAgnosticWalkingTargetBand(walkingKmTarget),
       walkingFitSelection: synthesizeVia === "engine",
+      ...(dayEdit?.walk_limit_minutes !== undefined && anchorMode === 'place' && distanceMode === 'no_limit'
+        ? { walkSwap: { keptId: retainedSelectionIds[0],
+          intent: normalizeUserIntents([dayEdit.replacement_preference]).intents[0] } } : {}),
       experimentalAdmitCandidate: admitExperimentalInferredExternalCandidate,
       // Private caller-owned scope: registered-city fill shares admission but
       // must keep its established reservoir selection, not this type policy.
@@ -2347,6 +2352,46 @@ async function composeAgnosticRouteViaEngine({
     return { day: { ...day, primary_route: wovenRoute }, route: wovenRoute, outcome: woven };
   }
 
+  // An opt-in comparison of two ordinary places. The first result is still
+  // useful if the traveller relaxes the ceiling. Hold its exact walk until a
+  // second selection from the same admitted, time-scoped pool proves a fit.
+  async function shorterSwap(original) {
+    const limit = dayEdit?.walk_limit_minutes;
+    const time = contextBlock?.time;
+    if (!dayRhythm || distanceMode !== 'no_limit' ||
+        normalizeAnchorMode(anchorMode) !== 'place' || ephemeralIds.size || activeLiveKeeps.length ||
+        original.weave?.applied || !original.held || !time?.plan_start || !time.plan_end) return original;
+    const slot = dayEdit.slot_index;
+    const matches = route => route?.main_stops?.length === 2 && route.map_route_points?.length === 2 &&
+      route.main_stops[1 - slot].id === dayEdit.retained_candidate_ids[0] &&
+      route.main_stops.every(stop => !stop.is_live_event && !stop.chosen_event);
+    if (!matches(original.route)) return original;
+    const walk = await finalWalkingOf(original);
+    const kept = { ...original, walking: walk };
+    if (!walk?.valid || walk.checks.total_estimated_walk_minutes <= limit) return kept;
+    try {
+      const previousId = original.route.main_stops[slot].id;
+      const available = clockMinutes(time.plan_end) - clockMinutes(time.plan_start);
+      const pair = shorterSwapCandidates({ candidates: original.held.candidates, plannerRoles, dayEdit,
+        previousId, available, anchored: original.anchored });
+      if (!pair) return kept;
+      const day = await runEngine(pair, original.held.pins);
+      const route = day?.primary_route;
+      if (!matches(route) || route.main_stops[slot].id !== pair[1].id ||
+          !preservesReplacementQuality(original.route, route, preferences)) return kept;
+      const walking = await validateFinalWalking(route.map_route_points, { waitForRateSlot: true });
+      const minutes = walking.checks.total_estimated_walk_minutes;
+      if (!walking.valid || !Number.isFinite(minutes) || minutes > limit ||
+          walking.checks.walking_source !== walk.checks.walking_source ||
+          walking.checks.fallback_used !== walk.checks.fallback_used ||
+          !dayClock({ stops: route.main_stops, walks: [0, minutes], date: effectiveDate, now: time.now,
+            planStart: time.plan_start, planEnd: time.plan_end, strictEnd: true })) return kept;
+      return { ...original, day, route, walking };
+    } catch {
+      return kept;
+    }
+  }
+
   const requestedPins = Array.isArray(pinnedStopIds) ? [...pinnedStopIds] : [];
   let finalized = await finalize(requestedPins);
   // A manual edit is atomic: incompatibility with a commitment must be
@@ -2393,6 +2438,7 @@ async function composeAgnosticRouteViaEngine({
       }
     }
   }
+  if (dayEdit?.walk_limit_minutes !== undefined) finalized = await shorterSwap(finalized);
   finalized = await chooseMealSpacedFinal(finalized, checkedWalking);
   if (finalized.walking) checkedWalking = finalized.walking;
   const comparedRoute = finalized.route;

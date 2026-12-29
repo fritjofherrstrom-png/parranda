@@ -603,6 +603,27 @@ test('applied removal and explicit empty day keep exact edit and pin truth throu
   }
 });
 
+test('a walking comparison publishes exactly the reviewed pair, without its search limit', async t => {
+  const h = await setup(t);
+  const day_edit = { version: 1, action: 'replace', candidate_id: IDS[2], retained_candidate_ids: [IDS[1]],
+    target_stop_count: 2, slot_index: 1, replacement_preference: 'culture', removed_candidate_ids: [], walk_limit_minutes: 20 };
+  const body = { ...BODY, day_edit, pinned_candidate_ids: [IDS[1]], distance_mode: 'no_limit',
+    day_window: { start: '14:00', end: '18:00' } };
+  const result = await request(h.server, { pathname: `${ROUTE}&include_day_snapshot=1`, body });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.agnostic_route_output_experiment.day_edit.status, 'applied');
+  assert.equal(result.body.day_snapshot.state, 'ready');
+  const read = await request(h.server, { method: 'GET', pathname: `/api/shared-days/${result.body.day_snapshot.ref}`, body: null });
+  assert.equal(read.status, 200);
+  const reviewed = result.body.days[0].primary_route.main_stops.map(stop => stop.id);
+  assert.deepEqual(read.body.intent.dayEdit.retained_candidate_ids, reviewed);
+  assert.equal(read.body.intent.dayEdit.action, 'remove');
+  assert.deepEqual(read.body.intent.pinnedCandidateIds, [IDS[1]]);
+  assert.deepEqual(read.body.intent.excludedCandidateIds, [IDS[2]]);
+  assert.equal(JSON.stringify(read.body).includes('walk_limit_minutes'), false);
+  assert.equal(JSON.stringify(result.body).includes('walking_swap_candidates'), false);
+});
+
 test('implicit selected composition date is retained across a later clock rollover', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
   let weatherCalls = 0;

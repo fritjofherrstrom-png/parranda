@@ -47,7 +47,7 @@ const fields = {
   RequestEdit: { version: r(enumeration(1)), action: r(enumeration('remove','replace')), candidate_id: r('editId'),
     retained_candidate_ids: r(array('editId',0,6)), target_stop_count: r('count'), slot_index: r('count'),
     replacement_preference: rule(preference,true,true),
-    removed_candidate_ids: r(array('editId',0,12)), preserve_retained: o('bool'), release_extent: o('bool') },
+    removed_candidate_ids: r(array('editId',0,12)), preserve_retained: o('bool'), release_extent: o('bool'), walk_limit_minutes: o('count') },
   DayWindow: { start: rule('clock',true,true), end: rule('clock',true,true) },
   AcknowledgedIntent: { dayWindow: o('DayWindow'), dateIso: r('date'), place: r('label500'), placeLabel: r('label500'), placeRef: r('placeRef'), mode: r(enumeration('typed')),
     selected: r(preferences),

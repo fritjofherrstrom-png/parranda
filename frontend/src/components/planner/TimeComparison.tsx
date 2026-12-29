@@ -70,7 +70,11 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
     setWorking(true);
     setNotice("");
     try {
-      const offer = await request(choice, controller.signal);
+      // Only the comparison asks for a shorter walk. Apply keeps the exact
+      // reviewed stops, without replaying the search on a future edit.
+      const query = limit && replace && Number.isInteger(walk) && walk <= 1440
+        ? { ...choice, edit: { ...choice.edit, walk_limit_minutes: walk } } : choice;
+      const offer = await request(query, controller.signal);
       if (controller.signal.aborted) return;
       if (!offer) {
         setNotice(t("Hittade inget förslag som ryms med de här valen. Din dag är kvar.",
@@ -151,14 +155,16 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
             </label>
             {!conflict && <label className="flex min-h-11 cursor-pointer items-center gap-2 text-15">
               <input type="checkbox" className="h-5 w-5 shrink-0 accent-parranda-terracotta" checked={limit}
-                onChange={event => { setLimit(event.target.checked); setNotice(""); }} />
+                onChange={event => { if (working) reset(); setLimit(event.target.checked); setNotice(""); }} />
               {t(`Gå högst ${walk} min totalt`, `Walk at most ${walk} min in total`)}
             </label>}
             <div role="status" className="empty:hidden text-13 leading-relaxed text-parranda-ink-muted">{conflict
               ? t(`${conflict.name || "Besöken som blir kvar"} tar cirka ${conflict.stay} min. Du har ${conflict.available} min totalt, inklusive gångtid.`,
                 `${conflict.name || "The remaining visits"} · about ${conflict.stay} min. You have ${conflict.available} min in total, including the walk.`)
               : working
-              ? t("Kontrollerar besök och gångtid …", "Checking visits and walking time …")
+              ? limit && replace
+                ? t(`Letar efter ett byte med högst ${walk} min till fots …`, `Looking for a swap with at most ${walk} min on foot …`)
+                : t("Kontrollerar besök och gångtid …", "Checking visits and walking time …")
               : overLimit && preview ? t(
                 `Förslaget kräver ${preview.result.walk} min till fots. Du valde högst ${walk} min. Din dag är kvar.`,
                 `This would take ${preview.result.walk} min on foot. Your limit is ${walk} min. Your day is unchanged.`) : notice}</div>
