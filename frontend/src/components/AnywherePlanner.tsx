@@ -1,7 +1,7 @@
 import { isLiveOccurrenceId, scopeLiveChoices, selectableLiveOccurrenceId } from "../lib/live-stop-choice.mjs";
 import { urlEntryCommitments } from "../lib/url-entry-commitments.mjs";
 import TimeComparison from "./planner/TimeComparison";
-import { compareDay, startStillAhead, timeChoices, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
+import { compareDay, pendingComparisonTiming, startStillAhead, timeChoices, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
 import { SearchHeading } from "./shared/SearchHeading";
 import type { Commitments } from "./planner/commitments";
 /**
@@ -3705,7 +3705,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     lastEntryRef.current?.safeResponse?.days === safeResponse?.days &&
     lastRequestedAnchorRef.current && anchorKey(lastRequestedAnchorRef.current) === displayedAnchorKeyRef.current &&
     startStillAhead(planHours, shownDate);
-  const requestComparison = async ({ edit }: TimeChoice, signal: AbortSignal, waitingForEvents: () => void) => {
+  const requestComparison = async ({ edit }: TimeChoice, signal: AbortSignal, waitingForEvents: (timing: ComparisonTiming | null) => void) => {
     const anchor = lastRequestedAnchorRef.current;
     if (!anchor || !stillComparing()) return null;
     const excluded = [...new Set([...comparisonLedger.excludedIds, edit.candidate_id])];
@@ -3732,7 +3732,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     let body = initial;
     if (initial?.live_events?.pending === true) {
       if (!capability) throw new Error("comparison_events_unavailable");
-      waitingForEvents();
+      waitingForEvents(pendingComparisonTiming(safeResponse, initial, edit, excluded, lang));
       const completion = await followLiveCompletion({
         capability, signal, allowUpgrade: () => false,
         onLiveEvents: (events, snapshot) => {

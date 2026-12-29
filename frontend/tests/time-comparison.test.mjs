@@ -315,6 +315,7 @@ test("retained visits add up before walking and choosing another stop clears tha
 });
 
 const completionReads = h => h.fetchMock.calls.filter(c=>c.url==="/api/planner-live-completion");
+const waitingText = h => h.container.querySelector("[data-time-comparison] [role=status]")?.textContent || "";
 const token = "comparison-only-token";
 const live = (pending = false) => ({ selected_date:date, pending, coverage:"covered", tonight:[], this_week:[] });
 const terminal = () => ({ live_events:live(), day_snapshot:receipt("c"),
@@ -333,14 +334,18 @@ test("a cold comparison follows just its own events and applies the terminal rec
   assert.equal(query.has("include_live_route_upgrade"),false);
   await pendingComparison(h,req);
   assert.match(h.text(),/Checking events/);
+  assert.match(waitingText(h),/Estimate.*9 min on foot.*16:40.*Checking events/);
+  assert.doesNotMatch(waitingText(h),/Market square|comparison-only-token/);
   assert.equal(Boolean(button(h,/^Use alternative/)),false);
   await h.clock.advance(2000);
   const read=completionReads(h)[0];
   assert.deepEqual(read.body,{token});
   await h.fetchMock.respond(read,{},202);
   await h.clock.advance(3000);
+  assert.match(waitingText(h),/9 min on foot.*16:40/);
   assert.deepEqual(h.readStorage(LAST_KEY),original);
   await h.fetchMock.respond(completionReads(h)[1],terminal());
+  assert.equal(waitingText(h),"");
   assert.equal(h.fetchMock.calls.some(c=>c.url.includes("live-route-upgrade")),false);
   assert.equal(calls(h).length,2);
   assert.ok(button(h,/^Use alternative/));
@@ -361,6 +366,7 @@ test("cancel while Live is settling aborts the private read and a late reply sta
   const original=h.readStorage(LAST_KEY);
   await pendingComparison(h,await compare(h));
   assert.match(h.text(),/Hämtar evenemang/);
+  assert.match(waitingText(h),/Preliminärt.*9 min till fots.*16:40.*Hämtar evenemang/);
   await h.clock.advance(2000);
   const read=completionReads(h)[0];
   assert.ok(read);
@@ -369,6 +375,7 @@ test("cancel while Live is settling aborts the private read and a late reply sta
   assert.equal(read.aborted,true);
   await h.fetchMock.releaseBody(read);
   await h.clock.advance(10000);
+  assert.equal(waitingText(h),"");
   assert.equal(completionReads(h).length,1);
   assert.equal(Boolean(button(h,/^Använd förslaget/)),false);
   assert.deepEqual(h.readStorage(LAST_KEY),original);
@@ -389,6 +396,7 @@ for (const why of ["expired","missing capability","other date"]) test("a tempora
     else await h.fetchMock.respond(read,{...terminal(),live_events:{...live(),selected_date:isoDateFromOffset(3)}});
   }
   assert.match(h.text(),/Couldn’t compare right now/);
+  assert.doesNotMatch(waitingText(h),/9 min on foot|16:40/);
   assert.doesNotMatch(h.text(),/Couldn’t find an alternative/);
   assert.equal(Boolean(button(h,/^Use alternative/)),false);
   assert.deepEqual(h.readStorage(LAST_KEY),original);
@@ -402,6 +410,8 @@ test("a terminal event list cannot override the selected walking cap",async t=>{
   await click(h,/^Show alternative/);
   const req=calls(h)[1];
   await pendingComparison(h,req,26);
+  assert.match(waitingText(h),/Checking events/);
+  assert.doesNotMatch(waitingText(h),/26 min|16:55|Estimate/);
   await h.clock.advance(2000);
   const read=completionReads(h)[0];
   assert.ok(read);
@@ -425,4 +435,48 @@ test("a missing final share receipt never inherits the preliminary one",async t=
   assert.deepEqual(entry.inputs.dayEdit.retained_candidate_ids,["a","c"]);
   assert.equal(entry.safeResponse.day_snapshot?.ref,undefined);
   assert.equal(JSON.stringify(entry).includes(token),false);
+});
+
+test("the early estimate qualifies uncertain hours and a tight finish without offering to apply",async t=>{
+  const h=await start(t);
+  const original=h.readStorage(LAST_KEY);
+  const req=await compare(h);
+  await h.fetchMock.respond(req,{...answer([terrace,bakery],25,req.body.day_edit),
+    live_events:live(true),live_completion:{version:1,token,expires_in_ms:60000}});
+  assert.match(waitingText(h),/Estimate.*25 min on foot.*17:00.*no time to spare.*opening hours unconfirmed/i);
+  assert.equal(Boolean(button(h,/^Use alternative/)),false);
+  assert.deepEqual(h.readStorage(LAST_KEY),original);
+  await click(h,/^Cancel/);
+});
+
+test("changing the cap retires the early estimate and cancels its pending read",async t=>{
+  const h=await start(t);
+  await pendingComparison(h,await compare(h));
+  assert.match(waitingText(h),/9 min on foot/);
+  await h.clock.advance(2000);
+  const read=completionReads(h)[0];
+  await h.act(()=>h.container.querySelector("[data-time-comparison] input[type=checkbox]").click());
+  assert.equal(read.aborted,true);
+  assert.equal(waitingText(h),"");
+  await h.clock.advance(6000);
+  assert.equal(completionReads(h).length,1);
+  assert.equal(calls(h).length,2);
+});
+
+for (const [why,modify] of [
+  ["wrong calendar date",r=>r.live_events.selected_date=isoDateFromOffset(3)],
+  ["missing leg",r=>r.days[0].primary_route.legs=[]],
+  ["unconfirmed swap",r=>r.agnostic_route_output_experiment.day_edit.status="refused"],
+  ["too late",r=>r.days[0].primary_route.legs[0].estimated_walk_minutes=35],
+]) test("wait without a premature time estimate for a route with "+why,async t=>{
+  const h=await start(t);
+  const req=await compare(h);
+  const response={...answer([terrace,square],9,req.body.day_edit),
+    live_events:live(true),live_completion:{version:1,token,expires_in_ms:60000}};
+  modify(response);
+  await h.fetchMock.respond(req,response);
+  assert.match(waitingText(h),/^Checking events/);
+  assert.doesNotMatch(waitingText(h),/on foot|16:40|Estimate/);
+  assert.equal(Boolean(button(h,/^Use alternative/)),false);
+  await click(h,/^Cancel/);
 });

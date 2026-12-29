@@ -1,11 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { walkingDistanceLabel } from "../../lib/route-context-view.mjs";
-import { type Comparison, type ReviewedEdit, type TimeChoice } from "../../lib/time-comparison";
+import { type Comparison, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../../lib/time-comparison";
 import { ClockIcon, WalkIcon } from "../shared/icons";
 import { busyButton, buttonClass } from "../shared/ui";
 import type { Lang, Translate } from "./copy";
 
 type Preview = { result: Comparison; answer: ReviewedEdit };
+type Stage = { kind: "route" } | { kind: "events"; timing: ComparisonTiming | null };
 type Props = {
   t: Translate;
   lang: Lang;
@@ -14,9 +15,23 @@ type Props = {
   options: TimeChoice[];
   walk: number;
   editHours: () => void;
-  request: (choice: TimeChoice, signal: AbortSignal, waitingForEvents: () => void) => Promise<Preview | null>;
+  request: (choice: TimeChoice, signal: AbortSignal, waitingForEvents: (timing: ComparisonTiming | null) => void) => Promise<Preview | null>;
   accept: (choice: TimeChoice, answer: ReviewedEdit) => boolean;
 };
+
+function WaitingForEvents({ timing, t }: { timing: ComparisonTiming | null; t: Translate }) {
+  return <>
+    {timing && <span className="mb-1 block">
+      <strong className="block text-15 text-parranda-ink">
+        {t(`Preliminärt · ${timing.walk} min till fots · klar ${timing.done}`,
+          `Estimate · ${timing.walk} min on foot · finish ${timing.done}`)}
+      </strong>
+      {timing.margin === 0 && t("Ingen tidsmarginal. ", "No time to spare. ")}
+      {timing.uncertain && t("Öppettider obekräftade.", "Opening hours unconfirmed.")}
+    </span>}
+    {t("Hämtar evenemang … Du kan avbryta.", "Checking events … You can cancel.")}
+  </>;
+}
 
 // The candidate and its server receipt live only here until the reader
 // accepts. Neither opening this panel nor dismissing it is a planner edit.
@@ -24,7 +39,7 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
   const [open, setOpen] = useState(false);
   const [slot, setSlot] = useState(0);
   const [limit, setLimit] = useState(false);
-  const [stage, setStage] = useState<"route" | "events" | null>(null);
+  const [stage, setStage] = useState<Stage | null>(null);
   const working = stage !== null;
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -68,15 +83,16 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
     if (task.current || conflict) return;
     const controller = new AbortController();
     task.current = controller;
-    setStage("route");
+    setStage({ kind: "route" });
     setNotice("");
     try {
       // Only the comparison asks for a shorter walk. Apply keeps the exact
       // reviewed stops, without replaying the search on a future edit.
       const query = limit && replace && Number.isInteger(walk) && walk <= 1440
         ? { ...choice, edit: { ...choice.edit, walk_limit_minutes: walk } } : choice;
-      const offer = await request(query, controller.signal, () => {
-        if (task.current === controller) setStage("events");
+      const offer = await request(query, controller.signal, estimate => {
+        if (task.current !== controller) return;
+        setStage({ kind: "events", timing: estimate && limit && estimate.walk > walk ? null : estimate });
       });
       if (controller.signal.aborted) return;
       if (!offer) {
@@ -161,11 +177,11 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
                 onChange={event => { if (working) reset(); setLimit(event.target.checked); setNotice(""); }} />
               {t(`Gå högst ${walk} min totalt`, `Walk at most ${walk} min in total`)}
             </label>}
-            <div role="status" className="empty:hidden text-13 leading-relaxed text-parranda-ink-muted">{conflict
+            <div role="status" className="empty:hidden text-pretty text-13 leading-relaxed text-parranda-ink-muted">{conflict
               ? t(`${conflict.name || "Besöken som blir kvar"} tar cirka ${conflict.stay} min. Du har ${conflict.available} min totalt, inklusive gångtid.`,
                 `${conflict.name || "The remaining visits"} · about ${conflict.stay} min. You have ${conflict.available} min in total, including the walk.`)
-              : stage === "events"
-              ? t("Hämtar evenemang för dagen … Du kan avbryta.", "Checking events for your day … You can cancel.")
+              : stage?.kind === "events"
+              ? <WaitingForEvents timing={stage.timing} t={t} />
               : working
               ? limit && replace
                 ? t(`Letar efter ett byte med högst ${walk} min till fots …`, `Looking for a swap with at most ${walk} min on foot …`)
