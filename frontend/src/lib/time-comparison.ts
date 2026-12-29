@@ -1,0 +1,119 @@
+import { normalizeDayEdit, type DayEdit } from "../../../shared/planner-intent.mjs";
+import { clockMinutes } from "../../../shared/day-window.mjs";
+import { stopTitleText } from "../../../shared/readable-name.mjs";
+import { dayClock, usualStay } from "./day-clock.mjs";
+import { primaryRouteStops } from "./maps-links.mjs";
+import { routePreferenceCoverage } from "./route-context-view.mjs";
+import { placeClock, stopId } from "./street-day.mjs";
+import { stopHoursUnknown } from "./stop-card-facts.mjs";
+import { anywhereDecision } from "./anywhere-decision";
+
+type Lang = "sv" | "en";
+export type TimeChoice = { edit: DayEdit; label: string };
+export type Comparison = {
+  done: string; margin: number; walk: number; distance: number | null;
+  stops: { label: string; at: string; added: boolean; uncertain: boolean }[];
+};
+export type ReviewedEdit = { body: any; response: Pick<Response, "status" | "ok"> };
+
+function ordinary(stops: any[]) {
+  return stops.length >= 2 && stops.length <= 6 && stops.every(stop =>
+    stop && stopId(stop) && !stop.chosen_event && !stop.is_live_event && !stop.live_occurrence_id) &&
+    new Set(stops.map(stopId)).size === stops.length;
+}
+
+// No inferred walking time. The same published legs must account for the
+// complete line on screen, without an endpoint or an ambiguous label.
+function walksFor(route: any, stops: any[]) {
+  const legs = route?.legs;
+  if (!Array.isArray(legs) || legs.length !== stops.length - 1 ||
+      route?.map_route_points?.some((p: any) => p?.role === "start" || p?.role === "end")) return null;
+  const names = stops.map(s => String(s.label || s.name || "").trim());
+  if (names.includes("") || new Set(names).size !== names.length) return null;
+  const walks = [0];
+  for (const [i, leg] of legs.entries()) {
+    if (leg?.from_label?.trim() !== names[i] || leg?.to_label?.trim() !== names[i + 1] ||
+        !Number.isFinite(leg.estimated_walk_minutes) || leg.estimated_walk_minutes < 0) return null;
+    walks.push(leg.estimated_walk_minutes);
+  }
+  return walks;
+}
+
+export function startStillAhead(time: any, date: string) {
+  const local = placeClock(time);
+  if (!local) return typeof time?.now === "string" && time.now.slice(0, 10) < date;
+  return local.date < date || (local.date === date && local.clock < time.plan_start);
+}
+
+// A two-stop day needs a replacement. Longer days can give up one visit.
+// Existing pins stay in the retained set. The longest visit is suggested
+// first, leaving the choice of which stop can change to the traveller.
+export function timeChoices(original: any, picks: string[], priority: string[], pins: string[], lang: Lang) {
+  const stops = primaryRouteStops(original);
+  if (original?.days?.length !== 1 || !ordinary(stops)) return null;
+  const ids = stops.map(stopId);
+  const walks = walksFor(original.days[0].primary_route, stops);
+  if (!walks || pins.some(id => !ids.includes(id))) return null;
+  const replace = stops.length === 2;
+  const options: TimeChoice[] = [];
+  for (const [i, stop] of stops.entries()) {
+    if (pins.includes(ids[i])) continue;
+    const label = stopTitleText(stop, lang);
+    const matches = routePreferenceCoverage([stop], picks);
+    const preferred = [...priority, ...picks].find(p => matches.covered_preferences.includes(p))
+      ?? [...priority, ...picks].find(p => matches.partial_preferences.includes(p)) ?? picks[0];
+    const edit = normalizeDayEdit({
+      version: 1, action: replace ? "replace" : "remove", slot_index: i, candidate_id: ids[i],
+      retained_candidate_ids: ids.filter(id => id !== ids[i]),
+      target_stop_count: replace ? ids.length : ids.length - 1,
+      replacement_preference: replace ? preferred : null, removed_candidate_ids: replace ? [] : [ids[i]],
+    });
+    if (label && edit) options.push({ label, edit });
+  }
+  options.sort((a,b) => usualStay(stops[b.edit.slot_index]) - usualStay(stops[a.edit.slot_index])
+    || b.edit.slot_index - a.edit.slot_index);
+  return options.length ? { options, walk: walks.reduce((sum, n) => sum + n, 0) } : null;
+}
+
+// Evaluate the server's actual answer. A positive estimate is useful only
+// when it describes the exact edit the reader was offered.
+export function compareDay(original: any, offered: any, edit: DayEdit, excluded: string[], lang: Lang): Comparison | null {
+  const decision = anywhereDecision();
+  const cls = decision.classifyAnywhereResult(offered);
+  if (!decision.isComposedStatus(cls.status) || offered?.live_events?.pending) return null;
+  const next = decision.safeResponseFor(offered, cls);
+  const before = original.agnostic_route_output_experiment;
+  const after = next.agnostic_route_output_experiment;
+  const a = before?.intake?.resolved, b = after?.intake?.resolved;
+  if (after?.promotion?.promote === false) return null;
+  if (a?.place_ref ? b?.place_ref !== a.place_ref : !a?.label || a.label !== b?.label) return null;
+  const day = next.days?.[0], prior = before?.context?.time, time = after?.context?.time;
+  if (next.days?.length !== 1 || !day?.date || day.date !== original.days[0].date || !time?.plan_start || time.plan_start !== prior?.plan_start ||
+      !time.plan_end || time.plan_end !== prior?.plan_end || (time.plan_date && time.plan_date !== day.date) ||
+      !startStillAhead(time, day.date)) return null;
+  const receipt = after?.day_edit;
+  const stops = primaryRouteStops(next);
+  if (!ordinary(stops) || receipt?.version !== 1 || receipt.status !== "applied" || receipt.action !== edit.action ||
+      receipt.candidate_id !== edit.candidate_id || receipt.unavailable_retained_candidate_ids?.length ||
+      receipt.target_stop_count !== edit.target_stop_count || receipt.actual_stop_count !== stops.length ||
+      !Array.isArray(receipt.result_candidate_ids) || receipt.result_candidate_ids.length !== stops.length ||
+      after?.pinned_candidates?.unhonored?.length) return null;
+  const expected = [...edit.retained_candidate_ids];
+  const replace = edit.action === "replace";
+  if (replace) expected.splice(edit.slot_index, 0, receipt.replacement_candidate_id);
+  if (stops.length !== expected.length || stops.some((s, i) => stopId(s) !== expected[i] ||
+      receipt.result_candidate_ids[i] !== expected[i] || excluded.includes(stopId(s)) ||
+      stopId(s) === edit.candidate_id)) return null;
+  const walks = walksFor(day.primary_route, stops);
+  if (!walks) return null;
+  const clock = dayClock({ stops, walks, date: day.date, now: time.now, planStart: time.plan_start, planEnd: time.plan_end, strictEnd: true });
+  const end = clockMinutes(time.plan_end), done = clockMinutes(clock?.done);
+  if (!clock?.done || end === null || done === null || done > end || clock.over) return null;
+  const distance = day.primary_route.estimated_km;
+  return {
+    done: clock.done, margin: end - done, walk: walks.reduce((sum, n) => sum + n, 0),
+    distance: Number.isFinite(distance) && distance >= 0 ? distance : null,
+    stops: stops.map((s, i) => ({ label: stopTitleText(s, lang), at: clock.times[i],
+      added: replace && i === edit.slot_index, uncertain: stopHoursUnknown(s) })),
+  };
+}

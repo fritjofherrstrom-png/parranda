@@ -140,14 +140,14 @@ function ending(over, planEnd) {
 }
 
 /**
- * @param {{ stops: any[], walks: (number | null)[], date?: string | null, now?: string | null }} input
+ * @param {{ stops: any[], walks: (number | null)[], date?: string | null, now?: string | null, planStart?: string | null, planEnd?: string | null, strictEnd?: boolean }} input
  *   walks: minutes into each stop; the first from where the day starts (0 when it starts there).
  *   now: the place's local time when the day was built, "2026-12-23T14:51:00".
  *   planStart, planEnd: the hours the traveller gave the day, "10:00".
  * @returns {{ start: string, suggested: boolean, times: string[], stay: [number, number], done?: string, end?: string, over?: boolean, free?: number } | null}
  *   free: the stop the day waits for, with time of one's own before it.
  */
-export function dayClock({ stops, walks, date = null, now = null, planStart = null, planEnd = null }) {
+export function dayClock({ stops, walks, date = null, now = null, planStart = null, planEnd = null, strictEnd = false }) {
   if (!Array.isArray(stops) || stops.length < 2 || walks?.length !== stops.length) return null;
   if (!walks.every((walk) => Number.isFinite(walk) && walk >= 0)) return null;
   if (stops.some(beside)) return null;
@@ -222,11 +222,24 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
   // Nobody has to be at an event's door before it opens.
   if (suggested && eventStartOf(stops[0]) !== null) start = Math.max(start, times[0] - walks[0]);
   const stays = stops.map(usualStay);
+  // A proposed change must fit before rounding. Keep the usual tolerance
+  // for describing an existing day (including an overnight finish).
+  const finish = times.at(-1) + stays.at(-1);
+  if (strictEnd) {
+    if (minutes(planEnd) === null || finish > minutes(planEnd)) return null;
+    // A short look before closing may suffice on the existing line. Don't
+    // propose the full stay as a fix if a stated window cuts it short.
+    if (stops.some((stop, i) => {
+      const windows = statedSpans(stop);
+      return windows && !windows.some(([opens, closes]) => times[i] >= opens &&
+        times[i] + stays[i] <= (closes <= opens ? closes + 1440 : closes));
+    })) return null;
+  }
   const free = stops.findIndex((stop, index) => index > 0 && walked[index] - walked[index - 1] - stays[index - 1] - walks[index] >= 45);
   return { start: clockLabel(start), suggested, times: times.map((minute) => clockLabel(five(minute))),
     stay: stayRange(stops, stays), ...(hours ? { hours } : {}),
     ...(free > 0 ? { free } : {}),
-    ...ending(times.at(-1) + stays.at(-1), planEnd) };
+    ...ending(finish, planEnd) };
 }
 
 /**

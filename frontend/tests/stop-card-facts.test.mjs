@@ -232,3 +232,9 @@ test("missing hours are worth a look on a Sunday or Monday, for places that ofte
   assert.equal(hoursWorthChecking({ type: "park" }, "2027-01-10"), false);
   assert.equal(hoursWorthChecking(shop, null), false);
 });
+
+test("a bakery depends on opening hours in a timed plan", () => {
+  assert.equal(stopHoursUnknown({ type: "bakery" }), true);
+  assert.equal(stopTypeLabel({ type: "bakery" }, "sv"), "Bageri");
+  assert.equal(stopHoursUnknown({ type: "bakery", selected_day_hours: { status:"known", all_day:true } }), false);
+});

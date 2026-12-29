@@ -68,7 +68,7 @@ export function earlierStart({ stops, walks, date, now, start, end, local = null
   if (gone === null) return null;
   for (let at = Math.floor((from - 1) / 30) * 30; at >= EARLIEST_START && at > gone; at -= 30) {
     const planStart = clockLabel(at);
-    const plan = dayClock({ stops, walks, date, now, planStart, planEnd: end });
+    const plan = dayClock({ stops, walks, date, now, planStart, planEnd: end, strictEnd: true });
     const done = clockMinutes(plan?.done);
     if (done !== null && !plan.over && done >= at && done <= until) return { start: planStart, done: plan.done };
   }
