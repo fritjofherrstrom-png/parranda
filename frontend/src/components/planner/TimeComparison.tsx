@@ -14,7 +14,7 @@ type Props = {
   options: TimeChoice[];
   walk: number;
   editHours: () => void;
-  request: (choice: TimeChoice, signal: AbortSignal) => Promise<Preview | null>;
+  request: (choice: TimeChoice, signal: AbortSignal, waitingForEvents: () => void) => Promise<Preview | null>;
   accept: (choice: TimeChoice, answer: ReviewedEdit) => boolean;
 };
 
@@ -24,7 +24,8 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
   const [open, setOpen] = useState(false);
   const [slot, setSlot] = useState(0);
   const [limit, setLimit] = useState(false);
-  const [working, setWorking] = useState(false);
+  const [stage, setStage] = useState<"route" | "events" | null>(null);
+  const working = stage !== null;
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const task = useRef<AbortController | null>(null);
@@ -38,7 +39,7 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
   function reset() {
     task.current?.abort();
     task.current = null;
-    setWorking(false);
+    setStage(null);
     setPreview(null);
     setNotice("");
   }
@@ -67,14 +68,16 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
     if (task.current || conflict) return;
     const controller = new AbortController();
     task.current = controller;
-    setWorking(true);
+    setStage("route");
     setNotice("");
     try {
       // Only the comparison asks for a shorter walk. Apply keeps the exact
       // reviewed stops, without replaying the search on a future edit.
       const query = limit && replace && Number.isInteger(walk) && walk <= 1440
         ? { ...choice, edit: { ...choice.edit, walk_limit_minutes: walk } } : choice;
-      const offer = await request(query, controller.signal);
+      const offer = await request(query, controller.signal, () => {
+        if (task.current === controller) setStage("events");
+      });
       if (controller.signal.aborted) return;
       if (!offer) {
         setNotice(t("Hittade inget förslag som ryms med de här valen. Din dag är kvar.",
@@ -86,7 +89,7 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
     } finally {
       if (task.current === controller) {
         task.current = null;
-        setWorking(false);
+        setStage(null);
       }
     }
   }
@@ -161,6 +164,8 @@ export default function TimeComparison({ t, lang, start, end, options, walk, edi
             <div role="status" className="empty:hidden text-13 leading-relaxed text-parranda-ink-muted">{conflict
               ? t(`${conflict.name || "Besöken som blir kvar"} tar cirka ${conflict.stay} min. Du har ${conflict.available} min totalt, inklusive gångtid.`,
                 `${conflict.name || "The remaining visits"} · about ${conflict.stay} min. You have ${conflict.available} min in total, including the walk.`)
+              : stage === "events"
+              ? t("Hämtar evenemang för dagen … Du kan avbryta.", "Checking events for your day … You can cancel.")
               : working
               ? limit && replace
                 ? t(`Letar efter ett byte med högst ${walk} min till fots …`, `Looking for a swap with at most ${walk} min on foot …`)

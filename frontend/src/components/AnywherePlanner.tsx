@@ -3705,7 +3705,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     lastEntryRef.current?.safeResponse?.days === safeResponse?.days &&
     lastRequestedAnchorRef.current && anchorKey(lastRequestedAnchorRef.current) === displayedAnchorKeyRef.current &&
     startStillAhead(planHours, shownDate);
-  const requestComparison = async ({ edit }: TimeChoice, signal: AbortSignal) => {
+  const requestComparison = async ({ edit }: TimeChoice, signal: AbortSignal, waitingForEvents: () => void) => {
     const anchor = lastRequestedAnchorRef.current;
     if (!anchor || !stillComparing()) return null;
     const excluded = [...new Set([...comparisonLedger.excludedIds, edit.candidate_id])];
@@ -3721,12 +3721,29 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     // Request a finished day, with its own share receipt. No deferred Live
     // route upgrade may silently change the proposal after it is reviewed.
     const { response, body: raw } = await fetchPlannerLifecycle(
-      `/api/route-recommendations?lang=${lang}&include_day_snapshot=1`, {
+      `/api/route-recommendations?lang=${lang}&include_day_snapshot=1&include_live_completion=1`, {
         payload, signal, onCancellationReady: cancel => signal.addEventListener("abort", cancel, { once: true }),
       });
     if (signal.aborted || !stillComparing()) return null;
     if (!response.ok) throw new Error("comparison_unavailable");
-    const { body } = takeLiveCompletion(raw);
+    // Finish this proposal's own event list and share receipt. A route
+    // upgrade would replace the stops the traveller is trying to compare.
+    const { body: initial, capability } = takeLiveCompletion(raw);
+    let body = initial;
+    if (initial?.live_events?.pending === true) {
+      if (!capability) throw new Error("comparison_events_unavailable");
+      waitingForEvents();
+      const completion = await followLiveCompletion({
+        capability, signal, allowUpgrade: () => false,
+        onLiveEvents: (events, snapshot) => {
+          body = { ...initial, live_events: events, day_snapshot: snapshot };
+        },
+      });
+      if (signal.aborted || !stillComparing()) return null;
+      if (completion.live !== "terminal" || body.live_events?.selected_date !== shownDate) {
+        throw new Error("comparison_events_unavailable");
+      }
+    }
     const result = compareDay(safeResponse, body, edit, excluded, lang);
     return result ? { result, answer: { body, response: { status: response.status, ok: response.ok } } } : null;
   };
