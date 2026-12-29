@@ -3,7 +3,7 @@
  * a year ahead. The date is the device's own picker, laid over a segment that
  * reads the chosen date back.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { MAX_DAYS_AHEAD, MAX_TRIP_DAYS, freezeComposeDateIso, isoDateFromOffset, offsetOfDate } from "../../lib/anywhere-payload.mjs";
 import { clockMinutes, EARLIEST_START, normalizeDayWindow, SHORTEST_WINDOW, type DayWindow } from "../../../../shared/day-window.mjs";
 import { segmentClass, segmentGroup } from "./ui";
@@ -118,9 +118,10 @@ const halfHours = (from: number, to: number) => Array.from({ length: Math.floor(
 });
 
 /** When the day may start and when the traveller must be done. Either may stay open. */
-export function HoursPicker({ lang, value, isToday, now = null, onChange, ring = "" }: {
+export function HoursPicker({ lang, value, startRef, isToday, now = null, onChange, ring = "" }: {
   lang: Lang;
   value: DayWindow | null;
+  startRef?: Ref<HTMLSelectElement>;
   isToday: boolean;
   /** The place's own clock when the day is today: hours already gone are no choice. */
   now?: string | null;
@@ -137,10 +138,10 @@ export function HoursPicker({ lang, value, isToday, now = null, onChange, ring =
     const valid = normalizeDayWindow(next);
     if (valid || (next.start === null && next.end === null)) onChange(valid);
   };
-  const field = (label: string, chosen: string | null, open: string, options: string[], pick: (value: string | null) => void) => (
+  const field = (label: string, chosen: string | null, open: string, options: string[], pick: (value: string | null) => void, ref?: Ref<HTMLSelectElement>) => (
     <label className="flex min-w-0 flex-1 flex-col gap-1 text-13 font-semibold text-parranda-ink-muted">
       {label}
-      <select value={chosen ?? ""} onChange={(event) => pick(event.currentTarget.value || null)}
+      <select ref={ref} value={chosen ?? ""} onChange={(event) => pick(event.currentTarget.value || null)}
         className={`min-h-11 w-full rounded-parranda-btn border-0 border-r-8 border-solid border-transparent bg-parranda-fill px-3 text-base text-parranda-ink ${chosen ? "font-bold" : ""}${ring}`}>
         <option value="">{open}</option>
         {(chosen && !options.includes(chosen) ? [chosen, ...options] : options).map((time) => <option key={time} value={time}>{time}</option>)}
@@ -149,7 +150,7 @@ export function HoursPicker({ lang, value, isToday, now = null, onChange, ring =
   );
   return (
     <div className="flex gap-2 sm:max-w-xs">
-      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(EARLIEST_START, latestStart).filter((time) => gone === null || (clockMinutes(time) ?? 0) > gone), (next) => set({ start: next, end }))}
+      {field(t("Börja", "Start"), start, isToday ? t("Nu", "Now") : t("När som helst", "Any time"), halfHours(EARLIEST_START, latestStart).filter((time) => gone === null || (clockMinutes(time) ?? 0) > gone), (next) => set({ start: next, end }), startRef)}
       {field(t("Klar senast", "Done by"), end, t("Öppet slut", "Open"), halfHours(Math.max(8 * 60, (clockMinutes(start) ?? 0) + SHORTEST_WINDOW), 23 * 60 + 30)
         .filter((time) => gone === null || (clockMinutes(time) ?? 0) >= gone + SHORTEST_WINDOW), (next) => set({ start, end: next }))}
     </div>

@@ -40,6 +40,7 @@ export default function AnchorCard({
   chosenDate,
   dayWindow = null,
   onSetHours,
+  hoursStart,
   placeTime = null,
   moodLabel,
   walkLabel,
@@ -79,6 +80,7 @@ export default function AnchorCard({
   /** The hours the traveller has; null when open. */
   dayWindow?: DayWindow | null;
   onSetHours?: (next: DayWindow | null) => boolean | void;
+  hoursStart?: RefObject<HTMLSelectElement | null>;
   /** The place's own time context, for which hours of today are left. */
   placeTime?: any;
   moodLabel: string;
@@ -478,7 +480,7 @@ export default function AnchorCard({
               onPick={(offset) => { if (onSetDay(offset) !== false) touch(`day:${offset}`); }}
               ring={(offset) => ring(`day:${offset}`)} />
             {onSetHours && (
-              <HoursPicker lang={lang} value={dayWindow} isToday={pickedIsToday} now={pickedIsToday ? clockThere?.clock ?? null : null}
+              <HoursPicker lang={lang} startRef={hoursStart} value={dayWindow} isToday={pickedIsToday} now={pickedIsToday ? clockThere?.clock ?? null : null}
                 onChange={(next) => { if (onSetHours(next) !== false) touch("hours"); }} ring={ring("hours")} />
             )}
           </div>

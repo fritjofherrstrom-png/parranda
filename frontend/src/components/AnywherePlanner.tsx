@@ -438,6 +438,19 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   // day re-composes on its own when an adjustment settles.
   const [adjustOpen, setAdjustOpen] = useState(false);
   const takeOverFocus = useRef(false);
+  const hoursStart = useRef<HTMLSelectElement>(null);
+  const focusHoursOnOpen = useRef(false);
+  function editComparisonHours() {
+    if (hoursStart.current) hoursStart.current.focus();
+    else {
+      focusHoursOnOpen.current = true;
+      setAdjustOpen(true);
+    }
+  }
+  useLayoutEffect(() => {
+    if (adjustOpen && focusHoursOnOpen.current) hoursStart.current?.focus();
+    focusHoursOnOpen.current = false;
+  }, [adjustOpen]);
   const [interestChooserOpen, setInterestChooserOpen] = useState(false);
   const recomposeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Mirrors recomposeTimerRef for rendering: an adjustment is queued behind the
@@ -3773,6 +3786,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         chosenDate={navigationDateIsoRef.current ?? freezeComposeDateIso({ dayOffset })}
         dayWindow={dayWindow}
         onSetHours={chooseHours}
+        hoursStart={hoursStart}
         placeTime={planHours}
         moodLabel={moodLabel}
         walkLabel={walkLabel}
@@ -4080,7 +4094,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
             key={JSON.stringify([comparisonIntent, comparisonRequest, lang, shownDate, dayWindow, feedbackEntry?.savedAt,
               commitments, comparison.walk, comparison.options])}
             t={t} lang={lang} start={planHours.plan_start} end={planHours.plan_end} {...comparison}
-            request={requestComparison} accept={acceptComparison} />}
+            editHours={editComparisonHours} request={requestComparison} accept={acceptComparison} />}
           earlier={startOption && { ...startOption, apply: () => chooseHours({ start: startOption.start, end: planHours.plan_end }) }}
           walkingOriginal={street.skipped.size === 0 && !street.timesFrom}
           date={shownDate}

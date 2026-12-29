@@ -13,13 +13,14 @@ type Props = {
   end: string;
   options: TimeChoice[];
   walk: number;
+  editHours: () => void;
   request: (choice: TimeChoice, signal: AbortSignal) => Promise<Preview | null>;
   accept: (choice: TimeChoice, answer: ReviewedEdit) => boolean;
 };
 
 // The candidate and its server receipt live only here until the reader
 // accepts. Neither opening this panel nor dismissing it is a planner edit.
-export default function TimeComparison({ t, lang, start, end, options, walk, request, accept }: Props) {
+export default function TimeComparison({ t, lang, start, end, options, walk, editHours, request, accept }: Props) {
   const [open, setOpen] = useState(false);
   const [slot, setSlot] = useState(0);
   const [limit, setLimit] = useState(false);
@@ -33,6 +34,7 @@ export default function TimeComparison({ t, lang, start, end, options, walk, req
   const id = useId();
   const choice = options[slot];
   const replace = choice.edit.action === "replace";
+  const { conflict } = choice;
   function reset() {
     task.current?.abort();
     task.current = null;
@@ -62,7 +64,7 @@ export default function TimeComparison({ t, lang, start, end, options, walk, req
   }, [result]);
 
   async function check() {
-    if (task.current) return;
+    if (task.current || conflict) return;
     const controller = new AbortController();
     task.current = controller;
     setWorking(true);
@@ -147,18 +149,25 @@ export default function TimeComparison({ t, lang, start, end, options, walk, req
                 {options.map((option, i) => <option key={option.edit.candidate_id} value={i}>{option.label}</option>)}
               </select>
             </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-15">
+            {!conflict && <label className="flex min-h-11 cursor-pointer items-center gap-2 text-15">
               <input type="checkbox" className="h-5 w-5 shrink-0 accent-parranda-terracotta" checked={limit}
                 onChange={event => { setLimit(event.target.checked); setNotice(""); }} />
               {t(`Gå högst ${walk} min totalt`, `Walk at most ${walk} min in total`)}
-            </label>
-            <div role="status" className="empty:hidden text-13 leading-relaxed text-parranda-ink-muted">{working
+            </label>}
+            <div role="status" className="empty:hidden text-13 leading-relaxed text-parranda-ink-muted">{conflict
+              ? t(`${conflict.name || "Besöken som blir kvar"} tar cirka ${conflict.stay} min. Du har ${conflict.available} min totalt, inklusive gångtid.`,
+                `${conflict.name || "The remaining visits"} · about ${conflict.stay} min. You have ${conflict.available} min in total, including the walk.`)
+              : working
               ? t("Kontrollerar besök och gångtid …", "Checking visits and walking time …")
               : overLimit && preview ? t(
                 `Förslaget kräver ${preview.result.walk} min till fots. Du valde högst ${walk} min. Din dag är kvar.`,
                 `This would take ${preview.result.walk} min on foot. Your limit is ${walk} min. Your day is unchanged.`) : notice}</div>
             <div className="flex flex-wrap gap-1">
-              {overLimit ? (
+              {conflict ? (
+                <button type="button" className={buttonClass("secondary", buttonSize)} onClick={() => { close(); editHours(); }}>
+                  {t("Ändra tider", "Change hours")}
+                </button>
+              ) : overLimit ? (
                 <button type="button" className={buttonClass("secondary", buttonSize)} onClick={() => setLimit(false)}>
                   {t("Visa utan gånggräns", "Show without the limit")}
                 </button>

@@ -9,7 +9,11 @@ import { stopHoursUnknown } from "./stop-card-facts.mjs";
 import { anywhereDecision } from "./anywhere-decision";
 
 type Lang = "sv" | "en";
-export type TimeChoice = { edit: DayEdit; label: string };
+export type TimeChoice = {
+  edit: DayEdit;
+  label: string;
+  conflict?: { name: string | null; stay: number; available: number };
+};
 export type Comparison = {
   done: string; margin: number; walk: number; distance: number | null;
   stops: { label: string; at: string; added: boolean; uncertain: boolean }[];
@@ -54,6 +58,10 @@ export function timeChoices(original: any, picks: string[], priority: string[], 
   const ids = stops.map(stopId);
   const walks = walksFor(original.days[0].primary_route, stops);
   if (!walks || pins.some(id => !ids.includes(id))) return null;
+  const time = original.agnostic_route_output_experiment?.context?.time;
+  const start = clockMinutes(time?.plan_start), end = clockMinutes(time?.plan_end);
+  if (start === null || end === null || end <= start) return null;
+  const available = end - start;
   const replace = stops.length === 2;
   const options: TimeChoice[] = [];
   for (const [i, stop] of stops.entries()) {
@@ -68,7 +76,15 @@ export function timeChoices(original: any, picks: string[], priority: string[], 
       target_stop_count: replace ? ids.length : ids.length - 1,
       replacement_preference: replace ? preferred : null, removed_candidate_ids: replace ? [] : [ids[i]],
     });
-    if (label && edit) options.push({ label, edit });
+    if (!label || !edit) continue;
+    // A lower bound only. The new walk, opening waits and any replacement
+    // are still unknown. No route can recover time spent at retained stops.
+    const kept = stops.filter((_, j) => j !== i);
+    const stay = kept.reduce((sum, s) => sum + usualStay(s), 0);
+    const conflict = stay > available ? {
+      name: kept.length === 1 ? stopTitleText(kept[0], lang) : null, stay, available,
+    } : undefined;
+    options.push({ label, edit, conflict });
   }
   options.sort((a,b) => usualStay(stops[b.edit.slot_index]) - usualStay(stops[a.edit.slot_index])
     || b.edit.slot_index - a.edit.slot_index);

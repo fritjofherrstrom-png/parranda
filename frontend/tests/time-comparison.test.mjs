@@ -234,7 +234,7 @@ test("do not offer a typical full visit if a venue closes halfway through it",as
 });
 
 test("choosing another stop while waiting cancels the previous offer and preserves keyboard focus",async t=>{
-  const h=await start(t);
+  const h=await start(t,answer([terrace,{...museum,type:"cafe"}],25));
   const pending=await compare(h);
   const chooser=h.container.querySelector("[data-time-comparison] select");
   assert.equal(chooser.disabled,false);
@@ -251,4 +251,42 @@ test("choosing another stop while waiting cancels the previous offer and preserv
   assert.deepEqual(current.body.day_edit.retained_candidate_ids,["b"]);
   await click(h,/^Cancel/);
   assert.equal(current.aborted,true);
+});
+
+test("keeping a 75-minute visit in a 60-minute window explains the conflict before a request and opens the existing hours",async t=>{
+  const h=await start(t,answer(),"sv");
+  const original=h.readStorage(LAST_KEY);
+  await click(h,/^Jämför med samma tider/);
+  const panel=h.container.querySelector("[data-time-comparison]");
+  const chooser=panel.querySelector("select");
+  await h.act(()=>{
+    chooser.value="1";
+    chooser.dispatchEvent(new h.window.Event("change",{bubbles:true}));
+  });
+  assert.match(panel.querySelector('[role=status]').textContent,/The museum.*75 min.*60 min/);
+  assert.equal(Boolean(button(h,/^Visa förslag/)),false);
+  assert.equal(Boolean(panel.querySelector("input[type=checkbox]")),false);
+  await click(h,/^Ändra tider/);
+  await h.clock.advance(500);
+  assert.equal(calls(h).length,1);
+  assert.equal(h.window.document.activeElement.tagName,"SELECT");
+  assert.equal(h.window.document.activeElement.value,"16:00");
+  assert.deepEqual(h.readStorage(LAST_KEY),original);
+});
+
+test("retained visits add up before walking and choosing another stop clears that conflict",async t=>{
+  const h=await start(t,answer([terrace,museum,square],10));
+  await click(h,/^Compare with the same hours/);
+  const panel=h.container.querySelector("[data-time-comparison]");
+  const chooser=panel.querySelector("select");
+  const select=async i=>h.act(()=>{
+    chooser.value=String(i);
+    chooser.dispatchEvent(new h.window.Event("change",{bubbles:true}));
+  });
+  await select(1);
+  assert.match(panel.querySelector('[role=status]').textContent,/90 min.*60 min/);
+  assert.equal(Boolean(button(h,/^Show alternative/)),false);
+  await select(0);
+  assert.ok(button(h,/^Show alternative/));
+  assert.equal(calls(h).length,1);
 });
