@@ -232,3 +232,23 @@ test("do not offer a typical full visit if a venue closes halfway through it",as
   await h.fetchMock.respond(req,next);
   assert.equal(Boolean(button(h,/^Use alternative/)),false);
 });
+
+test("choosing another stop while waiting cancels the previous offer and preserves keyboard focus",async t=>{
+  const h=await start(t);
+  const pending=await compare(h);
+  const chooser=h.container.querySelector("[data-time-comparison] select");
+  assert.equal(chooser.disabled,false);
+  await h.act(()=>{
+    chooser.focus();
+    chooser.value="1";
+    chooser.dispatchEvent(new h.window.Event("change",{bubbles:true}));
+  });
+  assert.equal(pending.aborted,true);
+  assert.ok(h.window.document.activeElement===chooser);
+  await click(h,/^Show alternative/);
+  const current=calls(h)[2];
+  assert.equal(current.body.day_edit.candidate_id,"a");
+  assert.deepEqual(current.body.day_edit.retained_candidate_ids,["b"]);
+  await click(h,/^Cancel/);
+  assert.equal(current.aborted,true);
+});

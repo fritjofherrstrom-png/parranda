@@ -142,13 +142,13 @@ export default function TimeComparison({ t, lang, start, end, options, walk, req
             <label className="block text-13 font-semibold">
               {replace ? t("Vilket stopp kan du byta?", "Which stop could you swap?") :
                 t("Vilket stopp kan du avstå från?", "Which stop could you leave out?")}
-              <select value={slot} disabled={working} className="mt-1 block min-h-11 w-full min-w-0 truncate rounded-parranda-btn bg-parranda-fill px-3 text-base font-semibold"
+              <select value={slot} className="mt-1 block min-h-11 w-full min-w-0 truncate rounded-parranda-btn bg-parranda-fill px-3 text-base font-semibold"
                 onChange={event => { reset(); setSlot(Number(event.target.value)); }}>
                 {options.map((option, i) => <option key={option.edit.candidate_id} value={i}>{option.label}</option>)}
               </select>
             </label>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-15">
-              <input type="checkbox" className="h-5 w-5 shrink-0 accent-parranda-terracotta" checked={limit} disabled={working}
+              <input type="checkbox" className="h-5 w-5 shrink-0 accent-parranda-terracotta" checked={limit}
                 onChange={event => { setLimit(event.target.checked); setNotice(""); }} />
               {t(`Gå högst ${walk} min totalt`, `Walk at most ${walk} min in total`)}
             </label>
