@@ -19,6 +19,7 @@ export type Comparison = {
   stops: { label: string; at: string; added: boolean; uncertain: boolean }[];
 };
 export type ReviewedEdit = { body: any; response: Pick<Response, "status" | "ok"> };
+export type ComparisonTiming = Pick<Comparison, "done" | "walk" | "margin"> & { uncertain: boolean };
 
 function ordinary(stops: any[]) {
   return stops.length >= 2 && stops.length <= 6 && stops.every(stop =>
@@ -91,12 +92,27 @@ export function timeChoices(original: any, picks: string[], priority: string[], 
   return options.length ? { options, walk: walks.reduce((sum, n) => sum + n, 0) } : null;
 }
 
-// Evaluate the server's actual answer. A positive estimate is useful only
-// when it describes the exact edit the reader was offered.
 export function compareDay(original: any, offered: any, edit: DayEdit, excluded: string[], lang: Lang): Comparison | null {
+  if (offered?.live_events?.pending) return null;
+  return checkedRoute(original, offered, edit, excluded, lang);
+}
+
+// Until the calendar is final, expose only timing for this exact route.
+// The completed day still goes through compareDay before it can be applied.
+export function pendingComparisonTiming(original: any, offered: any, edit: DayEdit, excluded: string[], lang: Lang): ComparisonTiming | null {
+  const events = offered?.live_events;
+  if (events?.pending !== true || events.selected_date !== original.days[0].date) return null;
+  const route = checkedRoute(original, offered, edit, excluded, lang);
+  if (!route) return null;
+  const { done, walk, margin, stops } = route;
+  return { done, walk, margin, uncertain: stops.some(stop => stop.uncertain) };
+}
+
+// Both the timing and the finished offer require the same validated edit.
+function checkedRoute(original: any, offered: any, edit: DayEdit, excluded: string[], lang: Lang): Comparison | null {
   const decision = anywhereDecision();
   const cls = decision.classifyAnywhereResult(offered);
-  if (!decision.isComposedStatus(cls.status) || offered?.live_events?.pending) return null;
+  if (!decision.isComposedStatus(cls.status)) return null;
   const next = decision.safeResponseFor(offered, cls);
   const before = original.agnostic_route_output_experiment;
   const after = next.agnostic_route_output_experiment;
