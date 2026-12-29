@@ -185,6 +185,7 @@ export default function DayHeader({
   primaryRoute,
   finish = null,
   earlier = null,
+  timeComparison = null,
   walkingOriginal = true,
   date,
   eveningIsTonight = false,
@@ -222,6 +223,7 @@ export default function DayHeader({
   tripDay?: string | null;
   primaryRoute: any;
   finish?: { headline: string; detail: string } | null;
+  timeComparison?: ReactNode;
   earlier?: { start: string; done: string; apply: () => void } | null;
   walkingOriginal?: boolean;
   /** The date of the answer on screen, including held or restored days. */
@@ -494,6 +496,7 @@ export default function DayHeader({
               <strong className="font-semibold text-parranda-ink">{finish.headline}</strong>{" "}{finish.detail}
             </p>
           )}
+          {timeComparison}
           {earlier && (
             <details key={earlier.start} className="text-15 text-parranda-ink">
               <summary className="min-h-11 cursor-pointer py-3 font-semibold underline underline-offset-4">

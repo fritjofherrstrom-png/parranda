@@ -1,5 +1,7 @@
 import { isLiveOccurrenceId, scopeLiveChoices, selectableLiveOccurrenceId } from "../lib/live-stop-choice.mjs";
 import { urlEntryCommitments } from "../lib/url-entry-commitments.mjs";
+import TimeComparison from "./planner/TimeComparison";
+import { compareDay, startStillAhead, timeChoices, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
 import { SearchHeading } from "./shared/SearchHeading";
 import type { Commitments } from "./planner/commitments";
 /**
@@ -436,6 +438,19 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   // day re-composes on its own when an adjustment settles.
   const [adjustOpen, setAdjustOpen] = useState(false);
   const takeOverFocus = useRef(false);
+  const hoursStart = useRef<HTMLSelectElement>(null);
+  const focusHoursOnOpen = useRef(false);
+  function editComparisonHours() {
+    if (hoursStart.current) hoursStart.current.focus();
+    else {
+      focusHoursOnOpen.current = true;
+      setAdjustOpen(true);
+    }
+  }
+  useLayoutEffect(() => {
+    if (adjustOpen && focusHoursOnOpen.current) hoursStart.current?.focus();
+    focusHoursOnOpen.current = false;
+  }, [adjustOpen]);
   const [interestChooserOpen, setInterestChooserOpen] = useState(false);
   const recomposeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Mirrors recomposeTimerRef for rendering: an adjustment is queued behind the
@@ -664,6 +679,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
       excludedOverride,
       pinnedOverride,
       commitmentsOverride,
+      reviewed,
     }: {
       silent?: boolean;
       langOverride?: Lang;
@@ -678,6 +694,8 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
       excludedOverride?: string[];
       pinnedOverride?: string[];
       commitmentsOverride?: Commitments;
+      // The exact terminal answer from a user-confirmed comparison.
+      reviewed?: ReviewedEdit;
     } = {},
   ) {
     if (navigationSuspendedRef.current) return;
@@ -851,7 +869,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         dayWindow: effectiveDayWindow,
         foodNeeds: readFoodNeeds(),
       });
-      const { response, body: rawBody } = await fetchPlannerLifecycle(`/api/route-recommendations?lang=${langOverride ?? lang}&${LIVE_COMPLETION_QUERY}${anchor.coords ? "" : "&include_day_snapshot=1"}`, {
+      const { response, body: rawBody } = reviewed ?? await fetchPlannerLifecycle(`/api/route-recommendations?lang=${langOverride ?? lang}&${LIVE_COMPLETION_QUERY}${anchor.coords ? "" : "&include_day_snapshot=1"}`, {
         payload: tripDays ? { ...payload, trip_days: tripDays } : payload,
         signal: controller.signal,
         onCancellationReady: (cancel) => {
@@ -2975,6 +2993,11 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
       setStopEditError("unsupported");
       return;
     }
+    applyStopEdit(edit, stopLabel, ids);
+  };
+
+  function applyStopEdit(edit: DayEdit, stopLabel: string, ids: string[], confirmed?: { anchor: Anchor; answer: ReviewedEdit; date: string }) {
+    const { candidate_id: identity, action } = edit;
     invalidateCommitmentIntent();
     commitmentAnchorKeyRef.current = displayedAnchorKeyRef.current;
     const nextCommitments = { ...commitments };
@@ -2982,11 +3005,18 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     if (action === "replace") nextCommitments[identity] = { kind: "exclude", label: stopLabel };
     setCommitments(nextCommitments);
     dayEditScopeRef.current = { anchorKey: displayedAnchorKeyRef.current, dateIso: lastEntryRef.current?.dateIso ?? null };
-    pendingStopEditRef.current = { action, originalLabel: stopLabel, candidateId: identity, order: ids, stops: publishedStops };
+    pendingStopEditRef.current = { action, originalLabel: stopLabel, candidateId: identity, order: ids, stops: routeStops };
     setStopEditPending(true);
     setDayEdit(edit);
     setExpandedStopKey(null);
-  };
+    if (confirmed) {
+      // As for Keep, these inputs already have an answer. Don't let the
+      // adjustment debounce issue a different swap after the reader chose.
+      adoptedInputsRef.current = true;
+      void execute(confirmed.anchor, { reviewed: confirmed.answer, dateIsoOverride: confirmed.date,
+        dayEditOverride: edit, commitmentsOverride: nextCommitments });
+    }
+  }
   const dismissStop = (identity: string, stopLabel: string) => editStop(identity, stopLabel, "replace");
   const removeStop = (identity: string, stopLabel: string) => editStop(identity, stopLabel, "remove");
   function openTripDay(dateIso: string) {
@@ -3653,13 +3683,65 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   const finish = finishAdvice(timedLine?.clock ?? null, publishedEnd || street.skipped.size ? null : split.core.at(-1), lang);
   // A window change normally relaxes manual edits. Never offer the shortcut
   // where that could undo a deliberate choice or change a day already in use.
-  const startOption = finish && timedLine && livePlanningAvailable && canAddPlace && !pendingRecompose &&
-    !dayEdit && !Object.keys(commitments).length && !interestFailure && !liveChoiceCount &&
-    !publishedStart && !publishedEnd && !anchorIsPosition && !street.skipped.size && !street.timesFrom &&
-    dayWindow?.start && dayWindow.start === planHours?.plan_start && dayWindow.end === planHours.plan_end
+  const fixedHours = finish && timedLine && livePlanningAvailable && canAddPlace && !pendingRecompose &&
+    !dayEdit && !interestFailure && !liveChoiceCount && !publishedStart && !publishedEnd &&
+    !anchorIsPosition && !street.skipped.size && !street.timesFrom &&
+    dayWindow?.start && dayWindow.start === planHours?.plan_start && dayWindow.end === planHours.plan_end;
+  const startOption = fixedHours && !Object.keys(commitments).length
     ? earlierStart({ stops: split.core, walks: timedLine.walks, date: shownDate, now: placeNowWhenBuilt,
         start: dayWindow.start, end: dayWindow.end, local: street.placeNow() })
     : null;
+  // Only compare an editable, settled, single day. Live list completion
+  // may rebind the same day. A different route or input invalidates the offer.
+  const comparisonLedger = scopeLiveChoices(commitments, shownDate);
+  const comparison = fixedHours && feedbackMatchesIntent && !trip.trip && !upgradePending &&
+    startStillAhead(planHours, shownDate)
+    ? timeChoices(safeResponse, selected, preferencePriority, comparisonLedger.pinnedIds, lang) : null;
+  const comparisonIntent = intentSequenceRef.current;
+  const comparisonRequest = requestSequenceRef.current;
+  const stillComparing = () => !navigationSuspendedRef.current &&
+    comparisonIntent === intentSequenceRef.current && comparisonRequest === requestSequenceRef.current &&
+    !recomposeTimerRef.current && !activeRequestRef.current && !pendingStopEditRef.current &&
+    lastEntryRef.current?.safeResponse?.days === safeResponse?.days &&
+    lastRequestedAnchorRef.current && anchorKey(lastRequestedAnchorRef.current) === displayedAnchorKeyRef.current &&
+    startStillAhead(planHours, shownDate);
+  const requestComparison = async ({ edit }: TimeChoice, signal: AbortSignal) => {
+    const anchor = lastRequestedAnchorRef.current;
+    if (!anchor || !stillComparing()) return null;
+    const excluded = [...new Set([...comparisonLedger.excludedIds, edit.candidate_id])];
+    const avoided = reusePlannedAt === displayedAnchorKeyRef.current ? [] :
+      otherDaysHere(readLS<SavedEntry[]>(SAVED_KEY, []), { anchorKey: displayedAnchorKeyRef.current, dateIso: shownDate });
+    const payload = buildAnywherePayload({
+      ...anchor, dates: [shownDate], preferences: selected, preferencePriority, dayEdit: edit,
+      dayRhythm: DAY_RHYTHMS.find(r => r.key === walkKey)?.key, dayWindow,
+      excludedCandidateIds: excluded, pinnedCandidateIds: comparisonLedger.pinnedIds,
+      visitedCandidateIds: plannedPlaceIds(avoided), foodNeeds: readFoodNeeds(),
+      intentMode: choosesEnabled ? intentMode : null,
+    });
+    // Request a finished day, with its own share receipt. No deferred Live
+    // route upgrade may silently change the proposal after it is reviewed.
+    const { response, body: raw } = await fetchPlannerLifecycle(
+      `/api/route-recommendations?lang=${lang}&include_day_snapshot=1`, {
+        payload, signal, onCancellationReady: cancel => signal.addEventListener("abort", cancel, { once: true }),
+      });
+    if (signal.aborted || !stillComparing()) return null;
+    if (!response.ok) throw new Error("comparison_unavailable");
+    const { body } = takeLiveCompletion(raw);
+    const result = compareDay(safeResponse, body, edit, excluded, lang);
+    return result ? { result, answer: { body, response: { status: response.status, ok: response.ok } } } : null;
+  };
+  const acceptComparison = ({ edit, label }: TimeChoice, answer: ReviewedEdit) => {
+    const previous = lastEntryRef.current;
+    const anchor = lastRequestedAnchorRef.current;
+    if (!anchor || !isUndoableDay(previous) || !stillComparing() || commitments[edit.candidate_id]?.kind === "pin") return false;
+    undoBaselineRef.current = { entry: previous, anchorKey: displayedAnchorKeyRef.current,
+      share: matchingSharePublication() ?? undefined };
+    applyStopEdit(edit, label, routeStops.map((s: any) => String(s.id ?? s.place_id ?? s.candidate_id)),
+      { anchor, answer, date: shownDate });
+    resultStatusRef.current?.focus({ preventScroll: true });
+    return true;
+  };
+
   const dayText = () => {
     const clock = (timedLine ?? currentLine()).clock;
     return dayAsText({
@@ -3704,6 +3786,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         chosenDate={navigationDateIsoRef.current ?? freezeComposeDateIso({ dayOffset })}
         dayWindow={dayWindow}
         onSetHours={chooseHours}
+        hoursStart={hoursStart}
         placeTime={planHours}
         moodLabel={moodLabel}
         walkLabel={walkLabel}
@@ -4007,6 +4090,11 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           tripDay={inTrip ? tripName(tripEntry?.dateIso ?? shownDate) : null}
           primaryRoute={primaryRoute}
           finish={finish}
+          timeComparison={comparison && <TimeComparison
+            key={JSON.stringify([comparisonIntent, comparisonRequest, lang, shownDate, dayWindow, feedbackEntry?.savedAt,
+              commitments, comparison.walk, comparison.options])}
+            t={t} lang={lang} start={planHours.plan_start} end={planHours.plan_end} {...comparison}
+            editHours={editComparisonHours} request={requestComparison} accept={acceptComparison} />}
           earlier={startOption && { ...startOption, apply: () => chooseHours({ start: startOption.start, end: planHours.plan_end }) }}
           walkingOriginal={street.skipped.size === 0 && !street.timesFrom}
           date={shownDate}
