@@ -185,7 +185,11 @@ function lifecycleLoader(loader, context, { partialWaitMs = PARTIAL_WAIT_MS, res
         context.warming();
         const initial = records;
         const remaining = Number.isFinite(context.deadline) ? context.deadline - Date.now() - reserveMs : partialWaitMs;
-        const waitMs = Math.max(0, Math.min(partialWaitMs, remaining));
+        // A planner with full eligibility checks can inspect the first
+        // snapshot on the usual recheck cadence. The lightweight fallback
+        // still gives independent sources the full initial window.
+        const firstCheck = typeof assessSnapshot === 'function' ? PARTIAL_RECHECK_MS : partialWaitMs;
+        const waitMs = Math.max(0, Math.min(firstCheck, partialWaitMs, remaining));
         records = await new Promise((resolve, reject) => {
           let timer;
           let settled = false;

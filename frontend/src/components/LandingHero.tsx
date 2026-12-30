@@ -15,7 +15,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { routeForInput, inlineCompletion, type CityRegistry } from "../lib/landing-routing.mjs";
-import { storeAnchorCoords, requestPosition } from "../lib/location-anchor.mjs";
+import { storeAnchorCoords, consumeAnchorCoords, requestPosition } from "../lib/location-anchor.mjs";
 import PlaceSearchField, { type PlaceSuggestion } from "./PlaceSearchField";
 import { storePlaceChoice } from "../lib/place-choice.mjs";
 import { isComposedEntry, LAST_KEY, SAVED_KEY } from "../lib/anywhere-storage.mjs";
@@ -141,11 +141,17 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   const [selectedPlace, setSelectedPlace] = useState<PlaceSuggestion | null>(null);
   const [locating, setLocating] = useState(false);
   const [geoIssue, setGeoIssue] = useState<"denied" | "unavailable" | null>(null);
+  function cancelLocation() {
+    pendingLocation.current++;
+    setLocating(false);
+  }
   // Back from the planner may show this very page again, mid-request.
   useEffect(() => {
-    const restored = (event: PageTransitionEvent) => { if (event.persisted) setLocating(false); };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) cancelLocation();
+    };
     window.addEventListener("pageshow", restored);
-    return () => window.removeEventListener("pageshow", restored);
+    return () => { pendingLocation.current++; window.removeEventListener("pageshow", restored); };
   }, []);
   // The day the first plan is for: a trip is planned before it starts.
   const [dayOffset, setDayOffset] = useState(0);
@@ -191,10 +197,13 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   // Forward carries the latest planner address, even after an edit.
   useEffect(() => {
     const pop = () => {
-      pendingLocation.current++;
-      setLocating(false);
+      cancelLocation();
       if (window.location.pathname === "/anywhere") setOpening(window.location.href);
-      else if (window.location.pathname === "/") setOpening(null);
+      else if (window.location.pathname === "/") {
+        // Back may beat the planner download. Discard an unread position.
+        consumeAnchorCoords();
+        setOpening(null);
+      }
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
@@ -203,6 +212,8 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   const t = (sv: string, en: string) => (lang === "en" ? en : sv);
 
   function onChange(e: React.ChangeEvent<HTMLInputElement>) {
+    if (locating) cancelLocation();
+    setGeoIssue(null);
     setEmpty(false);
     setSelectedPlace(null);
     const el = e.target;
@@ -256,9 +267,11 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
       inputRef.current?.focus();
       return;
     }
-    pendingLocation.current++;
-    setLocating(false);
-    const href = withHours(route.href);
+    cancelLocation();
+    openDay(withHours(route.href));
+  }
+
+  function openDay(href: string) {
     // Keep multi-day trips on their existing dedicated entry path.
     if (several || !window.history.pushState) {
       window.location.href = href;
@@ -280,11 +293,13 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
     const request = ++pendingLocation.current;
     setLocating(true);
     setGeoIssue(null);
+    preparePlanner();
     try {
       const coords = await requestPosition();
       if (request !== pendingLocation.current) return;
-      storeAnchorCoords(coords);
-      window.location.href = withHours(`/anywhere?anchor=near&planner=open${dayOffset ? `&day=${day()}` : ""}&lang=${lang}`);
+      if (!storeAnchorCoords(coords)) throw new Error("location_storage_unavailable");
+      setLocating(false);
+      openDay(withHours(`/anywhere?anchor=near&planner=open${dayOffset ? `&day=${day()}` : ""}&lang=${lang}`));
     } catch (reason) {
       if (request !== pendingLocation.current) return;
       setLocating(false);
@@ -296,6 +311,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
   if (opening) return <SearchDay lang={lang} href={opening} />;
 
   function pickDay(offset: number) {
+    if (locating) cancelLocation();
     setDayOffset(offset);
     const nights = Math.min(stay.nights, MAX_DAYS_AHEAD - offset);
     if (nights !== stay.nights) setStay({ ...stay, nights });
@@ -339,7 +355,10 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
           <form onSubmit={submit} className="flex flex-col gap-3">
             <PlaceSearchField value={value} lang={lang} selected={selectedPlace} inputRef={inputRef}
               onChange={onChange} geoDenied={geoIssue !== null} invalid={empty}
-              onSelect={setSelectedPlace} />
+              onSelect={place => {
+                if (locating) cancelLocation();
+                setSelectedPlace(place);
+              }} />
             {empty && <p id="placeRequired" role="alert" className="text-15 font-semibold text-parranda-clay">
               {t("Skriv en stad eller plats för att fortsätta.", "Enter a city or place to continue.")}
             </p>}
@@ -352,6 +371,7 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
               </button>}
               {dayOffset < MAX_DAYS_AHEAD && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-15 font-semibold text-parranda-ink-soft hover:text-parranda-clay"
                 aria-expanded={stayOpen} aria-controls="landingStay" onClick={() => {
+                  if (locating) cancelLocation();
                   if (several) setStay({ nights: 0, start: null, end: null });
                   setHoursOpen(false);
                   setStayOpen(!stayOpen);
@@ -361,7 +381,10 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
               </button>}
             </div>
             <div id="landingHours" hidden={!hoursOpen || several}>
-              {hoursOpen && !several && <HoursPicker lang={lang} value={hours} isToday={dayOffset === 0} onChange={setHours} />}
+              {hoursOpen && !several && <HoursPicker lang={lang} value={hours} isToday={dayOffset === 0} onChange={next => {
+                if (locating) cancelLocation();
+                setHours(next);
+              }} />}
             </div>
             <div id="landingStay" hidden={!stayOpen}>
               {stayOpen && <StayPicker lang={lang} firstOffset={dayOffset} {...stay} onChange={next => {
@@ -391,6 +414,9 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
             <CrosshairIcon className="h-4.5 w-4.5 shrink-0" />
             {locating ? t("Hämtar position …", "Getting location …") : t("Börja där du är", "Start from my location")}
           </button>}
+          {locating && <p role="status" className="text-13 leading-relaxed text-parranda-ink-muted">
+            {t("Tillåt platsåtkomst i webbläsaren eller skriv en plats ovan.", "Allow location access in your browser or type a place above.")}
+          </p>}
           <span id="landingLocationNote" className="sr-only">
             {t("Hela dagen planeras runt din position.", "The day is planned around where you are.")}
           </span>

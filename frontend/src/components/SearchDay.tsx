@@ -21,7 +21,7 @@ export function preparePlanner() {
 function Starting({ lang, href }: { lang: Lang; href: string }) {
   const sv = lang === "sv";
   const query = new URL(href, window.location.origin).searchParams;
-  const place = query.get("place") || "";
+  const place = query.get("anchor") === "near" ? (sv ? "Nära dig" : "Near you") : query.get("place") || "";
   const day = query.get("day");
   const date = day && offsetOfDate(day) !== null ? day : freezeComposeDateIso({ dayOffset: day === "1" ? 1 : 0 });
   return (
