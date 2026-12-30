@@ -195,7 +195,13 @@ export function dayChangeSegments(change, { lang = "en", walkLabel = (key) => ke
   const rhythmHandedOver = Boolean(inputs.parrandaChose) && inputs.walk?.to === "free";
   if (inputs.walk && !rhythmHandedOver) segments.push(`${walkLabel(inputs.walk.from)} → ${walkLabel(inputs.walk.to)}`);
   if (inputs.day) segments.push(`${dayLabel(inputs.day.from, inputs.day.fromDate)} → ${dayLabel(inputs.day.to, inputs.day.toDate)}`);
-  if (inputs.hours) segments.push(inputs.hours.to ? `${sv ? "Tid" : "Hours"} ${inputs.hours.to}` : sv ? "Hela dagen" : "The whole day");
+  if (inputs.hours) {
+    const [start, end] = (inputs.hours.to || "").split("–");
+    if (start && end) segments.push(`${sv ? "Tid" : "Hours"} ${inputs.hours.to}`);
+    else if (start) segments.push(`Start ${start}`);
+    else if (end) segments.push(`${sv ? "Klar senast" : "Done by"} ${end}`);
+    else segments.push(sv ? "Hela dagen" : "The whole day");
+  }
   if (inputs.parrandaChose) {
     const names = inputs.parrandaChose.map(pickLabel);
     segments.push(names.length

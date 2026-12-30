@@ -2,7 +2,7 @@ import { isLiveOccurrenceId, scopeLiveChoices, selectableLiveOccurrenceId } from
 import { urlEntryCommitments } from "../lib/url-entry-commitments.mjs";
 import TimeComparison from "./planner/TimeComparison";
 import DayTiming from "./planner/DayTiming";
-import { compareDay, dayTiming, pendingComparisonTiming, startStillAhead, timeChoices, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
+import { compareDay, dayTiming, pendingComparisonTiming, startStillAhead, timeChoices, timeSuggestion, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
 import { SearchHeading } from "./shared/SearchHeading";
 import type { Commitments } from "./planner/commitments";
 /**
@@ -3688,6 +3688,11 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     [showTiming, primaryRoute, shownDate, planHours]);
   const canEditHours = livePlanningAvailable && canAddPlace && !interestFailure && !dayEdit && !liveChoiceCount &&
     !Object.keys(commitments).length && !trip.trip && !upgradePending;
+  const canSuggest = canEditHours && feedbackMatchesIntent && !liveFollowing && !publishedStart && !publishedEnd &&
+    !stopEditError && !tripMove && (dayWindow?.end ?? null) === (planHours?.plan_end ?? null);
+  const suggestion = useMemo(() => canSuggest && timing && shownDate
+    ? timeSuggestion(primaryRoute, shownDate, planHours, timing, selected, lang) : null,
+    [canSuggest, timing, shownDate, primaryRoute, planHours, selected, lang]);
   // A window change normally relaxes manual edits. Never offer the shortcut
   // where that could undo a deliberate choice or change a day already in use.
   const fixedHours = finish && timedLine && livePlanningAvailable && canAddPlace && !pendingRecompose &&
@@ -4115,6 +4120,14 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           primaryRoute={primaryRoute}
           finish={finish}
           timing={timing && <DayTiming key={JSON.stringify([shownDate, timing])} t={t} timing={timing}
+            suggestion={suggestion} apply={() => {
+              if (!suggestion || !shownDate || pendingStopEditRef.current || activeRequestRef.current) return;
+              if (suggestion.kind === "wait") {
+                if (!startStillAhead({ ...planHours, plan_start: suggestion.start }, shownDate)) return editHours();
+                chooseHours({ start: suggestion.start, end: dayWindow?.end ?? null });
+              }
+              else removeStop(suggestion.id, suggestion.name);
+            }}
             editHours={canEditHours ? editHours : undefined} />}
           timeComparison={comparison && <TimeComparison
             key={JSON.stringify([comparisonIntent, comparisonRequest, lang, shownDate, dayWindow, feedbackEntry?.savedAt,

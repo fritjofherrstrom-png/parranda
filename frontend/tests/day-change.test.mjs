@@ -325,3 +325,17 @@ test("a stop edit that moves the kept stops is told apart from one that only swa
   assert.equal(stopEditReordered(["a", "x", "b"], ["a", "b", "z"], { edited: "x", replacement: null }), false);
   assert.equal(stopEditReordered(["a", "x"], ["y"], { edited: "x", replacement: "y" }), false, "one stop has no order");
 });
+
+test("one-sided time edits say what changed without a dangling dash", () => {
+  for (const [win, sv, en] of [
+    [{start:"14:00"}, "Start 14:00", "Start 14:00"],
+    [{end:"16:30"}, "Klar senast 16:30", "Done by 16:30"],
+    [{start:"14:00",end:"16:30"}, "Tid 14:00–16:30", "Hours 14:00–16:30"],
+  ]) {
+    const next = entry();
+    next.inputs.dayWindow=win;
+    const change=describeDayChange(entry(),next);
+    assert.equal(dayChangeSegments(change,labels("sv"))[0],sv);
+    assert.equal(dayChangeSegments(change,labels("en"))[0],en);
+  }
+});

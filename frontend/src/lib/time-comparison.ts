@@ -1,7 +1,8 @@
 import { normalizeDayEdit, type DayEdit } from "../../../shared/planner-intent.mjs";
-import { clockMinutes } from "../../../shared/day-window.mjs";
+import { clockMinutes, SHORTEST_WINDOW } from "../../../shared/day-window.mjs";
+import { MEAL_TYPES } from "../../../shared/usual-stays.mjs";
 import { stopTitleText } from "../../../shared/readable-name.mjs";
-import { dayClock, usualStay } from "./day-clock.mjs";
+import { clockLabel, dayClock, usualStay } from "./day-clock.mjs";
 import { primaryRouteStops } from "./maps-links.mjs";
 import { routePreferenceCoverage } from "./route-context-view.mjs";
 import { placeClock, stopId } from "./street-day.mjs";
@@ -59,6 +60,38 @@ export function dayTiming(route: any, date: string | undefined, time: any) {
     planEnd: time.plan_end, includeBreakdown: true });
   if (!clock?.breakdown) return null;
   return { ...clock.breakdown, start: clock.start, uncertain: stops.some(stopHoursUnknown) };
+}
+
+// Compare the current stops locally. Moving the start by at most the wait
+// keeps the last visit from slipping, even before five-minute rounding.
+export function timeSuggestion(route: any, date: string, time: any, current: NonNullable<ReturnType<typeof dayTiming>>,
+  picks: string[], lang: Lang) {
+  const stops = route.main_stops;
+  const walks = walksFor(route, stops);
+  const from = clockMinutes(current.start);
+  const local = placeClock(time);
+  if (!walks || from === null || !local || date < local.date ||
+      (date === local.date && local.clock > current.start)) return null;
+  const until = clockMinutes(time.plan_end);
+  for (let at = Math.min(21 * 60, Math.floor((from + current.wait) / 30) * 30); at >= from + 15; at -= 30) {
+    if (until !== null && until - at < SHORTEST_WINDOW) continue;
+    const start = clockLabel(at);
+    const after = dayClock({ stops, walks, date, now: time.now, planStart: start,
+      planEnd: time.plan_end, includeBreakdown: true })?.breakdown;
+    if (after && current.wait - after.wait >= at - from && after.done === current.done) {
+      return { kind: "wait" as const, start, saved: current.wait - after.wait };
+    }
+  }
+  // Only the final leg can be omitted without inventing a connecting walk.
+  const last = stops.at(-1), minutes = walks.at(-1)!;
+  if (stops.length < 3 || minutes < 20 || minutes * 3 < current.walk || MEAL_TYPES.has(last.type)) return null;
+  const before = routePreferenceCoverage(stops, picks);
+  const kept = routePreferenceCoverage(stops.slice(0, -1), picks);
+  if (!kept.has_coverage_evidence || !kept.covered_preferences.length ||
+      before.covered_preferences.some(p => !kept.covered_preferences.includes(p)) ||
+      before.partial_preferences.some(p => !kept.partial_preferences.includes(p))) return null;
+  const name = stopTitleText(last, lang), previous = stopTitleText(stops.at(-2), lang);
+  return name && previous ? { kind: "walk" as const, id: stopId(last), name, previous, minutes } : null;
 }
 
 export function startStillAhead(time: any, date: string) {
