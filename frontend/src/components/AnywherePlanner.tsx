@@ -4,6 +4,7 @@ import TimeComparison from "./planner/TimeComparison";
 import DayTiming from "./planner/DayTiming";
 import { compareDay, dayTiming, pendingComparisonTiming, startStillAhead, timeChoices, timeSuggestion, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
 import { SearchHeading } from "./shared/SearchHeading";
+import { PlannerReload } from "./shared/PlannerReload";
 import type { Commitments } from "./planner/commitments";
 /**
  * Modern planner surface for freeform places, coordinates, and registered cities.
@@ -4214,7 +4215,10 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         // the link is read, only "preparing" is true; the app bar links home.
         <div className="flex flex-col items-start gap-3 pt-8" role="status">
           {!arrivalRead ? (
-            <p>{t("Förbereder din dag …", "Preparing your day …")}</p>
+            <>
+              <p>{t("Förbereder din dag …", "Preparing your day …")}</p>
+              <PlannerReload lang={lang} />
+            </>
           ) : (
             <>
               <p>{publicReadState === "unreachable"

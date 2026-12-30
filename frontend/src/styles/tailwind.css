@@ -833,3 +833,14 @@
     }
   }
 }
+
+/* Only defer the link inside an already loaded landing page. WebKit can
+   freeze animation time at zero while a direct visit waits for a script,
+   so the static planner must expose its recovery link immediately. */
+[data-arrival] .planner-reload {
+  animation: planner-download-grace 8s step-end;
+}
+@keyframes planner-download-grace {
+  from { visibility: hidden; max-height: 0; overflow: hidden; }
+  to { visibility: visible; max-height: none; overflow: visible; }
+}
