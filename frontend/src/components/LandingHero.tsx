@@ -337,12 +337,9 @@ export default function LandingHero({ lang: initialLang = "en" }: { lang?: Lang 
             if (pendingChoice(event.target)) inputRef.current?.blur();
           }}>
           <form onSubmit={submit} className="flex flex-col gap-3">
-            <label htmlFor="landingCity" className="sr-only">
-              {t("Skriv en stad eller plats", "Type a city or place")}
-            </label>
             <PlaceSearchField value={value} lang={lang} selected={selectedPlace} inputRef={inputRef}
               onChange={onChange} geoDenied={geoIssue !== null} invalid={empty}
-              onSelect={choice => { setSelectedPlace(choice); setValue(choice.query); inputRef.current?.focus(); }} />
+              onSelect={setSelectedPlace} />
             {empty && <p id="placeRequired" role="alert" className="text-15 font-semibold text-parranda-clay">
               {t("Skriv en stad eller plats för att fortsätta.", "Enter a city or place to continue.")}
             </p>}

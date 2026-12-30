@@ -7,6 +7,7 @@ import { routePreferenceCoverage } from "./route-context-view.mjs";
 import { placeClock, stopId } from "./street-day.mjs";
 import { stopHoursUnknown } from "./stop-card-facts.mjs";
 import { anywhereDecision } from "./anywhere-decision";
+import { TRUSTED_TIMEZONES } from "./place-timezones.mjs";
 
 type Lang = "sv" | "en";
 export type TimeChoice = {
@@ -31,17 +32,33 @@ function ordinary(stops: any[]) {
 // complete line on screen, without an endpoint or an ambiguous label.
 function walksFor(route: any, stops: any[]) {
   const legs = route?.legs;
+  const points = route?.map_route_points;
   if (!Array.isArray(legs) || legs.length !== stops.length - 1 ||
-      route?.map_route_points?.some((p: any) => p?.role === "start" || p?.role === "end")) return null;
+      (points != null && (!Array.isArray(points) || points.some((p: any) => p?.role === "start" || p?.role === "end")))) return null;
   const names = stops.map(s => String(s.label || s.name || "").trim());
   if (names.includes("") || new Set(names).size !== names.length) return null;
   const walks = [0];
   for (const [i, leg] of legs.entries()) {
-    if (leg?.from_label?.trim() !== names[i] || leg?.to_label?.trim() !== names[i + 1] ||
+    if (typeof leg?.from_label !== "string" || typeof leg?.to_label !== "string" ||
+        leg.from_label.trim() !== names[i] || leg.to_label.trim() !== names[i + 1] ||
         !Number.isFinite(leg.estimated_walk_minutes) || leg.estimated_walk_minutes < 0) return null;
     walks.push(leg.estimated_walk_minutes);
   }
   return walks;
+}
+
+/** Only total a line whose clock, full visits and every connecting walk agree. */
+export function dayTiming(route: any, date: string | undefined, time: any) {
+  const stops = route?.main_stops;
+  if (!date || time?.timezone_known !== true || !TRUSTED_TIMEZONES.has(time.timezone_trust) ||
+      time.plan_end_passed || (time.plan_date && time.plan_date !== date) ||
+      !Array.isArray(stops) || !ordinary(stops)) return null;
+  const walks = walksFor(route, stops);
+  if (!walks || !walks.every(Number.isSafeInteger)) return null;
+  const clock = dayClock({ stops, walks, date, now: time.now, planStart: time.plan_start,
+    planEnd: time.plan_end, includeBreakdown: true });
+  if (!clock?.breakdown) return null;
+  return { ...clock.breakdown, start: clock.start, uncertain: stops.some(stopHoursUnknown) };
 }
 
 export function startStillAhead(time: any, date: string) {

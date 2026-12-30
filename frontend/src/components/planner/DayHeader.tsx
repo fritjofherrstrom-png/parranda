@@ -184,6 +184,7 @@ export default function DayHeader({
   tripDay = null,
   primaryRoute,
   finish = null,
+  timing,
   earlier = null,
   timeComparison = null,
   walkingOriginal = true,
@@ -223,6 +224,7 @@ export default function DayHeader({
   tripDay?: string | null;
   primaryRoute: any;
   finish?: { headline: string; detail: string } | null;
+  timing?: ReactNode;
   timeComparison?: ReactNode;
   earlier?: { start: string; done: string; apply: () => void } | null;
   walkingOriginal?: boolean;
@@ -491,6 +493,7 @@ export default function DayHeader({
             {/* Said to assistive tech with the picks (PickSummary). */}
             {!finish && !walk && pace && <span aria-hidden="true">{weatherChip ? ` ${pace}.` : displayedDate ? ` · ${pace}` : pace}</span>}
           </p>
+          {timing}
           {finish && (
             <p role="status" className="mt-1 text-pretty text-15 leading-relaxed text-parranda-ink-muted">
               <strong className="font-semibold text-parranda-ink">{finish.headline}</strong>{" "}{finish.detail}

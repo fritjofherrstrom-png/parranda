@@ -57,6 +57,23 @@ async function landing(t, provider) {
   return { page, field, server };
 }
 
+async function checkSelectedPlace(page, title, context) {
+  const choice = page.getByRole('button', { name: `Selected place ${title} ${context} Change`, exact: true });
+  await choice.waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Type a city or place' }).count(), 0);
+  for (const label of [title, context, 'Change']) {
+    const text = choice.getByText(label, { exact: true });
+    assert.ok(await text.isVisible(), 'the selection and its change action remain readable');
+    const fits = await text.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= document.documentElement.clientWidth &&
+        element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight;
+    });
+    assert.ok(fits, `the full text fits within the mobile viewport: ${label}`);
+  }
+  return choice;
+}
+
 test('mobile suggestions wrap long names and leave the submit action reachable', async t => {
   const longName = 'Longplace' + 'x'.repeat(75);
   const provider = createPlaceSuggestions({ fetcher: async () => ({ ok: true, status: 200, json: async () => ({
@@ -86,10 +103,10 @@ test('mobile suggestions wrap long names and leave the submit action reachable',
   });
   assert.ok(visibility, 'keyboard selection scrolls into the visible list');
   await option.click();
-  const selectedLabel = page.getByText(`${longName}, Fixture Region, Fixture Country`, { exact: true });
-  assert.ok(await selectedLabel.isVisible(), 'the full selected name remains readable after the list closes');
-  const selectedLayout = await selectedLabel.evaluate(element => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
-  assert.ok(selectedLayout.scrollWidth <= selectedLayout.clientWidth, 'the selected name wraps on mobile');
+  await checkSelectedPlace(page, longName, 'Fixture Region · Fixture Country');
+  assert.equal(await list.isVisible(), false);
+  const submit = await page.getByRole('button', { name: 'Build my day', exact: true }).boundingBox();
+  assert.ok(submit.y + submit.height <= page.viewportSize().height, 'a long selection leaves submit in view');
 });
 
 test('selected names wrap when the mobile field overflows, including names under forty characters', async t => {
@@ -103,12 +120,13 @@ test('selected names wrap when the mobile field overflows, including names under
   await page.setViewportSize({ width: 320, height: 844 });
   await field.fill('San Cristóbal');
   await page.getByRole('option').filter({ hasText: title }).click();
-  const value = await field.inputValue();
-  assert.ok(value.length < 40, 'the regression is not an extremely long name');
-  const label = page.getByText(value, { exact: true });
-  await label.waitFor({ state: 'visible' });
-  const box = await label.evaluate(element => ({ width: element.clientWidth, scroll: element.scrollWidth }));
-  assert.ok(box.scroll <= box.width, 'the chosen name wraps within the mobile viewport');
+  assert.ok(`${title}, Spain`.length < 40, 'the regression is not an extremely long name');
+  const selected = await checkSelectedPlace(page, title, 'Spain');
+  await selected.click();
+  assert.equal(await field.inputValue(), 'San Cristóbal');
+  await page.getByRole('option').filter({ hasText: title }).waitFor({ timeout: 3000 });
+  await field.press('Escape');
+  await checkSelectedPlace(page, title, 'Spain');
 });
 
 test('built autocomplete displays a valid 4500ms Photon answer through the actual HTTP handler', { timeout: 20000 }, async t => {

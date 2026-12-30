@@ -3,6 +3,7 @@ import { LAST_KEY } from "../lib/anywhere-storage.mjs";
 import { isPlaceSuggestion, placeKindLabel } from "../lib/place-choice.mjs";
 import { isPlaceSearchQueryEligible } from "../../../shared/place-search-query.mjs";
 import { buttonClass, dataLine } from "./shared/ui";
+import { CheckIcon } from "./shared/icons";
 
 export interface PlaceSuggestion {
   title: string;
@@ -54,7 +55,13 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
   const [above, setAbove] = useState(false);
   const [composing, setComposing] = useState(false);
   const [retryGeneration, setRetryGeneration] = useState(0);
-  const [selectedOverflows, setSelectedOverflows] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const confirmed = selected && !changing;
+  const placeButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  // Only the results the traveller just chose from. Back can restore a
+  // selection without this list, in which case Change starts a fresh lookup.
+  const pickedFrom = useRef<{ query: string; lang: string; rows: PlaceSuggestion[] } | null>(null);
   // A lookup that answers quickly shows nothing; one still pending after
   // WAIT_SHOWN_MS says so at the field, so a slow network is
   // never silence after typing.
@@ -83,7 +90,12 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
     const query = value.trim();
     dismissed.current = false;
     setChoices([]); setActive(-1); setOpen(false); setStatus("idle");
-    if (selected || composing || !isPlaceSearchQueryEligible(query)) return;
+    if (confirmed || composing || !isPlaceSearchQueryEligible(query)) return;
+    const previous = pickedFrom.current;
+    if (selected && previous?.query === query && previous.lang === lang) {
+      setChoices(previous.rows); setStatus("ready"); setOpen(true);
+      return;
+    }
     const controller = new AbortController();
     const explicit = explicitRetry.current;
     explicitRetry.current = false;
@@ -118,7 +130,7 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
     }
     timer = setTimeout(() => search(), 200);
     return () => { controller.abort(); clearTimeout(timer); clearTimeout(timeout); };
-  }, [value, lang, selected, composing, retryGeneration]);
+  }, [value, lang, selected, confirmed, composing, retryGeneration]);
 
   useEffect(() => {
     setWaitShown(false);
@@ -132,7 +144,13 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
   }, [status, inputRef]);
 
   function dismiss() { dismissed.current = true; setOpen(false); setActive(-1); setWaitShown(false); }
-  function choose(choice: PlaceSuggestion) { dismiss(); onSelect(choice); }
+  function choose(choice: PlaceSuggestion, focus = true) {
+    pickedFrom.current = { query: value.trim(), lang, rows: choices };
+    dismiss();
+    returnFocus.current = focus;
+    setChanging(false);
+    onSelect(choice);
+  }
   const shown = open && choices.length > 0;
   const waiting = waitShown && status === "loading" && !shown;
   const noMatches = open && status === "ready" && choices.length === 0;
@@ -175,21 +193,36 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
     if (optionRect.top < listRect.top) list.scrollTop += Math.floor(optionRect.top - listRect.top);
     else if (optionRect.bottom > listRect.bottom) list.scrollTop += Math.ceil(optionRect.bottom - listRect.bottom);
   }, [shown, active, listId]);
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!selected || !input) { setSelectedOverflows(false); return; }
-    let active = true;
-    const measure = () => {
-      if (active) setSelectedOverflows(input.clientWidth > 0 && input.scrollWidth > input.clientWidth + 1);
-    };
-    measure();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
-    observer?.observe(input);
-    void document.fonts?.ready.then(measure);
-    return () => { active = false; observer?.disconnect(); };
-  }, [selected, value, inputRef]);
+  useLayoutEffect(() => {
+    if (changing) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else if (confirmed && returnFocus.current) {
+      placeButton.current?.focus({ preventScroll: true });
+    }
+    returnFocus.current = false;
+  }, [changing, confirmed, inputRef]);
+  if (confirmed) {
+    const context = [kindLabel(selected.kind), selected.context].filter(Boolean).join(" · ");
+    return (
+      <button ref={placeButton} type="button" data-selected-place="" onClick={() => setChanging(true)}
+        className="flex min-h-[3.75rem] w-full items-center gap-3 rounded-parranda-btn bg-parranda-fill px-4 py-2.5 text-left hover:bg-parranda-fill-strong sm:min-h-16 sm:px-5">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-parranda-terracotta text-parranda-on-terracotta">
+          <CheckIcon className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
+          <span className="sr-only">{t("Vald plats ", "Selected place ")}</span>
+          <strong className="block text-17 text-parranda-ink sm:text-xl">{selected.title}</strong>
+          {context && <span className="block text-13 text-parranda-ink-muted">{context}</span>}
+        </span>
+        <span className="text-15 font-semibold text-parranda-ink underline underline-offset-4">{t("Byt", "Change")}</span>
+      </button>
+    );
+  }
   return (
-    <div className="relative min-w-0 flex-1" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dismiss(); }}>
+    <div className="relative min-w-0 flex-1" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { dismiss(); setChanging(false); }
+    }}>
       {/* One edge at a time: a filled well at rest, a surface with an ember
           edge while typing (the field is the next station). A blocked location
           marks the field with a glow edge at rest, so the way forward stays
@@ -203,7 +236,11 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
         className={"flex min-h-[3.75rem] cursor-text items-center gap-3 rounded-parranda-btn border-2 bg-parranda-fill px-5 transition-[background-color,border-color] duration-150 ease-out focus-within:bg-parranda-surface sm:min-h-16 " +
         (geoDenied ? "border-parranda-glow focus-within:border-parranda-ember" : "border-transparent hover:not-focus-within:bg-parranda-fill-strong focus-within:border-parranda-ember")}>
         <span aria-hidden="true" className="h-[18px] w-[18px] shrink-0 rounded-full border-[4px] border-parranda-ember" />
-        <input id="landingCity" ref={inputRef} value={value} onChange={onChange}
+        <input id="landingCity" ref={inputRef} value={value} onChange={event => {
+          pickedFrom.current = null;
+          setChanging(false);
+          onChange(event);
+        }} aria-label={t("Skriv en stad eller plats", "Type a city or place")}
           aria-invalid={invalid || undefined} aria-errormessage={invalid ? "placeRequired" : undefined}
           role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={shown ? listId : undefined}
           aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
@@ -211,7 +248,10 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
-            if (event.key === "Escape") { event.preventDefault(); dismiss(); }
+            if (event.key === "Escape") {
+              event.preventDefault(); dismiss();
+              if (changing) { returnFocus.current = true; setChanging(false); }
+            }
             if (choices.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
               event.preventDefault(); dismissed.current = false; setOpen(true);
               setActive(index => event.key === "ArrowDown" ? (index + 1) % choices.length : (index <= 0 ? choices.length - 1 : index - 1));
@@ -223,11 +263,10 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
           className="min-w-0 flex-1 self-stretch bg-transparent text-17 text-parranda-ink outline-hidden placeholder:text-parranda-ink-meta focus-visible:outline-hidden sm:text-xl" />
         {noteShown && <span aria-hidden="true" data-place-wait="" className={phoneWait}>{waiting ? t("Söker …", "Finding …") : t("Inga träffar", "No matches")}</span>}
       </div>
-      {selected && selectedOverflows && <span aria-hidden="true" className="mt-2 block text-15 leading-snug text-parranda-ink-muted [overflow-wrap:anywhere] sm:hidden">{value}</span>}
       {shown && <div className={"relative z-(--p-z-popover) mt-2 rounded-parranda bg-parranda-surface shadow-pop motion-safe:animate-panel-in sm:absolute sm:inset-x-0 " + (above ? "sm:bottom-full sm:mb-2 sm:mt-0" : "sm:top-full")}>
         <ul ref={listRef} id={listId} role="listbox" aria-label={t("Platsförslag", "Place suggestions")} className="max-h-[min(18rem,40svh)] overflow-y-auto overscroll-contain p-1">
           {choices.map((choice, index) => <li key={choice.selection_id} id={`${listId}-${index}`} role="option" aria-selected={active === index}
-            onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)} onMouseMove={event => pointerPicks(event, index)}
+            onMouseDown={event => event.preventDefault()} onClick={event => choose(choice, event.detail === 0)} onMouseMove={event => pointerPicks(event, index)}
             className={"cursor-pointer rounded-parranda-btn px-4 py-3 text-parranda-ink transition-[background-color] duration-150 ease-out active:bg-parranda-fill-strong " + (active === index ? "bg-parranda-fill" : "hover:bg-parranda-fill-faint")}>
             <span className="block text-17 font-bold leading-tight [overflow-wrap:anywhere]">{choice.title}</span>
             {(choice.context || kindLabel(choice.kind)) && <span className="mt-1 block text-13 text-parranda-ink-meta [overflow-wrap:anywhere]">
