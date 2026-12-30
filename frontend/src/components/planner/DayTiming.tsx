@@ -1,13 +1,14 @@
 import { ClockIcon, WalkIcon, ChevronDownIcon } from "../shared/icons";
 import { buttonClass } from "../shared/ui";
-import type { dayTiming } from "../../lib/time-comparison";
+import type { dayTiming, timeSuggestion } from "../../lib/time-comparison";
 import type { Translate } from "./copy";
 
 type Timing = NonNullable<ReturnType<typeof dayTiming>>;
 
 /** Reading the time budget is local. Only a separate, explicit edit can replan. */
-export default function DayTiming({ timing, t, editHours }: {
+export default function DayTiming({ timing, t, editHours, suggestion, apply }: {
   timing: Timing; t: Translate; editHours?: () => void;
+  suggestion: ReturnType<typeof timeSuggestion>; apply: () => void;
 }) {
   const { start, done, visits, walk, wait, uncertain } = timing;
   const duration = (minutes: number) => {
@@ -32,6 +33,11 @@ export default function DayTiming({ timing, t, editHours }: {
             <WalkIcon className="h-4 w-4 shrink-0" />
             {t(`${walk} min till fots`, `${walk} min on foot`)}
           </span>
+          {suggestion && <span className="basis-full text-13 text-parranda-clay">
+            {suggestion.kind === "wait"
+              ? t(`Vänta ${suggestion.saved} min mindre`, `Cut waiting by ${suggestion.saved} min`)
+              : t(`Kortare alternativ · ${walk - suggestion.minutes} min till fots`, `Shorter option · ${walk - suggestion.minutes} min on foot`)}
+          </span>}
         </span>
         <ChevronDownIcon className="h-4 w-4 shrink-0 group-open:rotate-180" />
       </summary>
@@ -54,6 +60,18 @@ export default function DayTiming({ timing, t, editHours }: {
             <dd className="tabular-nums">{duration(part.minutes)}</dd>
           </div>)}
         </dl>
+        {suggestion && <div data-time-suggestion="" className="mt-3 border-t-line border-parranda-line pt-3 [overflow-wrap:anywhere]">
+          <p className="leading-snug">{suggestion.kind === "wait"
+            ? t(`Med samma stopp sparar du ${suggestion.saved} min väntan och är ändå klar cirka ${done}.`,
+                `With these stops you could wait ${suggestion.saved} min less and still finish around ${done}.`)
+            : t(`Sluta vid ${suggestion.previous} så slipper du sista promenaden på ${suggestion.minutes} min till ${suggestion.name}.`,
+                `Finish at ${suggestion.previous} to skip the last ${suggestion.minutes} min walk to ${suggestion.name}.`)}</p>
+          <button type="button" className={buttonClass("secondary", "mt-2 min-h-11 max-w-full px-3 text-15")}
+            onClick={apply}>{suggestion.kind === "wait"
+              ? t(`Börja ${suggestion.start}`, `Start at ${suggestion.start}`)
+              : t("Ta bort sista stoppet", "Remove last stop")}</button>
+          <p className="mt-1 text-13 text-parranda-ink-muted">{t("Dagen räknas om. Du kan ångra.", "Your day will be replanned. You can undo this.")}</p>
+        </div>}
         <p className="mt-2 text-pretty text-13 leading-relaxed text-parranda-ink-muted">
           {t("Från första till sista besöket. Sluttiden avrundas till fem minuter.",
             "From the first visit through the last. The finish is rounded to five minutes.")}

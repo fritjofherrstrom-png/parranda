@@ -107,3 +107,59 @@ for(const [reason,modify] of [
   assert.equal(h.container.querySelector("[data-day-timing]"),null);
   assert.equal(plans(h).length,1);
 });
+
+const suggestion = h => h.container.querySelector("[data-time-suggestion]");
+for (const lang of ["sv","en"]) test(lang+" offers a later start only after checking the whole day, and waits for consent",async t=>{
+  const h=await open(t,lang,(route,time)=>{
+    time.plan_start="09:30";
+    route.main_stops[0].selected_day_hours=opened("10:00","17:00");
+  });
+  assert.ok(suggestion(h));
+  assert.match(suggestion(h).textContent,/30 min/);
+  assert.match(suggestion(h).textContent,/10:00/);
+  assert.match(suggestion(h).textContent,/12:25/);
+  assert.equal(plans(h).length,1);
+  await h.act(()=>suggestion(h).querySelector("button").click());
+  await h.clock.advance(900);
+  assert.deepEqual(plans(h)[1].body.day_window,{start:"10:00",end:null});
+  assert.equal(suggestion(h),null);
+});
+
+test("no later start if the wait is too short to save at the next half hour",async t=>{
+  const h=await open(t,"sv",(route,time)=>{
+    time.plan_start="09:30";
+    route.main_stops[0].selected_day_hours=opened("09:55","17:00");
+  });
+  assert.match(h.text(),/Väntetid/);
+  assert.equal(suggestion(h),null);
+});
+
+function longLastWalk(route) {
+  route.main_stops[0].covered_preferences=["culture"];
+  route.main_stops[1].covered_preferences=["food"];
+  Object.assign(route.main_stops[2],{label:"The Tower",type:"tower",covered_preferences:["culture"]});
+  Object.assign(route.legs[1],{to_label:"The Tower",estimated_walk_minutes:24});
+}
+test("a long last walk can be left out explicitly when interests are preserved",async t=>{
+  const h=await open(t,"en",longLastWalk);
+  assert.ok(suggestion(h));
+  assert.match(suggestion(h).textContent,/24 min/);
+  assert.match(suggestion(h).textContent,/The Tower/);
+  assert.equal(plans(h).length,1);
+  await h.act(()=>suggestion(h).querySelector("button").click());
+  await h.clock.advance(900);
+  const edit=plans(h)[1].body.day_edit;
+  assert.equal(edit.action,"remove");
+  assert.equal(edit.candidate_id,"c");
+  assert.deepEqual(edit.retained_candidate_ids,["a","b"]);
+});
+for(const [why,change] of [
+  ["a unique interest",route=>delete route.main_stops[0].covered_preferences],
+  ["an ordinary short walk",route=>route.legs[1].estimated_walk_minutes=12],
+  ["a meal",route=>route.main_stops[2].type="restaurant"],
+  ["missing evidence",route=>{for(const s of route.main_stops)delete s.covered_preferences;}],
+]) test("never recommend dropping the final stop for "+why,async t=>{
+  const h=await open(t,"sv",route=>{longLastWalk(route);change(route)});
+  assert.ok(h.container.querySelector("[data-day-timing]"));
+  assert.equal(suggestion(h),null);
+});
