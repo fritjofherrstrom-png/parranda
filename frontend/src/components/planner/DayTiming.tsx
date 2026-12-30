@@ -60,7 +60,7 @@ export default function DayTiming({ timing, t, editHours, suggestion, apply }: {
             <dd className="tabular-nums">{duration(part.minutes)}</dd>
           </div>)}
         </dl>
-        {suggestion && <div data-time-suggestion="" className="mt-3 border-t border-parranda-line pt-3 [overflow-wrap:anywhere]">
+        {suggestion && <div data-time-suggestion="" className="mt-3 border-t-line border-parranda-line pt-3 [overflow-wrap:anywhere]">
           <p className="leading-snug">{suggestion.kind === "wait"
             ? t(`Med samma stopp sparar du ${suggestion.saved} min väntan och är ändå klar cirka ${done}.`,
                 `With these stops you could wait ${suggestion.saved} min less and still finish around ${done}.`)
