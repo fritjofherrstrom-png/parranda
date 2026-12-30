@@ -133,21 +133,21 @@ function stayRange(stops, stays) {
   return [Math.min(...(own.length ? own : stays)), Math.max(...(own.length ? own : stays))];
 }
 const five = (minute) => Math.round(minute / 5) * 5;
-/** When the day is over, told only to somebody who gave it an end. */
+/** Feedback against a deadline is only meaningful with a chosen end. */
 function ending(over, planEnd) {
   const done = five(over), end = minutes(planEnd);
   return end === null ? {} : { done: clockLabel(done % 1440), end: planEnd, over: done > end + GRACE };
 }
 
 /**
- * @param {{ stops: any[], walks: (number | null)[], date?: string | null, now?: string | null, planStart?: string | null, planEnd?: string | null, strictEnd?: boolean }} input
+ * @param {{ stops: any[], walks: (number | null)[], date?: string | null, now?: string | null, planStart?: string | null, planEnd?: string | null, strictEnd?: boolean, includeBreakdown?: boolean }} input
  *   walks: minutes into each stop; the first from where the day starts (0 when it starts there).
  *   now: the place's local time when the day was built, "2026-12-23T14:51:00".
  *   planStart, planEnd: the hours the traveller gave the day, "10:00".
- * @returns {{ start: string, suggested: boolean, times: string[], stay: [number, number], done?: string, end?: string, over?: boolean, free?: number } | null}
+ * @returns {{ start: string, suggested: boolean, times: string[], stay: [number, number], done?: string, end?: string, over?: boolean, free?: number, breakdown?: {done:string, visits:number, walk:number, wait:number} } | null}
  *   free: the stop the day waits for, with time of one's own before it.
  */
-export function dayClock({ stops, walks, date = null, now = null, planStart = null, planEnd = null, strictEnd = false }) {
+export function dayClock({ stops, walks, date = null, now = null, planStart = null, planEnd = null, strictEnd = false, includeBreakdown = false }) {
   if (!Array.isArray(stops) || stops.length < 2 || walks?.length !== stops.length) return null;
   if (!walks.every((walk) => Number.isFinite(walk) && walk >= 0)) return null;
   if (stops.some(beside)) return null;
@@ -225,21 +225,30 @@ export function dayClock({ stops, walks, date = null, now = null, planStart = nu
   // A proposed change must fit before rounding. Keep the usual tolerance
   // for describing an existing day (including an overnight finish).
   const finish = times.at(-1) + stays.at(-1);
-  if (strictEnd) {
-    if (minutes(planEnd) === null || finish > minutes(planEnd)) return null;
-    // A short look before closing may suffice on the existing line. Don't
-    // propose the full stay as a fix if a stated window cuts it short.
-    if (stops.some((stop, i) => {
-      const windows = statedSpans(stop);
-      return windows && !windows.some(([opens, closes]) => times[i] >= opens &&
-        times[i] + stays[i] <= (closes <= opens ? closes + 1440 : closes));
-    })) return null;
+  // A short look before closing may suffice on the line. Never count the
+  // full stay in a proposal or a breakdown if a stated window cuts it short.
+  const fullVisits = () => stops.every((stop, i) => {
+    const windows = statedSpans(stop);
+    return !windows || windows.some(([opens, closes]) => times[i] >= opens &&
+      times[i] + stays[i] <= (closes <= opens ? closes + 1440 : closes));
+  });
+  const end = minutes(planEnd);
+  if (strictEnd && (end === null || finish > end || !fullVisits())) return null;
+  let breakdown;
+  if (includeBreakdown && five(finish) < 1440 && (planEnd == null || (end !== null && finish <= end)) &&
+      !stops.some(stop => stop.chosen_event) && fullVisits()) {
+    // Account for gaps on the real schedule. Subtracting rounded clock labels
+    // could turn a two-minute rounding difference into fictitious waiting.
+    const visits = stays.reduce((sum, stay) => sum + stay, 0);
+    const walk = walks.reduce((sum, leg) => sum + leg, 0);
+    const wait = finish - start - visits - walk;
+    if (wait >= 0) breakdown = { done: clockLabel(five(finish)), visits, walk, wait };
   }
   const free = stops.findIndex((stop, index) => index > 0 && walked[index] - walked[index - 1] - stays[index - 1] - walks[index] >= 45);
   return { start: clockLabel(start), suggested, times: times.map((minute) => clockLabel(five(minute))),
     stay: stayRange(stops, stays), ...(hours ? { hours } : {}),
     ...(free > 0 ? { free } : {}),
-    ...ending(finish, planEnd) };
+    ...(breakdown ? { breakdown } : {}), ...ending(finish, planEnd) };
 }
 
 /**

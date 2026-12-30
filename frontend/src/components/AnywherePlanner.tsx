@@ -1,7 +1,8 @@
 import { isLiveOccurrenceId, scopeLiveChoices, selectableLiveOccurrenceId } from "../lib/live-stop-choice.mjs";
 import { urlEntryCommitments } from "../lib/url-entry-commitments.mjs";
 import TimeComparison from "./planner/TimeComparison";
-import { compareDay, pendingComparisonTiming, startStillAhead, timeChoices, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
+import DayTiming from "./planner/DayTiming";
+import { compareDay, dayTiming, pendingComparisonTiming, startStillAhead, timeChoices, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
 import { SearchHeading } from "./shared/SearchHeading";
 import type { Commitments } from "./planner/commitments";
 /**
@@ -440,7 +441,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   const takeOverFocus = useRef(false);
   const hoursStart = useRef<HTMLSelectElement>(null);
   const focusHoursOnOpen = useRef(false);
-  function editComparisonHours() {
+  function editHours() {
     if (hoursStart.current) hoursStart.current.focus();
     else {
       focusHoursOnOpen.current = true;
@@ -3681,6 +3682,12 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   });
   const timedLine = planHours?.plan_end ? currentLine() : null;
   const finish = finishAdvice(timedLine?.clock ?? null, publishedEnd || street.skipped.size ? null : split.core.at(-1), lang);
+  const showTiming = dayWithRoute && !finish && !anchorIsPosition && !street.skipped.size && !street.timesFrom &&
+    !dayIsStale && !pendingRecompose && !stopEditPending && !livePlanPending;
+  const timing = useMemo(() => showTiming ? dayTiming(primaryRoute, shownDate, planHours) : null,
+    [showTiming, primaryRoute, shownDate, planHours]);
+  const canEditHours = livePlanningAvailable && canAddPlace && !interestFailure && !dayEdit && !liveChoiceCount &&
+    !Object.keys(commitments).length && !trip.trip && !upgradePending;
   // A window change normally relaxes manual edits. Never offer the shortcut
   // where that could undo a deliberate choice or change a day already in use.
   const fixedHours = finish && timedLine && livePlanningAvailable && canAddPlace && !pendingRecompose &&
@@ -4107,11 +4114,13 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           tripDay={inTrip ? tripName(tripEntry?.dateIso ?? shownDate) : null}
           primaryRoute={primaryRoute}
           finish={finish}
+          timing={timing && <DayTiming key={JSON.stringify([shownDate, timing])} t={t} timing={timing}
+            editHours={canEditHours ? editHours : undefined} />}
           timeComparison={comparison && <TimeComparison
             key={JSON.stringify([comparisonIntent, comparisonRequest, lang, shownDate, dayWindow, feedbackEntry?.savedAt,
               commitments, comparison.walk, comparison.options])}
             t={t} lang={lang} start={planHours.plan_start} end={planHours.plan_end} {...comparison}
-            editHours={editComparisonHours} request={requestComparison} accept={acceptComparison} />}
+            editHours={editHours} request={requestComparison} accept={acceptComparison} />}
           earlier={startOption && { ...startOption, apply: () => chooseHours({ start: startOption.start, end: planHours.plan_end }) }}
           walkingOriginal={street.skipped.size === 0 && !street.timesFrom}
           date={shownDate}
@@ -4387,7 +4396,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           dayDate={typeof shownDate === "string" ? shownDate : null}
           placeNow={placeNowWhenBuilt}
           planHours={planHours}
-          finishShown={Boolean(finish)}
+          finishShown={Boolean(finish || timing)}
           street={street}
           assemblyNotes={dayAssemblyNotes(t, { sourceBackedDay, timeAnchoring, eveningIsTonight, eveningDate: shownDate, lang })}
           split={split}

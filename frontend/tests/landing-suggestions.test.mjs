@@ -29,7 +29,7 @@ test('two-character East Asian search waits for IME completion and keeps the sho
   await type(h,'ha');await h.clock.advance(250);assert.equal(h.fetchMock.calls.length,1);
  }finally{await h.unmount();}
 });
-test('typing debounces suggestions attached to a combobox; keyboard choice fills the field',async()=>{
+test('typing debounces suggestions and the keyboard choice shows one qualified destination',async()=>{
  const h=await mount({injected:{__PARRANDA_CITIES__:{rome:{key:'rome',label:'Rome'}}}});try {
   assert.equal([...h.document.querySelectorAll('a')].some(link=>new URL(link.href).searchParams.has('city')),false);
   const input=h.document.querySelector('#landingCity');assert.equal(input.getAttribute('role'),'combobox');
@@ -38,7 +38,13 @@ test('typing debounces suggestions attached to a combobox; keyboard choice fills
   await h.clock.advance(1);assert.equal(h.fetchMock.calls.length,1);assert.equal(h.fetchMock.calls[0].body.query,'har');
   await h.fetchMock.respond(h.fetchMock.calls[0],{status:'ready',choices:[choice(),choice('Harbour Quarter','Second City · Country')]});
   assert.equal(h.document.querySelectorAll('[role=option]').length,2);assert.match(h.text(),/First City · Country/);
-  await key(h,'ArrowDown');await key(h,'Enter');assert.equal(input.value,choice().query);assert.equal(h.document.querySelector('[role=listbox]'),null);
+  await key(h,'ArrowDown');await key(h,'Enter');
+  const place=h.document.querySelector('[data-selected-place]');
+  assert.ok(place);
+  assert.match(place.textContent,/Harbour Quarter.*First City · Country.*Change/);
+  assert.equal(h.document.activeElement,place);
+  assert.equal(h.document.querySelector('[role=combobox]'),null);
+  assert.equal(h.document.querySelector('[role=listbox]'),null);
   await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
   requestedPlace(h,choice().query,choice().selection_id);
  }finally{await h.unmount();}
@@ -201,10 +207,70 @@ test('editing the text after choosing a row drops that chosen identity',async()=
   await type(h,'Harbour Quarter');await h.clock.advance(200);
   await h.fetchMock.respond(h.fetchMock.calls[0],{status:'ready',choices:[choice()]});
   await key(h,'ArrowDown');await key(h,'Enter');
+  await h.act(()=>h.document.querySelector('[data-selected-place]').click());
   await type(h,`${choice().query} North`);
   await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
   requestedPlace(h,`${choice().query} North`,undefined);
  }finally{await h.unmount();}
+});
+
+test('change reopens the original search, keeps the day and lets a namesake replace the first choice',async t=>{
+ const h=await mount({url:'http://localhost/?lang=sv',props:{lang:'sv'}});
+ t.after(()=>h.unmount());
+ const first=choice('Hamnen','Första staden · Sverige');
+ const second={...choice('Hamnen','Andra staden · Sverige'),kind:'district'};
+ await type(h,'hamn');
+ await h.clock.advance(200);
+ await h.fetchMock.respond(h.fetchMock.calls[0],{status:'ready',choices:[first,second]});
+ const pick=i=>h.act(()=>h.document.querySelectorAll('[role=option]')[i].click());
+ await pick(0);
+ const selected=()=>h.document.querySelector('[data-selected-place]');
+ assert.match(selected().textContent,/Hamnen.*Första staden.*Byt/);
+ assert.doesNotMatch(h.text(),/Hamnen, Första staden|signed-choice-/);
+ const tomorrow=[...h.document.querySelectorAll('button')].find(b=>b.textContent==='Imorgon');
+ await h.act(()=>tomorrow.click());
+ await h.act(()=>selected().click());
+ const input=h.document.activeElement;
+ assert.equal(input.id,'landingCity');
+ assert.equal(input.value,'hamn');
+ assert.deepEqual([input.selectionStart,input.selectionEnd],[0,4]);
+ assert.equal(h.document.querySelectorAll('[role=option]').length,2);
+ await pick(1);
+ assert.match(selected().textContent,/Hamnen.*Stadsdel.*Andra staden/);
+ assert.equal(tomorrow.getAttribute('aria-pressed'),'true');
+ await h.clock.advance(1000);
+ assert.equal(h.fetchMock.calls.length,1,'reuse the current choices without an extra lookup or route');
+ await h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
+ requestedPlace(h,second.query,second.selection_id);
+});
+
+test('cancelling a place change keeps its exact identity, even after Back',async t=>{
+ const h=await mount();
+ t.after(()=>h.unmount());
+ const town=choice('The very long name of the Harbour Quarter');
+ await type(h,'har');
+ await h.clock.advance(200);
+ await h.fetchMock.respond(h.fetchMock.calls[0],{status:'ready',choices:[town]});
+ await key(h,'ArrowDown');await key(h,'Enter');
+ const submit=()=>h.act(()=>h.document.querySelector('form').dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true})));
+ await submit();
+ requestedPlace(h,town.query,town.selection_id);
+ await h.act(()=>{
+  h.window.history.replaceState(null,'','/?lang=en');
+  h.window.dispatchEvent(new h.window.PopStateEvent('popstate'));
+ });
+ const selected=()=>h.document.querySelector('[data-selected-place]');
+ assert.match(selected().textContent,/very long name/);
+ await h.act(()=>selected().click());
+ assert.equal(h.document.activeElement.value,'har');
+ await key(h,'Escape');
+ assert.equal(h.document.activeElement,selected());
+ await h.clock.advance(300);
+ assert.equal(h.fetchMock.calls.filter(c=>c.url.includes('place-suggestions')).length,1);
+ await submit();
+ const plan=h.fetchMock.calls.filter(c=>c.url.includes('route-recommendations')).at(-1);
+ assert.equal(plan.body.place,town.query);
+ assert.equal(plan.body.place_selection,town.selection_id);
 });
 
 test('pressing Build my day keeps the open suggestion layout stable until activation', async () => {
@@ -498,7 +564,8 @@ for (const [lang, none, short, count] of [
   assert.equal(status().textContent, count);
   assert.match(status().className, /(^|\s)sr-only(\s|$)/, 'the rows are visible; only the count is spoken');
   await key(h, 'ArrowDown'); await key(h, 'Enter');
-  assert.equal(status().textContent, '', 'a choice ends the search');
+  assert.equal(status(), null, 'the selected destination replaces the search and its result count');
+  assert.ok(h.document.querySelector('[data-selected-place]'));
  } finally { await h.unmount(); }
 });
 
