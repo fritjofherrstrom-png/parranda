@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
 import { keepPageOnDevice } from "../lib/offline-page.mjs";
 import { freezeComposeDateIso, offsetOfDate } from "../lib/anywhere-payload.mjs";
 import { SearchHeading } from "./shared/SearchHeading";
+import { PlannerReload } from "./shared/PlannerReload";
 import AppBar from "./shared/AppBar";
 import { RingMark } from "./shared/RingMark";
 import DayPlaceholder, { DayMapPlaceholder } from "./planner/DayPlaceholder";
@@ -21,7 +22,7 @@ export function preparePlanner() {
 function Starting({ lang, href }: { lang: Lang; href: string }) {
   const sv = lang === "sv";
   const query = new URL(href, window.location.origin).searchParams;
-  const place = query.get("place") || "";
+  const place = query.get("anchor") === "near" ? (sv ? "Nära dig" : "Near you") : query.get("place") || "";
   const day = query.get("day");
   const date = day && offsetOfDate(day) !== null ? day : freezeComposeDateIso({ dayOffset: day === "1" ? 1 : 0 });
   return (
@@ -33,7 +34,10 @@ function Starting({ lang, href }: { lang: Lang; href: string }) {
         <SearchHeading lang={lang} place={query.has("place_ref") ? place.split(",")[0] : place} date={date}
           hours={{ start: query.get("from"), end: query.get("until") }}
           change={<button type="button" className="min-h-11 rounded-parranda-btn bg-parranda-fill px-3 text-13 font-bold" onClick={() => window.history.back()}>{sv ? "Byt" : "Change"}</button>}
-          progress={<p role="status" className="flex items-center gap-2 text-15 text-parranda-ink-muted"><RingMark />{sv ? "Förbereder din dag …" : "Preparing your day …"}</p>} />
+          progress={<>
+            <p role="status" className="flex items-center gap-2 text-15 text-parranda-ink-muted"><RingMark />{sv ? "Förbereder din dag …" : "Preparing your day …"}</p>
+            <PlannerReload lang={lang} />
+          </>} />
         <div aria-hidden="true" className="flex h-12 items-center"><span className="skeleton h-4 w-2/3 rounded-full" /></div>
         <DayPlaceholder part="body" compact inlineMap={!window.matchMedia?.("(min-width: 64rem)").matches} />
       </main>

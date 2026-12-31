@@ -9,11 +9,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { RouteEnd, WalkingRoutePart } from "../../lib/maps-links.mjs";
 import { routeIsEvening, routeUnconfirmedTonightPicks, walkingDistanceLabel } from "../../lib/route-context-view.mjs";
-import { CheckIcon, ChevronRightIcon, ClockIcon, CloudIcon, CloudSunIcon, ExternalIcon, FogIcon, HalfCircleIcon, IconSwap, MinusIcon, RainIcon, ShareIcon, SnowIcon, StarIcon, SunIcon, ThunderstormIcon, WalkIcon } from "../shared/icons";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, CloudIcon, CloudSunIcon, ExternalIcon, FogIcon, HalfCircleIcon, IconSwap, MinusIcon, RainIcon, ShareIcon, SnowIcon, StarIcon, SunIcon, ThunderstormIcon, WalkIcon } from "../shared/icons";
 import { busyButton, buttonClass, Eyebrow, inlineLinkTarget, labelChip } from "../shared/ui";
 import { pickLabel, type Lang, type Translate } from "./copy";
 import { RingMark } from "../shared/RingMark";
-import { dayIdea, longWalk } from "../../lib/day-idea.mjs";
+import { dayIdea, longWalk, walkOverview } from "../../lib/day-idea.mjs";
 import { offsetOfDate } from "../../lib/anywhere-payload.mjs";
 import { daySummary } from "../../lib/day-summary.mjs";
 
@@ -280,6 +280,8 @@ export default function DayHeader({
     ? `${unconfirmedTonight.slice(0, -1).join(", ")} ${t("och", "and")} ${unconfirmedTonight[unconfirmedTonight.length - 1]}`
     : unconfirmedTonight[0] || "";
   const walk = !finish && walkingOriginal ? longWalk(primaryRoute, lang) : null;
+  const overviewWalk = walkingOriginal && !timing && !finish && !timeComparison && !earlier
+    ? walkOverview(primaryRoute, lang, mode === "near_me") : null;
   const idea = finish || walk ? null : dayIdea(primaryRoute, lang);
   const isEvening = routeIsEvening(primaryRoute);
   const displayedDate = selectedDate(date);
@@ -494,6 +496,40 @@ export default function DayHeader({
             {!finish && !walk && pace && <span aria-hidden="true">{weatherChip ? ` ${pace}.` : displayedDate ? ` · ${pace}` : pace}</span>}
           </p>
           {timing}
+          {overviewWalk && (
+            <details key={JSON.stringify(overviewWalk.rows)} data-walk-overview=""
+              className="group mt-1 rounded-parranda-btn bg-parranda-fill text-parranda-ink">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-parranda-btn px-3 py-2 text-15 font-semibold tabular-nums hover:bg-parranda-fill-strong [&::-webkit-details-marker]:hidden">
+                <WalkIcon className="h-4 w-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span>{t(`Ca ${overviewWalk.total} min till fots`, `About ${overviewWalk.total} min on foot`)}</span>
+                  {!overviewWalk.first && <span className="text-13 font-normal text-parranda-ink-muted">
+                    {t(`${overviewWalk.rows[0].minutes} min till första stoppet`, `${overviewWalk.rows[0].minutes} min to the first stop`)}
+                  </span>}
+                </span>
+                <ChevronDownIcon className="h-4 w-4 shrink-0 group-open:rotate-180" />
+              </summary>
+              <div className="px-3 pb-3 text-15">
+                <p className="mb-2 text-13 text-parranda-ink-muted">
+                  {t("Gångtid per sträcka. Besök och pauser tillkommer.", "Walking time for each leg, excluding visits and breaks.")}
+                </p>
+                <dl className="space-y-2">
+                  {overviewWalk.first && (
+                    <div className="flex items-baseline justify-between gap-3 text-parranda-ink-muted">
+                      <dt className="min-w-0">{overviewWalk.first}</dt>
+                      <dd className="shrink-0">Start</dd>
+                    </div>
+                  )}
+                  {overviewWalk.rows.map(({ destination, minutes }, i) => (
+                    <div className="flex items-baseline justify-between gap-3" key={i}>
+                      <dt className="min-w-0">{destination}</dt>
+                      <dd className="shrink-0 font-semibold tabular-nums">{minutes} min</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </details>
+          )}
           {finish && (
             <p role="status" className="mt-1 text-pretty text-15 leading-relaxed text-parranda-ink-muted">
               <strong className="font-semibold text-parranda-ink">{finish.headline}</strong>{" "}{finish.detail}

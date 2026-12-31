@@ -44,15 +44,23 @@ export function consumeAnchorCoords() {
 // Request the current position exactly once, on an explicit user gesture.
 // Resolves { lat, lng } or rejects with a { code } describing why.
 export function requestPosition(geolocation = typeof navigator !== "undefined" ? navigator.geolocation : null) {
+  let deadline;
   return new Promise((resolve, reject) => {
     if (!geolocation || typeof geolocation.getCurrentPosition !== "function") {
       reject({ code: "unsupported" });
       return;
     }
+    // Permission prompts and embedded browsers can outlive the native
+    // acquisition timeout. A late answer must not take over a new search.
+    deadline = setTimeout(() => reject({ code: "unavailable" }), GEO_TIMEOUT_MS);
     geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => {
+        const lat = pos?.coords?.latitude, lng = pos?.coords?.longitude;
+        if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) resolve({ lat, lng });
+        else reject({ code: "unavailable" });
+      },
       (err) => reject({ code: err && err.code === 1 ? "denied" : "unavailable" }),
       { enableHighAccuracy: false, timeout: GEO_TIMEOUT_MS, maximumAge: 60000 },
     );
-  });
+  }).finally(() => clearTimeout(deadline));
 }

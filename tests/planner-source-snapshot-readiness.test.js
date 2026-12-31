@@ -167,3 +167,23 @@ test('source settlement and cancellation win over an asynchronous readiness chec
     source.resolve([]);await flush();
   }
 });
+
+test('the first assessed snapshot can serve a ready day after two seconds while missing interests keep waiting', async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:0});
+  const r=await replay({primaryRows:rows('map'),keyFor:(_a,req)=>req.requestedIntents.join(',')});
+  const first=await r.start();
+  const other=await r.start({...request,requestedIntents:['second_hand']});
+  const a=first.body.planner_lifecycle.token, b=other.body.planner_lifecycle.token;
+  t.mock.timers.tick(1999); await flush();
+  assert.equal(r.jobs.read(a).status,202);
+  t.mock.timers.tick(1); await flush();
+  const ready=r.jobs.read(a);
+  assert.equal(ready.status,200);
+  assert.equal(r.jobs.read(b).status,202);
+  r.works[0].resolve(rows('open_directory',3,'museum'));
+  r.works[1].resolve(rows('open_directory',3,'vintage-shop'));
+  await flush();
+  assert.deepEqual(r.jobs.read(a),ready);
+  assert.equal(r.jobs.read(b).status,200);
+  assert.equal(r.calls(),2);
+});

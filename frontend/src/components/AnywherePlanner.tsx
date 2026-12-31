@@ -4,6 +4,7 @@ import TimeComparison from "./planner/TimeComparison";
 import DayTiming from "./planner/DayTiming";
 import { compareDay, dayTiming, pendingComparisonTiming, startStillAhead, timeChoices, timeSuggestion, type ComparisonTiming, type ReviewedEdit, type TimeChoice } from "../lib/time-comparison";
 import { SearchHeading } from "./shared/SearchHeading";
+import { PlannerReload } from "./shared/PlannerReload";
 import type { Commitments } from "./planner/commitments";
 /**
  * Modern planner surface for freeform places, coordinates, and registered cities.
@@ -259,6 +260,20 @@ function hasStoredChoices(entry: SavedEntry | null): boolean {
   if (!snapshot) return false;
   const stored = readCommitmentSnapshot(snapshot, { anchorKey: snapshot.anchorKey, dayKey: snapshot.dayKey });
   return Object.keys(stored.entries).length > 0;
+}
+
+// Elapsed time is local to this label. Keep it outside the polite status so
+// screen readers hear stage changes, not a second-by-second announcement.
+function SearchElapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <span data-search-elapsed="" aria-hidden="true" className="shrink-0 text-13 tabular-nums text-parranda-ink-muted">
+    {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+  </span>;
 }
 
 export default function AnywherePlanner({ lang: initialLang = "en", searchPending }: { lang?: Lang; searchPending?: ReactNode }) {
@@ -3555,7 +3570,9 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
 
   // Said once a wait has run long, in the row the day's title is held in, so
   // nothing moves. It is a fact about first searches, never an estimate.
-  const longWaitNote = phase === "loading" && waitIsLong
+  const longWaitNote = phase === "loading" && anchorIsPosition && loadingStage > 0
+    ? t("Positionen är klar. Första sökningen kan ta omkring en minut.", "Location received. A first search can take around a minute.")
+    : phase === "loading" && waitIsLong
     ? t("Första sökningen på en plats kan ta upp till en minut.", "The first search for a place can take up to a minute.") : null;
   // Only the server's own word for the stage; without one, the plain sentence.
   const supplySentence = supplyStage === "composing_day" ? t("Sätter ihop din dag …", "Putting your day together …")
@@ -3588,7 +3605,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   // shape on the left, the map's frame on the right — so the day lands where
   // its shape stood instead of jumping sideways when it arrives.
   const dayIsComing = phase === "loading" && !staleNotice;
-  const searchHeading = Boolean(searchPending && dayIsComing && hasAnchor && !anchorIsPosition && anchorLabel);
+  const searchHeading = Boolean(searchPending && dayIsComing && hasAnchor && anchorLabel);
   const splitLayout = wideScreen && (dayWithRoute || dayIsComing);
   const selectedCoreStop = split.core.find((stop: any, i: number) => {
     const id = String(stop?.id ?? stop?.place_id ?? stop?.candidate_id ?? "").trim();
@@ -4044,7 +4061,9 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           when the next stage arrives. */}
       <span className={supplyPending ? "min-w-0 truncate" : undefined}>
         {supplyPending && supplySentence}
-        {!supplyPending && loadingStage === 0 && t("Hittar platsen …", "Finding the place …")}
+        {!supplyPending && loadingStage === 0 && (anchorIsPosition
+          ? t("Letar platser nära dig …", "Finding places near you …")
+          : t("Hittar platsen …", "Finding the place …"))}
         {!supplyPending && loadingStage === 1 && t("Letar efter platser …", "Looking for places …")}
         {!supplyPending && loadingStage === 2 &&
           t(
@@ -4163,7 +4182,9 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
       )}
       {dayIsComing && (searchHeading ? (
         <SearchHeading lang={lang} place={anchorLabel} hours={dayWindow} date={navigationDateIsoRef.current ?? freezeComposeDateIso({ dayOffset })}
-          progress={<>{progress}{longWaitNote && <p aria-hidden="true" className="text-13 text-parranda-ink-meta">{longWaitNote}</p>}</>}
+          progress={<>{anchorIsPosition ? <div className="flex items-start justify-between gap-2">
+            {progress}<SearchElapsed />
+          </div> : progress}{longWaitNote && <p aria-hidden="true" className="text-13 text-parranda-ink-meta">{longWaitNote}</p>}</>}
           change={<ChangePlaceLink t={t} lang={lang} onChangePlace={cancelActivePlannerForNavigation} />} />
       ) : <DayPlaceholder part="heading" note={longWaitNote} status={progress} />)}
       {!dayWithRoute && anchorCard}
@@ -4194,7 +4215,10 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         // the link is read, only "preparing" is true; the app bar links home.
         <div className="flex flex-col items-start gap-3 pt-8" role="status">
           {!arrivalRead ? (
-            <p>{t("Förbereder din dag …", "Preparing your day …")}</p>
+            <>
+              <p>{t("Förbereder din dag …", "Preparing your day …")}</p>
+              <PlannerReload lang={lang} />
+            </>
           ) : (
             <>
               <p>{publicReadState === "unreachable"

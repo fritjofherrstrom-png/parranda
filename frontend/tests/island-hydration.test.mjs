@@ -239,6 +239,22 @@ test("the Swedish landing ships its heading in Swedish and hydrates into it", as
   assert.deepEqual(hydrationComplaints(h), [], "the Swedish build and the first Swedish render agree");
 });
 
+test("the planner can be reloaded even when its script never arrives", async () => {
+  for (const [lang, label] of [["sv", "Ladda om"], ["en", "Reload"]]) {
+    const url = "http://localhost/anywhere?place=Malm%C3%B6&day=1&lang=" + lang;
+    const h = await renderAndHydrate({ entry: "components/AnywherePlanner.tsx", props: { lang }, url });
+    try {
+      const wrapper = h.window.document.createElement("div");
+      wrapper.innerHTML = h.serverHtml;
+      const retry = wrapper.querySelector("a[data-planner-reload]");
+      assert.ok(retry, "retry works before JavaScript is ready");
+      assert.equal(retry.href, url);
+      assert.equal(retry.textContent, label);
+      assert.equal(h.window.document.querySelector("[data-planner-reload]"), null, "never offer a second submission once planning starts");
+    } finally { await h.cleanup(); }
+  }
+});
+
 test("the Swedish planner page hydrates cleanly from its Swedish build", async (t) => {
   const h = await renderAndHydrate({
     entry: "components/AnywherePlanner.tsx",
