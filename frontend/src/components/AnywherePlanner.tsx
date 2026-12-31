@@ -16,7 +16,7 @@ import type { Commitments } from "./planner/commitments";
  *   structure_only → candidate areas only, honest "not a finished route" note
  *   unavailable    → honest empty state (never a crash)
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { normalizeDayEdit, normalizePreferencePriority, PLANNER_PREFERENCE_KEYS, togglePreferenceSelection, type DayEdit } from "../../../shared/planner-intent.mjs";
 import { stopTitleText } from "../../../shared/readable-name.mjs";
 import { normalizeDayWindow, type DayWindow } from "../../../shared/day-window.mjs";
@@ -3586,6 +3586,8 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   // shown (the static build and the first client render are the phone layout).
   const wideScreen = useMediaQuery("(min-width: 64rem)");
   const dayWithRoute = showDay && routeStops.length > 0;
+  const placeChoiceFirst = phase === "done" && !dayWithRoute && !noDay && !upgradePending &&
+    !interestFailure && classification?.status === "unavailable" && unavailableHasChoices;
   // A place can be added wherever another choice would rebuild this day, also in
   // a saved one: not to a shared copy, and not where the reader's position is gone.
   const canAddPlace = canUpdateSaved && !publicReference && Boolean(lastRequestedAnchorRef.current) &&
@@ -3821,7 +3823,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
     />
   ) : null;
   const anchorCard = hasAnchor ? (
-    <>
+    <Fragment key="planner-controls">
       <AnchorCard
         t={t}
         lang={lang}
@@ -3874,7 +3876,8 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         onChangePlace={cancelActivePlannerForNavigation}
         rebuild={adjustRebuild}
         pendingRecompose={pendingRecompose}
-        compact={dayWithRoute || searchHeading}
+        compact={dayWithRoute || searchHeading || placeChoiceFirst}
+        dayWhen={placeChoiceFirst ? navigationDay?.label ?? (dayOffset === 0 ? t("Idag", "Today") : t("Imorgon", "Tomorrow")) : null}
         // Which day is said once, in the header's facts (Linje 2).
         summary={dayWithRoute && shownPickCoverage.length > 0 ? (
           <PickSummary t={t} lang={lang} pickCoverage={shownPickCoverage}
@@ -3882,7 +3885,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         ) : null}
       />
       {parrandaChoicePanel}
-    </>
+    </Fragment>
   ) : null;
 
   // WHAT THE READER CHANGED, said where it happened: beside the line, between
@@ -4187,7 +4190,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           </div> : progress}{longWaitNote && <p aria-hidden="true" className="text-13 text-parranda-ink-meta">{longWaitNote}</p>}</>}
           change={<ChangePlaceLink t={t} lang={lang} onChangePlace={cancelActivePlannerForNavigation} />} />
       ) : <DayPlaceholder part="heading" note={longWaitNote} status={progress} />)}
-      {!dayWithRoute && anchorCard}
+      {!dayWithRoute && !placeChoiceFirst && anchorCard}
 
       {/* One permanently mounted result region: ready or final unavailable.
           Cleared while composing; PlaceChoices carries its own status. */}
@@ -4199,7 +4202,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
             )
           : unavailableMessage)}
       </p>
-      {hasAnchor && !dayWithRoute && !searchHeading && <h1 className="sr-only">{anchorIsPosition
+      {hasAnchor && !dayWithRoute && !searchHeading && !placeChoiceFirst && <h1 className="sr-only">{anchorIsPosition
         ? t("Din dag nära dig", "Your day near you")
         : !anchorLabel || (placeRef && intakeStatus !== "resolved")
           ? t("Din dag", "Your day")
@@ -4299,6 +4302,9 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         (!interestFailure || terminalSourceIssue) && (
         !upgradePending &&
         <div className={`flex flex-col items-start gap-3 ${noticeCard}`}>
+          {placeChoiceFirst && <h1 className="type-title text-[1.625rem] text-parranda-ink wrap-anywhere">
+            {placeRef || !anchorLabel ? t("Välj plats", "Choose a place") : anchorLabel}
+          </h1>}
           {/* A typed place Parranda could not pin down: nothing to compose
               around, so say that and how to fix it. A resolved place without
               a day is the anchor card's one no-day notice instead. The label
@@ -4355,6 +4361,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           )}
         </div>
       )}
+      {placeChoiceFirst && anchorCard}
 
       {classification?.status === "edited_empty" && phase === "done" && (
         <section className={noticeCard} role="status">
