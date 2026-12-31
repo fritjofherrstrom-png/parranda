@@ -68,3 +68,63 @@ test('the walk names the cinema and ignores short, unknown and unrelated legs', 
   assert.equal(walk(null), null);
   assert.deepEqual(walk(30), { minutes: 30, from: 'Cinema', to: stops[0].label });
 });
+
+function withWalk(loop) {
+  const body = answer();
+  const route = body.days[0].primary_route;
+  const points = stops.map((s, i) => ({ role: i ? 'stop' : 'first-stop', label: s.label }));
+  if (loop) {
+    points.unshift({ role: 'start', label: 'Private point' });
+    points.push({ role: 'end', label: 'Private point' });
+  }
+  route.map_route_points = points;
+  route.legs = points.slice(1).map((p, i) => ({
+    from_label: points[i].label, to_label: p.label, estimated_walk_minutes: (loop ? [17, 16, 23, 2] : [16, 23])[i],
+  }));
+  return body;
+}
+
+for (const lang of ['sv', 'en']) test(lang + ' shows the complete walk when a full visit schedule is unknown', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-16T10:00:00Z') });
+  const h = await mountPlanner({ url: 'http://localhost/anywhere?place=Town&lang=' + lang, props: { lang } });
+  t.after(() => h.unmount());
+  await h.fetchMock.respond(routes(h)[0], withWalk(true));
+  const panel = h.container.querySelector('[data-day-facts] [data-walk-overview]');
+  assert.ok(panel);
+  assert.match(panel.querySelector('summary').textContent, lang === 'sv' ? /58 min till fots/ : /58 min on foot/);
+  assert.doesNotMatch(panel.textContent, /Private point/);
+  await h.act(() => panel.querySelector('summary').click());
+  assert.equal(panel.open, true);
+  assert.deepEqual([...panel.querySelectorAll('dd')].map(e => e.textContent), ['17 min','16 min','23 min','2 min']);
+  assert.match(panel.textContent, /Fixture Botanical Garden/);
+  assert.equal(routes(h).length, 1);
+});
+
+test('only sum a complete, ordered series of published walks', async () => {
+  const { walkOverview } = await import('../src/lib/day-idea.mjs');
+  const standard = () => withWalk(false).days[0].primary_route;
+  assert.equal(walkOverview(standard()).total, 39);
+  assert.equal(walkOverview(standard()).first, stops[0].label);
+  assert.equal(walkOverview(withWalk(true).days[0].primary_route).first, null);
+  assert.equal(walkOverview(withWalk(true).days[0].primary_route, 'sv', true).rows.at(-1).destination, 'Från sista stoppet');
+  assert.equal(walkOverview(standard(), 'sv', true), null, 'nearby day must include approach and return');
+  const eventRoute = withWalk(true).days[0].primary_route;
+  const event = { id: 'performance', label: 'Concert title', chosen_event: { venue: 'Concert hall' }, is_live_event: true };
+  eventRoute.main_stops = [...stops, event];
+  eventRoute.map_route_points[eventRoute.map_route_points.length - 1] = { role: 'evening_event', label: event.label };
+  eventRoute.legs[eventRoute.legs.length - 1].to_label = event.label;
+  assert.equal(walkOverview(eventRoute, 'en', true).total, 58);
+  assert.equal(walkOverview(eventRoute, 'en', true).rows.at(-1).destination, 'Concert hall');
+  eventRoute.main_stops = [...stops, { ...event, is_live_event: false }];
+  assert.equal(walkOverview(eventRoute, 'en', true), null);
+  for (const change of [
+    r => r.legs.pop(), r => r.legs.reverse(), r => r.legs[0].estimated_walk_minutes = null,
+    r => r.legs[1].estimated_walk_minutes = -1, r => r.map_route_points[1].label = 'Changed',
+    r => r.main_stops = [...stops].reverse(), r => r.map_route_points.splice(1,1),
+    r => r.legs[1].estimated_walk_minutes = 2.5, r => r.legs[0].to_label = 'Unknown',
+  ]) {
+    const route = standard();
+    change(route);
+    assert.equal(walkOverview(route), null);
+  }
+});

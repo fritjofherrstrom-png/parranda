@@ -206,7 +206,11 @@ test('cold original acquisition publishes once and status replays original inten
   assert.equal(initial.status, 202);
   assert.equal(acquisitions, 1);
   const token = initial.body.planner_lifecycle.token;
-  assert.equal((await request(h.server, { pathname: '/api/planner-status', body: { token, include_day_snapshot: 1, lat: 0 } })).status, 202);
+  // The long poll may return either the pending token or the completed
+  // original operation. Do not require the work to remain pending for an
+  // entire poll interval: a sufficient partial snapshot can now settle
+  // earlier. Release the original source, then verify both reads below.
+  const firstPollPromise = request(h.server, { pathname: '/api/planner-status', body: { token, include_day_snapshot: 1, lat: 0 } });
   work.resolve(h.records);
   // Wait for actual filesystem settlement, not guessed turns or status poll loops.
   await persisted.promise;
@@ -214,6 +218,9 @@ test('cold original acquisition publishes once and status replays original inten
   const final = await request(h.server, { pathname: '/api/planner-status?include_day_snapshot=0',
     body: { token, preferences: ['food'], dates: ['2030-01-01'], pinned_candidate_ids: ['forged'], day_snapshot: { ref: 'f'.repeat(48) } } });
   assert.equal(final.status, 200);
+  const firstPoll = await firstPollPromise;
+  if (firstPoll.status === 202) assert.equal(firstPoll.body.planner_lifecycle.token, token);
+  else assert.deepEqual(firstPoll, final);
   // Typed-place days are ordered for the visible chain (#712): Navona before
   // Orto botanico walks 5.4 km on the fixture's catalogue points, against 5.9 km.
   accepted(final.body, [...IDS, 'orto-botanico']);

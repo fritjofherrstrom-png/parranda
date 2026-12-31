@@ -58,3 +58,44 @@ export function longWalk(route, lang = 'en') {
   }
   return walk;
 }
+
+// Even without reliable visit times the published walk can be complete.
+// Require the whole chain, including any travel before/after the visits.
+// Endpoint labels are only used for matching, never shown to the reader.
+export function walkOverview(route, lang = 'en', nearby = false) {
+  const { main_stops: stops, legs, map_route_points: points } = route ?? {};
+  if (!Array.isArray(stops) || !stops.length || !Array.isArray(legs) || !legs.length ||
+      !Array.isArray(points) || points.length !== legs.length + 1) return null;
+  const start = points[0]?.role === 'start';
+  const end = points.at(-1)?.role === 'end';
+  const endsAtEvent = !end && points.at(-1)?.role === 'evening_event' && stops.at(-1)?.is_live_event === true;
+  if ((nearby && !(start && (end || endsAtEvent))) ||
+      stops.length + Number(start) + Number(end) !== points.length) return null;
+  const labels = points.map(p => typeof p?.label === 'string' ? p.label.trim() : '');
+  if (labels.includes('')) return null;
+  const destinations = [];
+  let first = null;
+  for (const [i, stop] of stops.entries()) {
+    const index = i + Number(start);
+    const label = stop?.label || stop?.name;
+    const role = endsAtEvent && i === stops.length - 1 ? 'evening_event' : i ? 'stop' : 'first-stop';
+    if (typeof label !== 'string' || label.trim() !== labels[index] ||
+        points[index].role !== role) return null;
+    const title = name(stop.chosen_event?.venue ? { label: stop.chosen_event.venue } : stop, lang);
+    if (!title) return null;
+    if (index) destinations.push(title);
+    else first = title;
+  }
+  if (end) destinations.push(lang === 'sv' ? 'Från sista stoppet' : 'From the last stop');
+  let total = 0;
+  const rows = [];
+  for (const [i, leg] of legs.entries()) {
+    const minutes = leg?.estimated_walk_minutes;
+    if (!Number.isSafeInteger(minutes) || minutes < 0 ||
+        typeof leg.from_label !== 'string' || leg.from_label.trim() !== labels[i] ||
+        typeof leg.to_label !== 'string' || leg.to_label.trim() !== labels[i + 1]) return null;
+    total += minutes;
+    rows.push({ destination: destinations[i], minutes });
+  }
+  return total > 0 && Number.isSafeInteger(total) ? { total, rows, first } : null;
+}
