@@ -35,7 +35,7 @@ export function ChosenEventPanel({ t, stop, dayIso, lang, mapsPlaceContext, onRe
   children?: ReactNode;
 }) {
   const facts = chosenEventFacts(stop, dayIso, lang);
-  const walkTo = mapsWalkToUrl(stop), pin = mapsPlaceUrl(stop, mapsPlaceContext);
+  const walkTo = mapsWalkToUrl(stop, mapsPlaceContext), pin = mapsPlaceUrl(stop, mapsPlaceContext);
   const rows = [
     { Icon: ClockIcon, text: facts.when },
     { Icon: LocationIcon, text: [facts.venue, facts.address].filter(Boolean).join(", ") },

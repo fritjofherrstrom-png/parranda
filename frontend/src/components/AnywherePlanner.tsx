@@ -2531,7 +2531,13 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   const liveDayLabel = liveDateLabel(liveSelectedDate({ live_events: liveEvents, days: safeResponse?.days }), lang);
   const routeStops = useMemo(() => primaryRouteStops(safeResponse), [safeResponse]);
   const hasPrimaryRoute = routeStops.length > 0;
-  const mapsPlaceContext = mode === "typed" ? classification?.placeLabel || typedPlaceLabel : null;
+  const coordinateContext = safeResponse?.agnostic_route_output_experiment?.intake?.resolved;
+  // The coordinate resolver's locality is an administrative name, never
+  // the reader's street address. It qualifies nearby place names in Maps.
+  const mapsPlaceContext = mode === "typed" ? classification?.placeLabel || typedPlaceLabel
+    : coordinateContext?.context_provenance === "nominatim_reverse_context" && typeof coordinateContext.label === "string"
+      ? [coordinateContext.label, /^[A-Za-z]{2}$/.test(coordinateContext.country_code || "") ? coordinateContext.country_code.toUpperCase() : null].filter(Boolean).join(", ")
+      : null;
   const composedStops: string[] = useMemo(() => {
     return routeStops.map((s: any) => stopTitleText(s, lang)).filter(Boolean);
   }, [routeStops, lang]);
@@ -2773,9 +2779,9 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
   const routeParts = useMemo(
     () => mapsWalkingRouteParts(
       stopsToWalk,
-      { origin: routeOrigin, destination: routeDestination },
+      { origin: routeOrigin, destination: routeDestination, placeContext: mapsPlaceContext },
     ),
-    [stopsToWalk, routeOrigin, routeDestination],
+    [stopsToWalk, routeOrigin, routeDestination, mapsPlaceContext],
   );
   const routeUrls = routeParts.map((part) => part.url);
   // A split route is one walk in consecutive stretches, so each part is named

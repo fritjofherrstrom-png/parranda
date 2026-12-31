@@ -12,20 +12,21 @@ const MAPS = "https://www.google.com/maps";
 // exact-pin fallback.
 export function mapsPlaceUrl(stop, placeContext = null) {
   if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return null;
+  const query = placeQuery(stop, placeContext);
+  if (!query) return `${MAPS}/search/?api=1&query=${stop.lat},${stop.lng}`;
+  return `${MAPS}/search/?${new URLSearchParams({ api: "1", query }).toString()}`;
+}
+
+function placeQuery(stop, placeContext) {
   // An event is found by the house it is in, not by what plays there.
   const name = stop.chosen_event ? firstText(stop.chosen_event.venue, stop.address) : firstText(stop.label, stop.name);
-  if (!name) return `${MAPS}/search/?api=1&query=${stop.lat},${stop.lng}`;
-
-  const queryParts = uniqueText([
+  if (!name) return null;
+  return uniqueText([
     name,
     firstText(stop.address),
     firstText(stop.area),
     firstText(placeContext),
-  ]);
-  const params = new URLSearchParams();
-  params.set("api", "1");
-  params.set("query", queryParts.join(", "));
-  return `${MAPS}/search/?${params.toString()}`;
+  ]).join(", ");
 }
 
 function firstText(...values) {
@@ -60,15 +61,25 @@ function sameCoord(a, b) {
   return validCoord(a) && validCoord(b) && a.lat === b.lat && a.lng === b.lng;
 }
 
-function walkingUrl(points) {
-  const origin = points[0];
-  const destination = points[points.length - 1];
-  const waypoints = points.slice(1, -1);
+function coordinateText(point) {
+  return `${point.lat},${point.lng}`;
+}
+
+function directionsQuery(stop, placeContext) {
+  // The pipe is Google's separator for distinct waypoints, including after
+  // URL decoding. A name containing one must still refer to just one stop.
+  return placeQuery(stop, placeContext)?.replace(/\s*\|\s*/g, ", ") || null;
+}
+
+function walkingUrl(targets) {
+  const [origin, ...rest] = targets;
+  const destination = rest.at(-1);
+  const waypoints = rest.slice(0, -1);
   const params = new URLSearchParams();
   params.set("api", "1");
-  params.set("origin", `${origin.lat},${origin.lng}`);
-  params.set("destination", `${destination.lat},${destination.lng}`);
-  if (waypoints.length) params.set("waypoints", waypoints.map((w) => `${w.lat},${w.lng}`).join("|"));
+  params.set("origin", origin);
+  params.set("destination", destination);
+  if (waypoints.length) params.set("waypoints", waypoints.join("|"));
   params.set("travelmode", "walking");
   return `${MAPS}/dir/?${params.toString()}`;
 }
@@ -77,9 +88,13 @@ function walkingUrl(points) {
  * Walk to one stop from wherever the phone is: Google Maps starts directions
  * without an origin at the device's own position, so Parranda never asks for it.
  */
-export function mapsWalkToUrl(stop) {
+export function mapsWalkToUrl(stop, placeContext = null) {
   if (!validCoord(stop)) return null;
-  const params = new URLSearchParams({ api: "1", destination: `${stop.lat},${stop.lng}`, travelmode: "walking" });
+  const destination = directionsQuery(stop, placeContext) || coordinateText(stop);
+  const params = new URLSearchParams({ api: "1", destination, travelmode: "walking" });
+  if (`${MAPS}/dir/?${params}`.length > 2048) {
+    params.set("destination", coordinateText(stop));
+  }
   return `${MAPS}/dir/?${params.toString()}`;
 }
 
@@ -121,11 +136,28 @@ export function mapsWalkingRouteParts(stops, options = {}) {
     ...(options.destination ? [{ kind: "destination", point: options.destination }] : []),
   ];
   const entries = sequence.filter((entry, i) => i === 0 || !sameCoord(entry.point, sequence[i - 1].point));
+  // Use real named stops, with the same context as the individual place
+  // links. Two identically named listings at distinct coordinates cannot
+  // safely be distinguished by that text, so retain their exact points.
+  const named = stops.map(stop => directionsQuery(stop, options.placeContext));
+  const targetFor = entry => {
+    // A current position exactly at a published stop can use that stop's
+    // name too. A separate position or custom endpoint remains an exact point.
+    const index = entry.kind === "stop" ? entry.index : stops.findIndex(stop => sameCoord(stop, entry.point));
+    const query = named[index];
+    if (query && new URLSearchParams({ q: query }).toString().length <= 360 && !named.some((other, index) => other?.toLocaleLowerCase() === query.toLocaleLowerCase()
+      && !sameCoord(stops[index], entry.point))) return query;
+    return coordinateText(entry.point);
+  };
   const parts = [];
   for (let i = 0; i < entries.length - 1; i += MAX_WAYPOINTS + 1) {
     const slice = entries.slice(i, i + MAX_WAYPOINTS + 2);
+    const targets = slice.map(targetFor);
+    const namedUrl = walkingUrl(targets);
     parts.push({
-      url: walkingUrl(slice.map((entry) => entry.point)),
+      // Google Maps URLs have a documented 2048-character maximum. A very
+      // long international name or address must not make the route unusable.
+      url: namedUrl.length <= 2048 ? namedUrl : walkingUrl(slice.map(entry => coordinateText(entry.point))),
       from: slice[0],
       to: slice[slice.length - 1],
       stopIndexes: slice

@@ -7,17 +7,18 @@ import type { Translate } from './copy';
 import type { PositionSession } from './useFollowPosition';
 
 /** An opt-in continuation leaves the original full-day Maps action untouched. */
-export default function WalkingContinuation({ t, stops, follow, enabled, destination = null }: {
+export default function WalkingContinuation({ t, stops, follow, enabled, destination = null, placeContext = null }: {
   t: Translate;
   stops: RoutePoint[];
   follow: PositionSession;
   enabled: boolean;
   destination?: RoutePoint | null;
+  placeContext?: string | null;
 }) {
   const plan = buildWalkingContinuation({
     stops, enabled,
     position: follow.state.status === 'tracking' ? follow.state.position : null,
-    destination,
+    destination, placeContext,
   });
   if (!plan) return null;
   const stopName = stopTitleText(plan.fromStop, t('sv', 'en'));

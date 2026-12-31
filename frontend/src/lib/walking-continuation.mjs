@@ -17,7 +17,7 @@ function finitePoint(point) {
 }
 
 export function buildWalkingContinuation({
-  stops, position, enabled = false, destination = null, now = Date.now(),
+  stops, position, enabled = false, destination = null, placeContext = null, now = Date.now(),
 } = {}) {
   if (enabled !== true || !Array.isArray(stops) || stops.length < 2
       || !stops.every(finitePoint) || !finitePoint(position)
@@ -38,7 +38,7 @@ export function buildWalkingContinuation({
   if (remaining.length === 1 && (!destination ||
       (stop.lat === destination.lat && stop.lng === destination.lng))) return null;
   const parts = mapsWalkingRouteParts(remaining, {
-    origin: { lat: position.lat, lng: position.lng }, destination,
+    origin: { lat: position.lat, lng: position.lng }, destination, placeContext,
   });
   if (!parts.length) return null;
   return { fromIndex: index, fromStop: stop, parts };

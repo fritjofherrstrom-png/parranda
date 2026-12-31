@@ -417,7 +417,7 @@ test("what the day contains still leads: a thin day says so under the title", as
 
 test("the map explanation names pins-only geometry without implying a walking path", async (t) => {
   const h = await plannerWith(t, composedDay());
-  assert.match(aboutDay(h).textContent, /The pins show the stops\. A walking path has not been confirmed on the map\./);
+  assert.match(aboutDay(h).textContent, /The map shows the stops\. The walking path is unconfirmed\./);
   assert.doesNotMatch(aboutDay(h).textContent, /dotted line|not the streets/);
   assert.match(aboutDay(h).textContent, /Distances and walking times are estimates\./);
 });
@@ -427,7 +427,7 @@ test("dense OSRM geometry without a walking mode retains the unconfirmed-path ex
   const response = composedDay({ pathPoints: path });
   response.days[0].primary_route.geometry_source = "osrm";
   const h = await plannerWith(t, response);
-  assert.match(aboutDay(h).textContent, /A walking path has not been confirmed on the map\./);
+  assert.match(aboutDay(h).textContent, /The walking path is unconfirmed\./);
   assert.match(aboutDay(h).textContent, /Distances and walking times are estimates\./);
 });
 

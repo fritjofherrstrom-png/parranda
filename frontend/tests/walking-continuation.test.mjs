@@ -26,24 +26,24 @@ test('every later station including a woven event survives a mobile-safe split i
   assert.equal(plan.fromIndex, 2);
   assert.equal(plan.fromStop.id, 'station-2');
   assert.equal(plan.parts.length, 2);
-  assert.deepEqual(sequence(plan), stops.slice(2).map(key));
-  assert.ok(sequence(plan).includes(key(stops[6])), 'woven event is not a discarded detour');
+  assert.deepEqual(sequence(plan), stops.slice(2).map(stop => stop.label));
+  assert.ok(sequence(plan).includes(stops[6].label), 'woven event is not a discarded detour');
 });
 
 test('a published finish is retained, not replaced by current GPS', () => {
   const destination = { lat: 50.02, lng: 10.1, label: 'Published finish' };
-  assert.deepEqual(sequence(build({ destination })), [...stops.slice(2).map(key), key(destination)]);
+  assert.deepEqual(sequence(build({ destination })), [...stops.slice(2).map(stop => stop.label), key(destination)]);
 });
 
 test('a nearby fix still routes through the current station itself', () => {
   const position = fix(2, { lat: stops[2].lat + .0001 });
-  assert.deepEqual(sequence(build({ position })), [key(position), ...stops.slice(2).map(key)]);
+  assert.deepEqual(sequence(build({ position })), [key(position), ...stops.slice(2).map(stop => stop.label)]);
 });
 
 test('the last station offers only a real distinct published finish', () => {
   assert.equal(build({ position: fix(8) }), null);
   const destination = { lat: 50.03, lng: 10.1 };
-  assert.deepEqual(sequence(build({ position: fix(8), destination })), [key(stops[8]), key(destination)]);
+  assert.deepEqual(sequence(build({ position: fix(8), destination })), [stops[8].label, key(destination)]);
 });
 
 for (const [name, changes] of [
@@ -79,7 +79,7 @@ test('a genuinely distinct nearby published finish is not erased by the station 
   const destination = { lat: stops[8].lat + .00001, lng: stops[8].lng, label: 'Nearby published finish' };
   const plan = build({ position: fix(8), destination });
   assert.ok(plan, 'a real nearby finish remains an available continuation');
-  assert.deepEqual(sequence(plan), [key(stops[8]), key(destination)]);
+  assert.deepEqual(sequence(plan), [stops[8].label, key(destination)]);
 });
 
 for (const offset of [1, 5000]) test(`the existing ${offset}ms future-clock tolerance is preserved`, () => {
