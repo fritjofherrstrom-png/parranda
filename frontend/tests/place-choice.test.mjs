@@ -12,6 +12,30 @@ const composed={...response,days:[{date:'2026-10-07',experimental_agnostic_route
 const button=(h,text)=>[...h.container.querySelectorAll('button')].find(x=>x.textContent.includes(text));
 const click=(h,element)=>h.act(()=>element.dispatchEvent(new h.window.MouseEvent('click',{bubbles:true,cancelable:true,button:0})));
 
+test('a place choice takes precedence over day settings on a direct arrival', async t => {
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-10-07T10:00:00Z')});
+ const h=await mountPlanner({url:'http://localhost/anywhere?place=Harbour&day=1&prefs=culture&lang=en'});
+ t.after(()=>h.unmount());
+ const initialAdjust=button(h,'Adjust');
+ initialAdjust.focus();
+ await h.fetchMock.respond(h.fetchMock.pending()[0], ambiguous);
+ const heading=h.container.querySelector('main h1');
+ const choices=h.container.querySelector('section[aria-label="Choose place"]');
+ const adjust=h.container.querySelector('section[aria-label="Your day\'s starting point"]');
+ assert.equal(heading.textContent,'Harbour');
+ assert.equal(heading.classList.contains('sr-only'),false);
+ assert.ok(choices.compareDocumentPosition(adjust) & h.window.Node.DOCUMENT_POSITION_FOLLOWING);
+ assert.equal(h.container.querySelectorAll('main h1').length,1);
+ assert.ok(button(h,'Adjust'));
+ assert.ok(h.document.activeElement === button(h,'Adjust'),'an in-flight result should preserve keyboard focus on settings');
+ assert.match(adjust.textContent,/Tomorrow.*Culture/);
+ await click(h,button(h,'Harbour, Second City'));
+ const request=h.fetchMock.pending().find(x=>x.url.startsWith('/api/route-recommendations'));
+ assert.equal(request.body.place_selection,'selected-token');
+ assert.deepEqual(request.body.dates,['2026-10-08']);
+ assert.deepEqual(request.body.preferences,['culture']);
+});
+
 test('choice and advisory coordinates reach only typed-place requests',()=>{
  const typed=buildAnywherePayload({place:'Harbour',placeSelection:'selected-token',placeBias:{lat:51.5,lng:2.32}});
  assert.equal(typed.place_selection,'selected-token');assert.deepEqual(typed.place_bias,{lat:51.5,lng:2.32});
