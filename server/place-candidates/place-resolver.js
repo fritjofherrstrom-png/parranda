@@ -191,11 +191,18 @@ function matchingNames(result) {
 }
 
 // The short name the map gives in a language, and the name of the place a
-// boundary belongs to (`_place_name`, from the linked place).
+// boundary belongs to (`_place_name`, from the linked place). Only as a part of
+// the long name: "BaLi" is short for Bad Liebenwerda, and no one means it.
 function everydayNames(result) {
-  return Object.entries(result.namedetails || {})
-    .filter(([key, value]) => /^(?:short_name:[a-z]{2}|_place_name(?::[a-z]{2})?)$/.test(key) && typeof value === "string")
-    .slice(0, 20).flatMap(([, value]) => value.split(";").slice(0, 2));
+  const entries = Object.entries(result.namedetails || {}).filter(([, value]) => typeof value === "string" && value.length <= 200);
+  const long = entries.filter(([key]) => /^name(?::[a-zA-Z-]+)?$/.test(key)).slice(0, 50).map(([, value]) => normalizeNameForMatch(value)).filter(Boolean);
+  // Thai and Japanese put no space between words.
+  const isPart = (name) => long.some((full) => ` ${full} `.includes(` ${name} `) || (!/\p{Script=Latin}/u.test(name) && full.includes(name)));
+  return entries.filter(([key]) => /^(?:short_name:[a-z]{2}|_place_name(?::[a-z]{2})?)$/.test(key))
+    .slice(0, 20).flatMap(([, value]) => value.split(";").slice(0, 2)).filter((value) => {
+      const name = normalizeNameForMatch(value);
+      return Boolean(name) && isPart(name);
+    });
 }
 
 function primaryNames(result) {
@@ -497,11 +504,19 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
         Number.EPSILON * Math.max(1, Math.abs(leader.importance), Math.abs(runnerUp.importance));
     const dominant = !translatedLeader && leads;
     const exact = new Set(local.length === 1 ? local : dominant ? [leader] : identities);
+    // "Bali" is too wide to plan in one piece, so it is no match above. But a
+    // reader who is asked which Bali must be offered the one everyone knows.
+    const widest = exact.size > 1 ? sorted.find((candidate) => !exactStructuralMatches.includes(candidate) &&
+      Boolean(candidate.osm_ref) && Boolean(candidate.admin_context) && candidate.spatial_scope?.kind === "region" &&
+      normalizeNameForMatch(candidate.name) === normalizedQuery &&
+      candidate.importance - leader.importance > AMBIGUITY_MARGIN &&
+      !containsMatchedSettlement(candidate, exactStructuralMatches)) : null;
+    if (widest) exact.add(widest);
     return sorted.map((candidate) => ({
       ...candidate,
       confidence: exact.has(candidate) ? "medium" : "low",
       // Order only: the reader is still asked, with this city offered first.
-      ...(candidate === leader && exact.size > 1 && leads && candidate.osm_class === "place" &&
+      ...(candidate === leader && exact.size > 1 && !widest && leads && candidate.osm_class === "place" &&
         candidate.spatial_scope.kind === "settlement" ? { clear_leader: true } : {}),
     }));
   }

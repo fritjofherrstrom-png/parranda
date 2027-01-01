@@ -32,8 +32,12 @@ test('a name shared by a city and its province is the city, under the name peopl
     Hue: ['Huế', 'node/369487099'],
     Kanchanaburi: ['Kanchanaburi', 'node/301331954'],
     Kyoto: ['Kyoto', 'relation/357794'],
+    'New York': ['New York', 'relation/175905'],
+    Phuket: ['Phuket', 'relation/18271854'],
+    Quebec: ['Québec', 'relation/2319206'],
     Salzburg: ['Salzburg', 'relation/86538'],
     Siena: ['Siena', 'relation/42398'],
+    Utrecht: ['Utrecht', 'relation/1433619'],
   };
   for (const [name, answer] of Object.entries(expected)) {
     const { asked, found, labels } = await resolved(name);
@@ -72,6 +76,28 @@ test('the province stays when no town of its name is surely the one', async () =
   for (const [why, city] of Object.entries(cities)) {
     assert.deepEqual((await resolved('Krabi', 'sv', (rows) => ({ ...rows, city }))).found, province, why);
   }
+});
+
+test('an area with no town of its name is still the area', async () => {
+  const { asked, found } = await resolved('Skåne');
+  assert.deepEqual(found, [['Skåne län', 'relation/54409']]);
+  assert.deepEqual(asked, ['search', 'city']);
+});
+
+test('a reader asked which Bali is offered the island first', async () => {
+  const { found } = await resolved('Bali');
+  assert.deepEqual(found.map(([, ref]) => ref), ['relation/1615621', 'relation/1328907', 'relation/2878926']);
+  const ordinary = (rows) => ({ ...rows, search: rows.search.map((row) => row.osm_id === 1615621 ? { ...row, importance: 0.5 } : row) });
+  assert.ok(!(await resolved('Bali', 'sv', ordinary)).found.some(([, ref]) => ref === 'relation/1615621'), 'only one far better known');
+});
+
+test('an abbreviation in another language is not what a place is called', async () => {
+  const [city] = captures['Chiang Mai'].sv.search;
+  const named = (extra) => ({ search: [{ ...city, osm_id: 1, importance: 0.6, namedetails: { name: city.name, 'name:en': 'Chiang Mai City Municipality', ...extra } },
+    { ...city, osm_id: 2, importance: 0.5, lat: '59.3', lon: '18.1', boundingbox: ['59.2', '59.4', '18.0', '18.2'],
+      name: 'Lanna', display_name: 'Lanna, Sverige', address: { town: 'Lanna', country: 'Sverige', country_code: 'se' }, namedetails: { name: 'Lanna' } }] });
+  const refs = async (answer) => answers(await resolverOf(answer)('Lanna', { language: 'sv' })).map(({ osm_ref }) => osm_ref);
+  assert.deepEqual(await refs(named({ 'short_name:de': 'Lanna' })), ['relation/2']);
 });
 
 test('a failed second question leaves the province, and is asked again next time', async () => {
