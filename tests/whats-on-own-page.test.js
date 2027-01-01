@@ -102,6 +102,7 @@ test("what a ticket seller writes into a name leaves it and becomes a fact", () 
   assert.deepEqual(readTitle("SLUTSÅLT: Jul på Skansen"), { title: "Jul på Skansen", state: "sold_out" });
   assert.deepEqual(readTitle("Nocturne (few tickets left)"), { title: "Nocturne", state: "few_left" });
   assert.equal(readTitle("Rose - Premiär 22 jan").title, "Rose");
+  assert.equal(readTitle("Countdown 2027 (2027-01-02)").title, "Countdown 2027");
   assert.equal(readTitle("EN MIDSOMMARNATTSDRÖM PÅ OPERAN").title, "En Midsommarnattsdröm på Operan");
   assert.equal(readTitle("ABBA The Museum").title, "ABBA The Museum");
   assert.deepEqual(["Dernières places", "Slutsålt", "Giorni di chiusura: lunedì", "📍 Secret Garden · Via Tuscolana", "Location Zeitz MOCAA", "Teatro Parioli"].map(readVenue), [null, null, null, "Secret Garden", "Zeitz MOCAA", "Teatro Parioli"]);

@@ -150,7 +150,7 @@ const SAID_TWICE = /(^|\s[-–—|]\s)(\S.*?)\s+[-–—|]\s+\2(?=\s+[-–—|]\
 function cleaned(printed) {
   // "5pm: Yi Yi" and "Trailer - Lemkin" are a film and a play.
   // "Moved from 26 Nov." tells of the day it left: the one beside it is right.
-  let text = withoutCardText(String(printed || "").trim()).replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "").replace(/^(?:\d{1,2}(?:[:.]\d\d)? ?[ap]m\s*[:|–—-]+\s*|trailer\s*[:|–—-]+\s*)(?=\p{L}{2})/iu, "").replace(SAID_TWICE, "$1$2");
+  let text = withoutCardText(String(printed || "").trim()).replace(MOVED_HERE, "").replace(OPENS_ON, "").replace(HOURS_FIRST, "").replace(/^(?:\d{1,2}(?:[:.]\d\d)? ?[ap]m\s*[:|–—-]+\s*|trailer\s*[:|–—-]+\s*)(?=\p{L}{2})/iu, "").replace(SAID_TWICE, "$1$2").replace(/\s*[([]20\d\d-\d\d-\d\d[)\]]$/, "");
   const named = text.replace(RUNS_BETWEEN, "");
   if ((named.match(/\p{L}/gu) || []).length >= 4 && IN_A_CALENDAR.test(text.slice(named.length))) text = named.replace(/(?<=\p{L}{3}.*)\s+(?:exposition|exhibition|ausstellung|utställning|mostra|exposición|exposição)$/iu, "");
   let state = null;

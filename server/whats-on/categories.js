@@ -76,7 +76,8 @@ const UNUSABLE = stemPattern(UNUSABLE_STEMS);
 const LOW_INTEREST = stemPattern(LOW_INTEREST_STEMS);
 
 function matchCategory(text) {
-  const folded = fold(text);
+  // A pop-up is no pop.
+  const folded = fold(text).replace(/(?<![a-z])pop[^a-z0-9]{1,2}up(?![a-z])/g, "popup");
   const found = folded && CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(folded));
   return found ? found[0] : null;
 }
