@@ -7,6 +7,8 @@ const {sanitizeTrustedSpatialScope}=require('./spatial-scope');
 const {isValidCoordinate}=require('../planner/agnostic-place-intake');
 const {isPlaceSearchQueryEligible}=require('../../shared/place-search-query.mjs');
 const {createLazyGazetteer,defaultGazetteerFile}=require('./place-gazetteer');
+const {townGuides}=require('./area-towns');
+const {areasNamed,countryName:nameOfCountry}=require('./area-names');
 const DEFAULT_ENDPOINT='https://photon.komoot.io/api/';
 const LAYERS=['city','district','locality','county','state','country'];
 const KINDS={city:'settlement',district:'district',locality:'settlement',county:'region',state:'region',country:'region'};
@@ -38,7 +40,7 @@ const compact=value=>typeof value==='string' ? value.trim().replace(/\s+/g,' ').
 // same answer every time. The query and admin context keep the source's name.
 function countryName(code,language,fallback) {
  if(!/^[a-z]{2}$/i.test(code||'')||!/^[a-z]{2}$/.test(language||''))return fallback;
- try{const name=new Intl.DisplayNames([language],{type:'region'}).of(code.toUpperCase());return name&&name!==code.toUpperCase()?name:fallback;}catch{return fallback;}
+ return nameOfCountry(code,language)||fallback;
 }
 
 function mapFeature(feature,language=null) {
@@ -85,6 +87,35 @@ function cityBeforeItsProvince(entries) {
  return ordered;
 }
 
+// The map search lists no islands, knows areas by local and English names only,
+// and an area has no inhabitants to rank by, so "Bali", "Kreta" and "Italien"
+// came after farms of that name or not at all. An area of exactly the typed name
+// goes before the places far less is written about, and after a town that is
+// written about itself ("New York") or that the area is named after. The map's
+// own row for it is used when there is one: its bounds are known. A half-written
+// area is offered only while no place is called just what is typed, never first.
+const guidesOf=({kind,candidate},names)=>kind==='region'?0:
+ townGuides({lat:candidate.lat,lng:candidate.lng,country:candidate.admin_context.country_code,names});
+function withAreas(choices,query,areas) {
+ let listed=[...choices];
+ const placed=new Set();
+ const tierOf=choice=>Math.min(matchTier(choice.title,query),...(choice.matchNames||[]).map(name=>matchTier(name,query)));
+ for(const {exact,guides,...area} of [...areas].reverse()) {
+  if(!exact&&listed.some(choice=>tierOf(choice)===0))continue;
+  // In Swedish the State of Mexico is called what the country is: two rows, not one.
+  const same=choice=>choice.candidate.osm_ref===area.candidate.osm_ref||!placed.has(choice)&&choice.kind==='region'&&fold(choice.title)===fold(area.title)&&
+   choice.candidate.admin_context.country_code===area.candidate.admin_context.country_code;
+  const row=listed.find(choice=>same(choice)&&tierOf(choice)<=(exact?0:1))||area;
+  listed=listed.filter(choice=>!same(choice));
+  // "Hongkong" is the city too, though the map writes it "Hong Kong".
+  const before=listed.findLastIndex(choice=>isNamedAfter({...row,kind:'region'},choice)||
+   2*guidesOf(choice,tierOf(choice)<=(exact?0:1)?[choice.title,...(choice.matchNames||[])]:[query])>=guides);
+  listed.splice(Math.max(exact?0:1,before+1),0,row);
+  placed.add(row);
+ }
+ return listed.slice(0,VISIBLE_LIMIT);
+}
+
 // Match tier before population: a huge prefix never displaces an exact place.
 // The optional register lookup is synchronous, never awaited on healthy answers.
 // `major` is the register's city for this exact query (see exactMajor): its row
@@ -100,7 +131,8 @@ function rankChoices(choices,query,populationFor,major) {
   return {choice,index,population,tier,own};
  });
  const borrowed=entries.some(entry=>entry.borrowed);
- return cityBeforeItsProvince(entries.sort((a,b)=>a.tier-b.tier||(borrowed?Number(b.own)-Number(a.own):0)||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index))
+ entries.sort((a,b)=>a.tier-b.tier||(borrowed?Number(b.own)-Number(a.own):0)||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index);
+ return cityBeforeItsProvince(entries)
   .map(entry=>entry.choice).slice(0,VISIBLE_LIMIT);
 }
 
@@ -301,7 +333,17 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
   });
   tail=work.then(()=>{},()=>{});return work;
  }
- return async function suggestions(raw,{language,near,signal,explicit=false}={}) {
+ return async function suggestions(raw,options={}) {
+  const result=await fromMap(raw,options);
+  // Without the map an area's own full name can still be answered.
+  if(result.status!=='ready'&&(result.status!=='unavailable'||options.signal?.aborted))return result;
+  const query=typeof raw==='string'?raw.trim().replace(/\s+/g,' '):'';
+  if(!isPlaceSearchQueryEligible(query))return result;
+  const areas=areasNamed(query,options);
+  if(!areas.length||result.status!=='ready'&&!areas[0].exact)return result;
+  return {...result,status:'ready',choices:withAreas(result.choices,query,areas)};
+ };
+ async function fromMap(raw,{language,near,signal,explicit=false}={}) {
   const callerDeadline=performance.now()+budgetMs;
   if(signal?.aborted)return {status:'unavailable',choices:[]};
   const query=typeof raw==='string'?raw.trim().replace(/\s+/g,' '):'';
@@ -363,7 +405,7 @@ function createPlaceSuggestions({endpoint=DEFAULT_ENDPOINT,fetcher=globalThis.fe
   });
   if(result.status!=='unavailable'||signal?.aborted)return result;
   return degraded(key,query,context,circuit()==='open'?{...result,retryable:false}:result,callerDeadline,signal);
- };
+ }
 }
 function resolveDefaultPlaceSuggestions(env=process.env) {
  if(['disabled','0','false'].includes(String(env.PARRANDA_PLACE_SUGGESTIONS||'').toLowerCase()))return null;
