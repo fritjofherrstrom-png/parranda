@@ -99,7 +99,6 @@ test('reviewed fast-food venues reach a Cheap eats route only with the explicit 
   const rows = [
     ['Evergreen', 'FastFoodRestaurant', '$'],
     ['Walnut', ['FoodEstablishment', 'FastFoodRestaurant'], '$'],
-    ['Juniper', 'Restaurant', '$'],
     ['Oak', 'FastFoodRestaurant', '$$'],
     ['Willow', 'FastFoodRestaurant', null],
   ].map(([name, type, price], i) => schemaRecord(type, price, {
@@ -117,7 +116,8 @@ test('reviewed fast-food venues reach a Cheap eats route only with the explicit 
     weatherProvider: async () => ({ condition: 'sun', source: 'controlled', stale: false }),
   });
   const stops = result.days[0]?.primary_route?.main_stops ?? [];
-  assert.deepEqual(stops.map(stop => stop.label).sort(), ['Evergreen', 'Juniper', 'Walnut']);
+  // Two, as many as a day has hot meals (day-meal-budget.test.js).
+  assert.deepEqual(stops.map(stop => stop.label).sort(), ['Evergreen', 'Walnut']);
   assert.ok(stops.every(stop => stop.covered_preferences.includes('cheap_eats')));
 });
 

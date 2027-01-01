@@ -5,6 +5,7 @@
 const { normalizeSelectedDayHoursFact, planningWindows } = require('../place-candidates/opening-hours');
 const { resolveTimeBandFromHour } = require('../candidates/candidate-pool');
 const { preferenceFit } = require('./preference-focus');
+const { isHotFood } = require('./mealtimes');
 const minute = value => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
 
 function createMealOrderPolicy(stops, context) {
@@ -29,13 +30,15 @@ function createMealOrderPolicy(stops, context) {
   };
   const at = (stop, start, end) => fits(stop, w => minute(w.opens) <= start && minute(w.closes) >= end);
   const laterDinner = stop => fits(stop, w => minute(w.opens) < 23 * 60 && minute(w.closes) > 18 * 60);
-  const dinnerWanted = context.fullDay === true && band === 'midday' && stops.length >= 3;
+  // Two tables and nothing else are a lunch and a dinner too (mealBudget).
+  const holdsDinner = day => day.length >= 3 || (day.length === 2 && day.every(isHotFood));
+  const dinnerWanted = context.fullDay === true && band === 'midday' && holdsDinner(stops);
   const fitsNow = stop => at(stop, current, current + 1);
   return {
     scoreSet(candidate) {
       const firstMeals = candidate.filter(fitsNow);
       return [firstMeals.length ? 1 : 0,
-        dinnerWanted && candidate.length >= 3 && firstMeals.some(first =>
+        dinnerWanted && holdsDinner(candidate) && firstMeals.some(first =>
           candidate.some(last => last !== first && laterDinner(last))) ? 1 : 0];
     },
     score(candidate) {

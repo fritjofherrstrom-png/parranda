@@ -33,6 +33,7 @@ const { createSourceCache } = require("./source-cache");
 const { createBackgroundSource, SOURCE_COMPLETION, SOURCE_SNAPSHOT, SOURCE_PENDING } = require("./background-source");
 const { createWikidataSource, WIKIDATA_CACHE_NAMESPACE } = require("./wikidata-source");
 const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, SIGNIFICANCE_CACHE_NAMESPACE } = require("./place-significance");
+const { createOsmGraphSource, OSM_GRAPH_CACHE_NAMESPACE } = require("./osm-graph-source");
 const { osmTable } = require("./table-character");
 const { osmVisitFacts } = require("./visit-facts");
 const { createWikidataAttestingCache, createOsmAttestingCache, attestPublicPlaceRecords, MAX_CONTEXT_RECORDS } = require('./source-url-evidence');
@@ -47,6 +48,7 @@ const {
 const { normalizeOpeningHours, evaluateOpeningHoursForWindow } = require("./opening-hours");
 const { normalizeUserIntents, matchCandidateToIntent, STABLE_PLACE_INTEREST_ROLES,
   exactInterestRepresentatives } = require("../candidates/intent-vocabulary");
+const { isCafe } = require('../planner/mealtimes');
 const { normalizePlaceDetails } = require("./place-details");
 const { createOsmExtractStore } = require("./osm-extract-store");
 const {
@@ -140,6 +142,7 @@ const MAX_LIMIT = 100;
 // its 3/5 km target is response-driven and generic (never place-specific).
 const EXPANSION_RADIUS_KM = 3.0;
 const REGIONAL_EXPANSION_RADIUS_KM = 5.0;
+const MISSING_KIND_RADII_KM = [2, MAX_RADIUS_KM]; // see readMissingKinds
 const THIN_RECORD_COUNT = 12; // < ~half the default limit → thin
 const THIN_CATEGORY_COUNT = 3; // fewer distinct place types than a real day needs
 const SEVERELY_THIN_RECORD_COUNT = 5;
@@ -1546,6 +1549,13 @@ function balanceMappedRecords(mapped, limit, origin, { requestedIntents = [], wa
       selected.push(...balanceMappedRecords(group.filter(record => !representatives.includes(record)),
         limit - selected.length, origin, { walkingTargetBand, availabilityWindow }));
     }
+    // A day of nothing but food is a coffee, a lunch and a dinner. In a dense
+    // centre tables alone fill this cut; the nearest café takes its last place,
+    // as the directory's own cut already keeps one of each kind.
+    if (intents.length === 1 && intents[0] === 'food' && limit > 1 && !selected.some(isCafe)) {
+      const cafe = ranked.find(record => isCafe(record) && usable(record));
+      if (cafe) selected.splice(limit - 1, 1, cafe);
+    }
     return selected;
   }
 
@@ -2251,8 +2261,18 @@ function resolveDefaultOpenDataLoader(env = process.env) {
       })
     : null;
 
+  // The same map through its planet graph, for the kinds a failed map read left
+  // out. On with any of the sources above; PARRANDA_OSM_GRAPH=disabled turns it off.
+  const graphFlag = String(env?.PARRANDA_OSM_GRAPH || "").trim().toLowerCase();
+  const mapGraphSource = ["disabled", "off", "false", "0"].includes(graphFlag) ? null
+    : createMapGraphSource({ cache: createSourceCache({
+        namespace: OSM_GRAPH_CACHE_NAMESPACE,
+        dir: env?.PARRANDA_CACHE_DIR || null,
+        ttlMs: Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : undefined,
+      }) });
+
   const loader = !wikiSource && !overtureSource && !visitSwedenSource && !significanceSource
-    ? osmLoader : composeOpenDataLoaders(osmLoader, wikiSource, overtureSource, visitSwedenSource, { significanceSource });
+    ? osmLoader : composeOpenDataLoaders(osmLoader, wikiSource, overtureSource, visitSwedenSource, { significanceSource, mapGraphSource });
   const { createOperatorVisitEnricher } = require('./operator-visit-evidence');
   loader.enrich = createOperatorVisitEnricher({ env });
   // The Live schedule reader reuses this same cached map acquisition without
@@ -2261,6 +2281,19 @@ function resolveDefaultOpenDataLoader(env = process.env) {
   // A place the reader asks for by name is read from the same extract.
   if (localSource) Object.defineProperty(loader, "localPlaces", { value: localSource });
   return loader;
+}
+
+// The map's planet graph (osm-graph-source.js) under this loader's own rules:
+// the same tags an interest is answered by, the same mapping and balancing, and
+// its own provider gate, so a refusal there is obeyed the way Overpass's is.
+function createMapGraphSource({ cache = null, fetcher, now = () => Date.now(), timeoutMs } = {}) {
+  return createOsmGraphSource({
+    ...(fetcher ? { fetcher } : {}), ...(timeoutMs ? { timeoutMs } : {}), cache,
+    gate: createOverpassGate({ now, maxWaitMs: timeoutMs || 9000 }),
+    selectorsFor: intent => OSM_TAG_MAP.filter(({ type, tags }) => matchCandidateToIntent({ type, tags }, intent).level !== "none"),
+    toRecords: (elements, { origin, intents }) => balanceMappedRecords(mapOsmPayload({ elements }), DEFAULT_LIMIT, origin, { requestedIntents: intents }),
+    attest: rows => attestPublicPlaceRecords(rows, "osm"),
+  });
 }
 
 // Overture caches one stratified sample per anchor window; every request then
@@ -2379,6 +2412,8 @@ function composeOpenDataLoaders(
   visitSwedenSource = null,
   {
     significanceSource = null,
+    // `createMapGraphSource`: the requested kinds a failed map read left out.
+    mapGraphSource = null,
     primaryWaitMs = DIRECTORY_PRIMARY_WAIT_MS,
     silentGraceMs = SILENT_PRIMARY_GRACE_MS,
     silentPauseMs = SILENT_PRIMARY_PAUSE_MS,
@@ -2414,6 +2449,26 @@ function composeOpenDataLoaders(
     const place = silentPlaceKey(primaryAnchor);
     const order = ++primaryOrder;
     const requestedIntents = normalizeRequestedIntents(request.requestedIntents);
+    // Every kind of place comes in one map question, so a refused one leaves the
+    // day to a directory that knows restaurants and little else. The requested
+    // kinds that no other source holds within reach are read from the map's
+    // planet graph: first an easy walk away, then once as far as the map itself
+    // is ever asked. Never when the map answered: then a kind that is
+    // missing does not exist there, and a shorter day is the honest one.
+    const readMissingKinds = async (rows) => {
+      if (!mapGraphSource || !Number.isFinite(request.lat) || !Number.isFinite(request.lng)) return [];
+      const wanted = normalizeRequestedIntents(request.requestedIntents, { osmOnly: true });
+      const found = [];
+      for (const radiusKm of MISSING_KIND_RADII_KM) {
+        const near = [...rows, ...found].filter(row => distanceKm(primaryAnchor, row) <= radiusKm);
+        const intents = supplyProfile(near, wanted).requested_intents_missing;
+        if (!intents.length) break;
+        const read = await mapGraphSource.load(primaryAnchor, { intents, radiusKm }).catch(failedSourceValue);
+        found.push(...read);
+        if (read.source_error) break;
+      }
+      return found;
+    };
     // The lifecycle's warm path reads existing evidence, including cached NAPI
     // corroboration, without launching refreshes just to render an adequate day.
     // This is private server context, never copied from the public payload.
@@ -2546,6 +2601,7 @@ function composeOpenDataLoaders(
         if (Array.isArray(cached)) held.push(...retainCorroboratingRows(cached, mapEvidence || [], [...rescue.groups, held]));
       }
       const records = [...(mapEvidence || []), ...rescue.groups.flatMap(rows => retainCorroboratingRows(rows, mapEvidence || [], [...rescue.groups, held])), ...held];
+      records.push(...await readMissingKinds(records));
       const rescueError = rescue.groups.map(rows => rows?.source_error || rows?.loader_error)
         .filter(Boolean).map(safeLoaderToken).find(Boolean) || null;
       return withLoaderMetadata(
@@ -2662,7 +2718,12 @@ function composeOpenDataLoaders(
     }
     const primaryCompletionIndex = osm?.[SOURCE_COMPLETION] ? completions.length : null;
     if (primaryCompletionIndex !== null) completions.push(osm[SOURCE_COMPLETION]);
-    const records = [...mapRecords, ...backgroundGroups.flatMap(rows => retainCorroboratingRows(rows, mapRecords, backgroundGroups))];
+    // A wider map question that failed leaves its kinds out too. Rows kept from
+    // before an outage were a whole answer.
+    const mapReadFailed = primaryErrored || Boolean(osm?.loader_error && osm.loader_error !== "stale_cache_refresh_failed");
+    const missingKinds = mapReadFailed
+      ? await readMissingKinds([...mapRecords, ...backgroundGroups.flat()]) : [];
+    const records = [...mapRecords, ...missingKinds, ...backgroundGroups.flatMap(rows => retainCorroboratingRows(rows, mapRecords, backgroundGroups))];
     const status = records.length > 0 ? `loaded:${records.length}`
       : backgroundFailures.length ? 'error_failed_closed' : (osm.loader_status || "loaded:0");
     const collectionError = osm.loader_error || backgroundFailures[0] || null;
@@ -2707,7 +2768,7 @@ function composeOpenDataLoaders(
         const primaryRows = Array.isArray(primarySnapshot) ? primarySnapshot
           : Array.isArray(primaryCompleted) ? primaryCompleted : mapRecords;
         const backgroundCompleted = [...finished.entries()].filter(([index]) => index !== primaryCompletionIndex).map(([, rows]) => rows);
-        const settled = [...primaryRows, ...[...backgroundGroups, ...backgroundCompleted].flatMap(rows =>
+        const settled = [...primaryRows, ...missingKinds, ...[...backgroundGroups, ...backgroundCompleted].flatMap(rows =>
           Array.isArray(rows) ? retainCorroboratingRows(rows, primaryRows, [...backgroundGroups, ...backgroundCompleted]) : [])];
         const unique = [...new Map(settled.map(row => [row.id, row])).values()];
         const hasFailure = rows => Boolean(rows?.source_error || rows?.loader_error ||
@@ -2768,6 +2829,7 @@ module.exports = {
   createOpenDataLoader,
   resolveDefaultOpenDataLoader,
   composeOpenDataLoaders,
+  createMapGraphSource,
   createOvertureBackgroundSource,
   budgetAwareRadiusKm,
   // exported for tests / introspection

@@ -425,5 +425,5 @@ function createCachedPlaceSignificanceSource({ source, cache, attest = rows => r
   };
 }
 
-module.exports = { createCachedPlaceSignificanceSource, createPlaceSignificanceSource, normalizeSignificance, significanceRank, composeSights, mapArticles,
+module.exports = { KEY_PREFIX, createCachedPlaceSignificanceSource, createPlaceSignificanceSource, normalizeSignificance, significanceRank, composeSights, mapArticles,
   mapEntities, mapGraphObjects, mapLookupObjects, kindOf, KINDS, SIGNIFICANCE_CACHE_NAMESPACE };

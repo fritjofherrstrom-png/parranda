@@ -162,6 +162,24 @@ example HTTP 504) and a neighbouring-budget answer exists, that answer backs
 the day the same way (reason `primary_failed`) and the failure stays visible as
 `loader_error`. A genuine empty answer is an answer and is never replaced.
 
+### 3c. Kinds a failed map read left out
+
+Every kind of place comes in one Overpass question, so a refusal loses them all
+and leaves the day to a directory that knows restaurants and little else. When
+the map read failed, or had not answered when the day had to be made, the
+requested kinds that no other source holds within reach are read from the same
+map's planet graph (`server/place-candidates/osm-graph-source.js`, the public
+QLever service that `place-significance.js` already asks): first within 2 km,
+then once as far as Overpass itself is ever asked. One question per reading, at
+most 40 places per interest, 9 s, cached like the map. A refusal is obeyed and
+the service left alone for a minute. The rows are map rows with map ids, so they
+add no second source family, and `loader_error` still says the map read failed.
+
+A map that answered is never asked again this way: a kind it does not list does
+not exist there, and the day is shorter. `PARRANDA_OSM_GRAPH=disabled` turns the
+second reading off. It runs only beside another source, never for an
+Overpass-only loader.
+
 Bounds. A neighbouring answer is only ever an entry the loader itself stored:
 fresh (inside the cache TTL; an expired or stale-if-error value never
 qualifies), non-empty, non-error, never a selected regional cluster, and never a

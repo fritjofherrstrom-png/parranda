@@ -34,7 +34,7 @@ async function compose(preferences, dayRhythm, { corroborated = true } = {}) {
   });
   return { route: result.result.days[0]?.primary_route, experiment: result.experiment, calls };
 }
-for (const intent of ['second_hand', 'coffee', 'culture', 'green', 'food', 'bars', 'scenic', 'markets']) {
+for (const intent of ['second_hand', 'coffee', 'culture', 'green', 'bars', 'scenic', 'markets']) {
   test(`an acquired rich ${intent} pool survives the source cut for Balanced and Full`, async () => {
     const calm = await compose([intent], 'calm'), balanced = await compose([intent], 'balanced'), full = await compose([intent], 'full');
     assert.equal(calm.route?.main_stops.length, 4, 'Calm keeps the lighter density on the same factual supply');
@@ -49,6 +49,17 @@ for (const intent of ['second_hand', 'coffee', 'culture', 'green', 'food', 'bars
     assert.equal(full.calls, 1, 'focus preservation must not require another provider attempt');
   });
 }
+// A rhythm asks for more places, never for more meals: day-meal-budget.test.js.
+test('an acquired rich food pool is a coffee, a lunch and a dinner in every rhythm', async () => {
+  for (const dayRhythm of ['calm', 'balanced', 'full']) {
+    const { route, calls } = await compose(['food'], dayRhythm);
+    const types = route?.main_stops.map(s => s.type).sort();
+    assert.deepEqual(types, ['cafe', 'restaurant', 'restaurant'], dayRhythm);
+    assert.ok(route.main_stops.every(s => s.covered_preferences.includes('food') || s.partial_preferences.includes('food')));
+    assert.equal(route.trust_summary.human_verified, false);
+    assert.equal(calls, 1);
+  }
+});
 test('two interests preserve depth and each requested interest without unrelated filler', async () => {
   const { route } = await compose(['second_hand', 'culture'], 'full');
   assert.equal(route?.main_stops.length, 6);

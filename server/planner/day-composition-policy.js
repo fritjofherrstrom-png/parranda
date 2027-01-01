@@ -9,7 +9,7 @@ const { selectAgnosticCandidateSet, buildAgnosticEvaluationPool, candidateTrustR
 const { createMealOrderPolicy } = require('./meal-ordering');
 const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
-const { createMealtimePolicy, endsBeforeDinner, isBar, isHotFood, isTable, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
+const { createMealtimePolicy, endsBeforeDinner, eveningStopCap, isBar, isCafe, isHotFood, isTable, lunchAndDinner, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
 const { planningWindows } = require('../place-candidates/opening-hours');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
@@ -100,24 +100,99 @@ function missedFoodNeeds(entries, pool) {
   return ranks(entries).reverse().filter((rank, index) => outside[index] < rank).length;
 }
 
-function selectBalancedDay({ rankedCandidates = [], selected = [], preferences = [],
+// What a person eats in a day: a lunch and a dinner, and a breakfast or a coffee
+// (two of those when coffee was asked for). One table when only one meal is left.
+// The number of stops comes from the rhythm, before anyone knows what the places
+// are: where nothing but restaurants was found it became a row of them (1 Jan
+// 2027). A place the reader chose always counts as wanted.
+const MOST_TABLES = 2;
+const SHORTEST_DAY = 2;
+const SHORTEST_EVENING = 3;
+function mealBudget({ preferences = [], preferencePriority = [], pinnedIds = [], mealContext = null }) {
+  const requested = normalizeUserIntents(preferences).intents;
+  // A day of cafés is what somebody who asked for coffee alone asked for.
+  const cafesOnly = requested.length === 1 && requested[0] === 'coffee';
+  const lunchStands = canonicalPriority(preferencePriority, preferences)[0] === 'food' && mealContext?.fullDay === true;
+  const tables = onlyDinnerLeft(mealContext, { lunchStands }) ? 1 : MOST_TABLES;
+  const cafes = cafesOnly ? Infinity : requested.includes('coffee') ? 2 : 1;
+  const chosen = new Set(pinnedIds.map(String));
+  const within = (eaten, most) => eaten.length <= Math.max(most, eaten.filter(item => chosen.has(String(item.id))).length);
+  return { tables, fits: (items, { mostTables = tables, lunchAtCafe = true } = {}) => {
+    const eaten = items.filter(isHotFood);
+    return within(eaten, mostTables) &&
+      within(items.filter(isCafe), cafes + (lunchAtCafe ? Math.max(0, mostTables - eaten.length) : 0));
+  } };
+}
+
+/**
+ * The day, never with more meals than a person eats. When the rhythm's number of
+ * stops cannot be had without one more, the same choice is made again among the
+ * days that fit: first as long as asked for, then one stop shorter at a time. A
+ * day that already fits is returned as it was chosen.
+ * `cafeReserve`: admitted cafés nobody asked for. They are offered only here, as
+ * the breakfast or the coffee of a day that had to give up a table.
+ */
+function selectBalancedDay({ cafeReserve = [], ...request } = {}) {
+  const chosen = chooseBalancedDay(request);
+  const budget = mealBudget(request);
+  if (budget.fits(chosen)) return chosen;
+  const { rankedCandidates = [], pinnedIds = [], mealContext = null } = request;
+  const held = new Set(rankedCandidates.map(({ item }) => item.id));
+  // No breakfast at six in the evening.
+  const cafes = eveningStopCap(mealContext) !== null ? [] : cafeReserve.filter(item => !held.has(item.id));
+  const candidates = [...rankedCandidates, ...cafes.map(item => ({ item, score: 0 }))];
+  // One dinner in an evening that still has three stops. Where there is less to
+  // do than that, it may name two tables.
+  for (const [mostTables, shortest] of budget.tables < MOST_TABLES ? [[budget.tables, SHORTEST_EVENING], [MOST_TABLES, SHORTEST_DAY]]
+    : [[MOST_TABLES, SHORTEST_DAY]]) {
+    if (budget.fits(chosen, { mostTables })) return chosen;
+    for (let count = chosen.length; count >= shortest; count -= 1) {
+      // Lunch at a café, where there are not tables enough.
+      for (const lunchAtCafe of [false, true]) {
+        const fitting = chooseBalancedDay({ ...request, rankedCandidates: candidates, selected: chosen,
+          count, admits: items => budget.fits(items, { mostTables, lunchAtCafe }) });
+        if (fitting) return fitting;
+      }
+    }
+  }
+  const wanted = new Set(pinnedIds.map(String));
+  return chosen.reduce((day, item) => (wanted.has(String(item.id)) || budget.fits([...day, item], { mostTables: MOST_TABLES }) ? [...day, item] : day), []);
+}
+
+// The bounded pool of a day that has to eat less. Each kind has its own room, so
+// that no number of tables hides a sight; a role never supplies more than this.
+const WEIGHED = 8;
+const CAFES_WEIGHED = 3;
+function poolWithinBudget({ rankedCandidates, unique, preferences, pinnedIds }) {
+  const best = (is, limit) => buildAgnosticEvaluationPool({ requestedPreferences: preferences,
+    rankedCandidates: rankedCandidates.filter(({ item }) => is(item)) }).slice(0, limit);
+  const entries = [...best(item => !isHotFood(item) && !isCafe(item), WEIGHED), ...best(isHotFood, WEIGHED),
+    ...best(isCafe, CAFES_WEIGHED), ...pinnedIds.map(id => unique.get(id)).filter(Boolean)];
+  return [...new Map(entries.map(entry => [entry.item.id, entry])).values()];
+}
+
+// `admits` and `count`: the same choice among the days that eat no more than
+// `admits` allows, `count` stops long; null when there is none.
+function chooseBalancedDay({ rankedCandidates = [], selected = [], preferences = [],
   preferencePriority = [], pinnedIds = [], mealContext = null, mealSpacing = false,
-  preferFirstChoice = false, tripSightIds = [], ...context } = {}) {
+  preferFirstChoice = false, tripSightIds = [], admits = null, count: wantedCount = selected.length, ...context } = {}) {
   const requested = normalizeUserIntents(preferences).intents;
   context = { ...context, openSpineRoles: spineRolesHeldByFame(rankedCandidates) };
   const priority = canonicalPriority(preferencePriority, preferences);
   const timedFood = priority[0] === 'food' && createMealOrderPolicy(rankedCandidates.map(({ item }) => item), mealContext);
-  if (!tripSightIds.length && ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food') && !requested.includes('coffee')))) return selected;
+  if (!admits && !tripSightIds.length && ((requested.length < 2 && !timedFood) || (!priority.length && !requested.includes('food') && !requested.includes('coffee')))) return selected;
   // Exhaustive set evaluation is deliberately bounded to the same 12-place
   // reservoir as the existing chooser, not factorial route-order search.
   const unique = new Map();
   for (const entry of rankedCandidates) if (!unique.has(entry.item.id)) unique.set(entry.item.id, entry);
-  const pool = buildAgnosticEvaluationPool({ rankedCandidates, requestedPreferences: preferences });
+  const pool = admits ? poolWithinBudget({ rankedCandidates, unique, preferences, pinnedIds })
+    : buildAgnosticEvaluationPool({ rankedCandidates, requestedPreferences: preferences });
   // The sights a trip shared out to this day (trip-allocation.js) are weighed
   // even when the day's own ranking left them out of the bounded pool.
   for (const id of tripSightIds) if (unique.has(id) && !pool.some(({ item }) => item.id === id)) pool.push(unique.get(id));
   const tripSights = new Set(tripSightIds.filter(id => pool.some(({ item }) => item.id === id)));
-  const count = Math.min(selected.length, pool.length, 6);
+  if (admits && wantedCount > Math.min(pool.length, 6)) return null;
+  const count = Math.min(wantedCount, pool.length, 6);
   if (!count) return selected;
   const meals = priority[0] === 'food' ? createMealOrderPolicy(pool.map(({ item }) => item), mealContext) : null;
   const describe = entries => selectAgnosticCandidateSet({ ...context,
@@ -162,6 +237,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
   const tableAhead = requested.includes('food') && pool.some(({ item }) => isTable(item));
   const overfed = selected.filter(isMeal).length > 2;
   const evaluate = entries => {
+    if (admits && !admits(entries.map(({ item }) => item))) return null;
     if (required.some(id => !entries.some(({ item }) => item.id === id))) return null;
     const diagnostics = describe(entries);
     const meals = entries.filter(({ item }) => isMeal(item)).length;
@@ -198,7 +274,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     // In the evening a square, a bridge or a viewpoint is there; a museum whose
     // hours nobody states most likely is not. After coverage, before the rest.
     const shut = lateSights ? [-lateSights(entries.map(({ item }) => item))] : [];
-    const needs = [-missedFoodNeeds(entries, pool)];
+    const needs = [-missedFoodNeeds(entries, pool), ...(admits ? [lunchAndDinner(entries.map(({ item }) => item)) ? 1 : 0] : [])];
     // On a trip: after what was asked for, food needs and a table where food was, the
     // sights that belong to this day; then the shorter of two like days.
     const trip = tripSights.size ? [-misfed, entries.filter(({ item }) => tripSights.has(item.id)).length] : [];
@@ -206,6 +282,7 @@ function selectBalancedDay({ rankedCandidates = [], selected = [], preferences =
     return { entries, diagnostics, lead, needs, trip, shut, tail, key: entries.map(({ item }) => item.id).sort().join('|') };
   };
   const evaluated = Array.from(subsets(pool, count), evaluate).filter(Boolean);
+  if (admits && !evaluated.length) return null;
   const bestOf = (scoreOf, candidates) => candidates.reduce((best, entry) => {
     const score = scoreOf(entry);
     return !best || compare(score, best.score) > 0 || (compare(score, best.score) === 0 && entry.key < best.key)
@@ -395,6 +472,8 @@ function orderBalancedDay(request) {
       ...(strictEdit ? [replacementIndex < 0 ? 0 : -Math.abs(replacementIndex - dayEdit.slot_index), -orderDrift] : []),
       ...timeScore(candidate),
       ...(sourceWindows ? [sourceWindows.score(candidate)] : []),
+      // A dinner can wait an hour; a museum that publishes no hours cannot.
+      ...(mealtimes ? [room(candidate)[2]] : []),
       ...(meals ? meals.score(candidate) : []),
       -adjacent(candidate, isPlate),
       -(isPlate(candidate[0]) && isPlate(candidate[1]) ? 1 : 0),
@@ -563,6 +642,8 @@ function swapUnresolvedOpenings(day, { arrivals, mealtimes, alternatives, chosen
           candidateTrustRank(alternative) < trust ||
           (alternative.foodNeedRank ?? 0) > (stop.foodNeedRank ?? 0)) continue;
       const trial = current.stops.map((item, at) => (at === index ? alternative : item));
+      // A dinner that opens at six is not mended by a second lunch.
+      if (lunchAndDinner(current.stops) && !lunchAndDinner(trial)) continue;
       const fits = arrivals.statuses(trial)?.[index]?.status;
       if (!(fits === 'covers' || (fits === 'unknown' && ordinaryOnly(stop) && ordinaryOnly(alternative))) ||
           compare(arrivals.score(trial), before) <= 0) continue;

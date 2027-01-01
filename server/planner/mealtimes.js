@@ -14,6 +14,7 @@ const INDOOR = new Set(['museum', 'gallery', 'castle', 'palace', 'church', 'mosq
 // Seen only from inside. A cathedral or a palace is still a sight at night.
 const ONLY_INSIDE = new Set(['museum', 'gallery', 'library']);
 const BARS = new Set(['bar', 'wine-bar', 'cocktail-bar', 'rooftop-bar']);
+const CAFES = new Set(['cafe', 'bakery', 'coffee', 'coffee-shop']);
 // A bar before this is no part of an evening.
 const BARS_FROM = 16 * 60;
 // A later day has no clock yet: most begin about now (the page suggests its own
@@ -196,6 +197,17 @@ function createLateSightCount(mealContext) {
 const isTable = stop => TABLES.has(typeOf(stop));
 /** A kebab beside a restaurant lunch is a second lunch. */
 const isHotFood = stop => isTable(stop) || typeOf(stop) === 'street-food';
+/** false when two places to eat cannot be a lunch and a dinner by their own known hours: a second lunch is no dinner. */
+function lunchAndDinner(stops) {
+  const eaten = stops.filter(isHotFood);
+  const serves = (stop, [from, to]) => {
+    const windows = planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
+    return !windows || windows.some(({ opens, closes }) => Math.min(clockMinute(closes), to) - Math.max(clockMinute(opens), from) >= 45);
+  };
+  return eaten.length < 2 || eaten.some(lunch => serves(lunch, MEALTIMES[0]) && eaten.some(dinner => dinner !== lunch && serves(dinner, MEALTIMES[1])));
+}
 const isBar = stop => BARS.has(typeOf(stop));
+/** A breakfast, a coffee or an ice cream: a pause, not one of the day's two tables. */
+const isCafe = stop => CAFES.has(typeOf(stop));
 
-module.exports = { ONLY_INSIDE, SIGHTS_END, isBar, isHotFood, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, opensAfterDay };
+module.exports = { ONLY_INSIDE, SIGHTS_END, isBar, isCafe, isHotFood, isTable, endsBeforeDinner, dayStopCap, eveningStopCap, createLateSightCount, createMealtimePolicy, onlyDinnerLeft, lunchAndDinner, opensAfterDay };

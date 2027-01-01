@@ -39,7 +39,7 @@ test('automatic single-interest density uses the same admitted places Add can us
   assert.deepEqual(results,[4,5,6],'intensity, not source-family count, controls automatic day density');
 });
 
-for (const [preference,type] of [['coffee','cafe'],['culture','museum'],['food','restaurant'],
+for (const [preference,type] of [['coffee','cafe'],['culture','museum'],
   ['views','viewpoint'],['green','park'],['nightlife','bar']]) {
   test(`single-source ${preference} also spends rhythm on matching places`,async()=>{
     const records=sourceRows(type);
@@ -54,6 +54,17 @@ for (const [preference,type] of [['coffee','cafe'],['culture','museum'],['food',
     assert.deepEqual(counts,[4,5,6]);
   });
 }
+
+test('food spends no rhythm on a third table: nobody eats six times',async()=>{
+  const records=sourceRows('restaurant');
+  for(const rhythm of ['calm','balanced','full']) {
+    const output=await compose(records,['food'],rhythm);
+    assert.deepEqual(output.stops.map(stop=>stop.type),['restaurant','restaurant'],rhythm);
+  }
+  const pins=records.slice(0,4).map(record=>record.id);
+  const kept=await compose(records,['food'],'full',{pinnedStopIds:pins});
+  assert.deepEqual(kept.stops.map(stop=>stop.id).sort(),[...pins].sort(),'what the reader picks is never counted against them');
+});
 
 test('mixed trust tiers and two preferences retain density without fake corroboration',async()=>{
   const records=[...sourceRows(),...sourceRows('cafe')];
