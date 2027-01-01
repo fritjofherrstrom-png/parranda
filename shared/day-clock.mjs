@@ -18,6 +18,10 @@ const DINNER = [17 * 60 + 30, 21 * 60];
 const LATE_DINNER = 22 * 60;
 const SIGHT_HOURS = [10 * 60, 16 * 60 + 30];
 const BANDS = { morning: [6 * 60, 11 * 60 + 30], midday: [11 * 60, 15 * 60 + 30], afternoon: [14 * 60, 18 * 60 + 30], evening: [17 * 60, 23 * 60] };
+/** From here a heading says evening: nobody calls dinner at six an afternoon. */
+const EVENING_HEADING = DINNER[0];
+/** Where the plan's own word may stand as the heading above a time. */
+const HEADINGS = { ...BANDS, afternoon: [BANDS.afternoon[0], EVENING_HEADING - 1] };
 const FIRST_START = 9 * 60 + 30;
 const LAST_START = 20 * 60;
 const LATEST = 23 * 60 + 30;
@@ -295,18 +299,21 @@ export function retimeDay({ stops, walks, start, from = 0, skipped = () => false
  * The daypart each stop is listed under. The day's own, unless its clock says
  * another: a day begun late reaches a planned "afternoon" table at 19:50, and a
  * heading above that time must not call it afternoon. Then every heading is
- * read off the clock, so they still follow one another down the page.
+ * read off the clock, so they still follow one another down the page. A stop
+ * the plan has no daypart for (a café put in late, a bridge) goes with the one
+ * before it, so a heading is never said twice.
  */
 export function stopDayparts(stops, clock) {
-  const own = stops.map((stop) => String(stop?.daypart || ""));
+  let last = "";
+  const own = stops.map((stop) => (last = String(stop?.daypart || "") || last));
   if (clock?.times?.length !== stops.length) return own;
   const times = clock.times.map(minutes);
   // An event finds its place by the clock, so the plan's own headings may no longer follow one another.
   const parts = own.map((part) => Object.keys(BANDS).indexOf(part)).filter((part) => part >= 0);
   const mixed = stops.some((stop) => stop?.chosen_event) && parts.some((part, index) => index > 0 && part < parts[index - 1]);
-  if (!mixed && own.some(Boolean) && own.every((part, index) => times[index] === null || !BANDS[part] || within(times[index], BANDS[part]) || stops[index]?.chosen_event)) return own;
+  if (!mixed && own.every((part, index) => part && (times[index] === null || !HEADINGS[part] || within(times[index], HEADINGS[part]) || stops[index]?.chosen_event))) return own;
   const read = times.map((at, index) => at === null ? own[index]
-    : at < BANDS.morning[0] ? "evening" : at < 11 * 60 ? "morning" : at < 14 * 60 ? "midday" : at < 17 * 60 + 30 ? "afternoon" : "evening");
+    : at < BANDS.morning[0] ? "evening" : at < 11 * 60 ? "morning" : at < 14 * 60 ? "midday" : at < EVENING_HEADING ? "afternoon" : "evening");
   // A stop without a time (visited, or skipped today) never stands under a later part than the next one.
   const order = Object.keys(BANDS);
   for (let index = read.length - 2; index >= 0; index -= 1) {
