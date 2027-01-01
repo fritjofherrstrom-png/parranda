@@ -2334,7 +2334,8 @@ async function composeAgnosticRouteViaEngine({
     let walking = refused;
     try {
       for (let round = 0; round < 3; round += 1) {
-        candidates = candidatesOfWalkablePart({ points: route.map_route_points, walking, candidates, pins, origin });
+        candidates = candidatesOfWalkablePart({ points: route.map_route_points, walking, candidates, pins, origin,
+          startsAtOrigin: normalizeAnchorMode(anchorMode) !== 'place' });
         if (!candidates) return original;
         const day = await runEngine(candidates, pins, { preferFirstChoice: original.held.preferFirstChoice });
         if (!day?.primary_route || !repairKeepsEveryHonouredPin(original.route, day.primary_route, pins)) return original;

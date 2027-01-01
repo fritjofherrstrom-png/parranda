@@ -48,10 +48,12 @@ function nearestIndex(points, place) {
  * @param {Array<object>} params.candidates  what the day was composed from
  * @param {string[]} [params.pins]    places the traveller holds on to
  * @param {{lat:number,lng:number}} params.origin
+ * @param {boolean} [params.startsAtOrigin]  the day begins and ends where the
+ *   traveller stands, so no other part will do
  * @returns {Array<object>|null} the candidates nearest the kept part, or null
- *   when the pins stand on both sides or nothing would change
+ *   when the pins stand on both sides or no part holds two places
  */
-function candidatesOfWalkablePart({ points, walking, candidates, pins = [], origin }) {
+function candidatesOfWalkablePart({ points, walking, candidates, pins = [], origin, startsAtOrigin = false }) {
   const legsKm = walking?.legs_km;
   if (!isWalkTooLong(walking) || !Array.isArray(legsKm) || !Array.isArray(points) ||
       legsKm.length !== points.length - 1 || !Array.isArray(candidates)) return null;
@@ -60,11 +62,17 @@ function candidatesOfWalkablePart({ points, walking, candidates, pins = [], orig
   const held = new Set((pins || []).map(String));
   const pinned = new Set(candidates.filter((candidate) => held.has(String(candidate.id))).map(partOf));
   if (pinned.size > 1) return null;
-  // The traveller's own places decide the side; otherwise the start does.
-  const [kept = partOf(origin)] = pinned;
-  if (kept === undefined) return null;
-  const near = candidates.filter((candidate) => partOf(candidate) === kept);
-  return near.length >= 2 && near.length < candidates.length ? near : null;
+  // The traveller's own places decide the side; otherwise the start does. The
+  // place nearest the start in a straight line can stand alone on the cliff
+  // above it, and the day is then in the next part.
+  const fromStart = [...new Set(points.map((point, index) => ({ part: parts[index], km: distanceKm(point, origin) }))
+    .sort((a, b) => a.km - b.km).map(({ part }) => part))];
+  const order = pinned.size ? [...pinned] : startsAtOrigin ? fromStart.slice(0, 1) : fromStart;
+  for (const kept of order) {
+    const near = candidates.filter((candidate) => partOf(candidate) === kept);
+    if (near.length >= 2 && near.length < candidates.length) return near;
+  }
+  return null;
 }
 
 module.exports = { candidatesOfWalkablePart, isWalkTooLong };

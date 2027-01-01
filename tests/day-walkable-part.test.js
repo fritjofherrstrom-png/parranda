@@ -77,6 +77,10 @@ test('the day is cut where the walk breaks', () => {
   assert.equal(ids({ walking: refused([1, 12, 1]), pins: ['a', 'd'] }), null, 'pins on both sides: nothing to choose');
   assert.deepEqual(ids({ walking: refused([5, 5.5, 5], 'walking_budget_exceeded') }), ['a', 'b', 'near-b'],
     'too long in all breaks at the longest leg');
+  // A tower alone on the cliff above the start, and the village below it.
+  const cliff = { points: [point('tower', 0), point('b', 0.5), point('c', 1)], walking: refused([9, 1]) };
+  assert.deepEqual(ids({ ...cliff, candidates: cliff.points }), ['b', 'c'], 'one place is no day: the next part is');
+  assert.equal(ids({ ...cliff, candidates: cliff.points, startsAtOrigin: true }), null, 'unless the day starts up there');
   assert.equal(ids({ walking: { ...refused([1, 12, 1]), blockers: ['walking_route_unavailable'] } }), null,
     'a walk nobody could measure says nothing about sides');
   assert.equal(ids({ walking: { ...refused([1, 12, 1]), legs_km: undefined } }), null);
