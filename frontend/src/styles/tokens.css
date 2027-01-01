@@ -85,15 +85,15 @@
   --p-scrim: rgb(0 0 0 / 0.6);
   --p-shade: rgb(0 0 0 / 0.15);
   /* Stacking order, low to high. `raised` lifts a mark over its own
-     component's line. MapLibre's own controls sit at 2 inside the map; the
-     map's tooltip and the panels drawn inside the map stay under the Live
-     sheet. */
+     component's line. MapLibre's own controls sit at 2 inside the map and
+     its numbered pins from 1200 (RouteMap); the map's tooltip and the panels
+     drawn inside the map lie over the pins, and under the Live sheet. */
   --p-z-raised: 1;
   --p-z-popover: 40;
   --p-z-map-control: 1001;
-  --p-z-map-tooltip: 1002;
-  --p-z-map-overlay: 1003;
-  --p-z-sheet: 1100;
+  --p-z-map-tooltip: 1300;
+  --p-z-map-overlay: 1301;
+  --p-z-sheet: 1400;
   /* Motion: the one entrance curve (a panel arriving, the map growing, an
      icon changing), quick to start and long to settle, and the drawer curve
      a sheet rises on (the iOS sheet curve). Durations stay short: 150ms for

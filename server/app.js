@@ -91,6 +91,7 @@ const { reconcileAgnosticConstraintNegotiation } = require("./planner/agnostic-c
 const { resolveAgnosticWalkingTargetBand } = require("./planner/agnostic-walking-target");
 const { resolveDefaultWalkingRuntime } = require("./walking-runtime");
 const { resolveAgnosticIntake, parsePlaceQuery } = require("./planner/agnostic-place-intake");
+const { askForTown } = require("./planner/area-town-choice");
 const { collectPlaceCandidatesForCity } = require("./place-candidates/provider-registry");
 const {
   composeOpenDataLoaders,
@@ -2533,7 +2534,8 @@ function buildApp({
       // can supply only the query string — resolved coordinates/confidence/
       // provenance come solely from the trusted resolver. Any missing/invalid/
       // ambiguous/low-confidence outcome fails closed with an explicit blocker.
-      const { anchor, intake, placeContext, spatialScope } = await resolveAgnosticIntake({
+      // A whole island or country has no middle to walk from: it asks for a town.
+      const { anchor, intake, placeContext, spatialScope } = await askForTown(await resolveAgnosticIntake({
         coords: experimentCoords,
         placeQuery,
         placeResolver,
@@ -2541,7 +2543,7 @@ function buildApp({
         placeSelectionStore,
         ...placeResolutionInputs(request.body),
         explicitCoordinatesPresent: hasExplicitCoordinateFields(request),
-      });
+      }), { placeResolver, placeSelectionStore, language: lang });
       snapshotTimezone = intake.resolved?.timezone || null;
 
       if (!anchor) {

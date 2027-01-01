@@ -84,6 +84,7 @@ import {
 import { consumeAnchorCoords, requestPosition, storeAnchorCoords } from "../lib/location-anchor.mjs";
 import { consumePlaceChoice, fetchNearMatches, storePlaceChoice } from "../lib/place-choice.mjs";
 import { PlaceChoices, type PlaceChoice } from "./planner/PlaceChoices";
+import { AreaTowns, type AreaTown } from "./planner/AreaTowns";
 import {
   buildSavedEntry,
   removeSaved,
@@ -3278,6 +3279,10 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
       .then(rows => { if (!controller.signal.aborted) setNearMatches(rows); });
     return () => controller.abort();
   }, [notFoundPlace, lang]);
+  // A whole island or country: found, but no place to start a day on foot.
+  const wideArea = unresolvedIntake?.blockers?.includes?.("place_area_too_wide") && typeof unresolvedIntake?.area?.label === "string"
+    ? { label: unresolvedIntake.area.label, towns: (unresolvedIntake.candidates ?? []).filter((town: any) =>
+        town?.selection_id && town.title && Number.isFinite(town.lat) && Number.isFinite(town.lng)) as AreaTown[] } : null;
   const choosePlace = (choice: PlaceChoice, nextPlace: string) => {
     const choiceRef = validPlaceRef(choice.place_ref);
     if (nextPlace !== place.trim()) setPlace(nextPlace);
@@ -4309,7 +4314,7 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
         !upgradePending &&
         <div className={`flex flex-col items-start gap-3 ${noticeCard}`}>
           {placeChoiceFirst && <h1 className="type-title text-[1.625rem] text-parranda-ink wrap-anywhere">
-            {placeRef || !anchorLabel ? t("Välj plats", "Choose a place") : anchorLabel}
+            {wideArea ? wideArea.label : placeRef || !anchorLabel ? t("Välj plats", "Choose a place") : anchorLabel}
           </h1>}
           {/* A typed place Parranda could not pin down: nothing to compose
               around, so say that and how to fix it. A resolved place without
@@ -4319,7 +4324,10 @@ export default function AnywherePlanner({ lang: initialLang = "en", searchPendin
           {/* Plain visible copy is announced by the permanent result region;
               PlaceChoices instead owns its interactive status. */}
           <div className="w-full text-15 text-parranda-ink">
-            {unavailableHasChoices ? (
+            {unavailableHasChoices && wideArea ? (
+              <AreaTowns area={wideArea.label} towns={wideArea.towns} pending={false} t={t}
+                onChoose={(town) => choosePlace(town, town.query ?? town.label)} />
+            ) : unavailableHasChoices ? (
               <PlaceChoices intake={safeResponse?.agnostic_route_output_experiment?.intake}
                 pending={false} locationPending={narrowingPlace} locationFailed={narrowingFailed} t={t}
                 onNarrow={placeRef ? undefined : () => { narrowPlaceSearch().catch(() => {}); }}

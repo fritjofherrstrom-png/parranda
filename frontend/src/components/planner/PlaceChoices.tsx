@@ -8,7 +8,7 @@ export type PlaceChoice = {
 };
 
 /** A row of the list: the full width is the target, and only a hairline sets it off. */
-const row = `-mx-2 flex w-[calc(100%+1rem)] rounded-parranda-btn px-2 text-left text-parranda-ink hover:bg-parranda-fill-faint aria-disabled:opacity-60 aria-busy:cursor-progress ${pressRow}`;
+export const choiceRow = `-mx-2 flex w-[calc(100%+1rem)] rounded-parranda-btn px-2 text-left text-parranda-ink hover:bg-parranda-fill-faint aria-disabled:opacity-60 aria-busy:cursor-progress ${pressRow}`;
 
 /**
  * Places the reader may have meant, as one calm list. `suggested` marks near
@@ -31,7 +31,7 @@ export function PlaceChoices({ intake, pending, locationPending, locationFailed,
         const context = [placeKindLabel(choice.kind, t), choice.context].filter(Boolean).join(' · ');
         return <li key={choice.selection_id} className="border-t-line border-parranda-line-faint">
           <button type="button" {...busyButton(pending || locationPending, () => onChoose(choice))}
-            className={`min-h-14 flex-col justify-center py-2.5 ${row}`}>
+            className={`min-h-14 flex-col justify-center py-2.5 ${choiceRow}`}>
             <span className="block text-17 font-bold leading-tight wrap-anywhere">{choice.title || choice.label}</span>
             {choice.title && context && <span className="mt-1 block text-13 leading-snug text-parranda-ink-meta wrap-anywhere">{context}</span>}
           </button>
@@ -40,7 +40,7 @@ export function PlaceChoices({ intake, pending, locationPending, locationFailed,
     </ul>}
     {onNarrow && <div className={`border-t-line border-parranda-line-faint${choices.length ? '' : ' mt-3'}`}>
       <button type="button" {...busyButton(pending || locationPending, onNarrow)}
-        className={`min-h-14 items-center gap-2 py-2.5 text-15 font-semibold ${row}`}>
+        className={`min-h-14 items-center gap-2 py-2.5 text-15 font-semibold ${choiceRow}`}>
         <LocationIcon className="h-4 w-4 shrink-0" />
         {locationPending ? t('Hämtar position …', 'Getting location …') : t('Använd min position för att avgränsa sökningen', 'Use my location to narrow the search')}
       </button>

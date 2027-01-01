@@ -45,6 +45,7 @@ const { createWikidataPlaceResolver } = require("./wikidata-place-resolver");
 const { createSourceCache } = require("./source-cache");
 const { createSharedRateGate } = require("./shared-rate-gate");
 const { parsePlaceRef, isLinkablePlace } = require("./place-ref");
+const { withKnownTowns } = require("./known-towns");
 const { mapLookupObjects } = require("./place-significance");
 const { createHash } = require("node:crypto");
 const { fromProviderResult, resolveWithStatus } = require("./place-resolver-status");
@@ -926,6 +927,21 @@ function createNominatimPlaceResolver({
     return { ok: true, outcome: "resolved", candidate: finalizeCandidate({ ...raw, confidence: "medium" }) };
   }
 
+  async function fetchOutlineQueued(parsed, threshold) {
+    const result = await fetchJsonQueued(() => {
+      const url = new URL(lookupEndpoint);
+      for (const [key, value] of Object.entries({ osm_ids: parsed.lookupId, format: "jsonv2", polygon_geojson: "1", polygon_threshold: threshold })) url.searchParams.set(key, value);
+      return url;
+    });
+    if (!result.ok || !Array.isArray(result.data)) return { ok: false };
+    const shape = result.data.find((row) => `${row?.osm_type}/${row?.osm_id}` === parsed.osmRef)?.geojson;
+    const polygons = shape?.type === "Polygon" ? [shape.coordinates] : shape?.type === "MultiPolygon" ? shape.coordinates : [];
+    // A place without an area is an answer too: nothing lies inside it.
+    const rings = (Array.isArray(polygons) ? polygons : []).flat().filter((ring) => Array.isArray(ring) && ring.length >= 4 &&
+      ring.every((point) => Array.isArray(point) && isValidCoordinate(point[1], point[0])));
+    return { ok: true, rings };
+  }
+
   // Places as the map holds them (tags, position, identity), for a place the
   // reader names. Unlike the anchor paths above this grades nothing: the
   // caller decides what is a place to visit and how far the day reaches.
@@ -1042,6 +1058,22 @@ function createNominatimPlaceResolver({
     return result.outcome === "resolved" ? { status: "resolved", candidate: clone(result.candidate) } : { status: result.outcome };
   };
 
+  // The edge of an area as the map draws it, sea and holes included: every ring
+  // as [lng, lat] points, for telling what lies inside. `detailKm` is how far
+  // the drawn line may stray; a country needs no more than a village's width.
+  resolvePlace.lookupOutline = async function lookupOutline(rawRef, { detailKm = 0.1 } = {}) {
+    const parsed = parsePlaceRef(rawRef);
+    if (!parsed) return { status: "invalid", rings: [] };
+    if (!lookupEndpointValid || typeof fetcher !== "function") return { status: "unavailable", rings: [] };
+    const threshold = String(Number((Math.min(2, Math.max(0.05, detailKm)) / 111.32).toPrecision(1)));
+    const result = await cache.get(
+      `outline-v1:${lookupEndpointIdentity}:${parsed.lookupId}:${threshold}`,
+      () => enqueueProviderTask(() => fetchOutlineQueued(parsed, threshold)),
+      { shouldStore: (value) => value && value.ok === true },
+    );
+    return result?.ok ? { status: "ok", rings: result.rings } : { status: "unavailable", rings: [] };
+  };
+
   // The objects behind a handful of references, in one read. An object the map
   // no longer has is simply not among them.
   resolvePlace.lookupObjects = async function lookupObjects(refs) {
@@ -1118,7 +1150,7 @@ function resolveDefaultPlaceResolver(env = process.env, overrides = {}) {
     wikidataLanguages,
     ...nominatimOverrides
   } = overrides;
-  const primaryResolver = createNominatimPlaceResolver({
+  const primaryResolver = withKnownTowns(createNominatimPlaceResolver({
     userAgent,
     endpoint,
     reverseEndpoint,
@@ -1130,7 +1162,7 @@ function resolveDefaultPlaceResolver(env = process.env, overrides = {}) {
     sharedGateDir: (env && env.PARRANDA_CACHE_DIR) || null,
     maxPendingRequests,
     ...nominatimOverrides,
-  });
+  }));
   const fallbackFlag = String((env && env.PARRANDA_WIKIDATA_PLACE_RESOLVER) ?? "").trim().toLowerCase();
   if (!["enabled", "1", "true"].includes(fallbackFlag)) return primaryResolver;
   const configuredLanguages = wikidataLanguages || String(
@@ -1174,7 +1206,7 @@ function composePlaceResolvers(primaryResolver, fallbackResolver) {
   if (typeof primaryResolver.resolveCoordinates === "function") {
     resolveAcrossSources.resolveCoordinates = (...args) => primaryResolver.resolveCoordinates(...args);
   }
-  for (const method of ["lookupRef", "lookupObjects", "searchObjects"]) {
+  for (const method of ["lookupRef", "lookupOutline", "lookupObjects", "searchObjects"]) {
     if (typeof primaryResolver[method] === "function") resolveAcrossSources[method] = (...args) => primaryResolver[method](...args);
   }
   if (typeof primaryResolver.lookupRef === "function" && typeof fallbackResolver.lookupRef === "function") {
