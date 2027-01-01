@@ -160,6 +160,28 @@ const OWN_WAYS = {
 OWN_WAYS.sk = OWN_WAYS.cs;
 OWN_WAYS.id = OWN_WAYS.ms = [[/(?<!\p{L})s\/?\.?d\.?(?=\s\d)/gu, "-"], [/(?<!\p{L})(?:pukul|jam)(?=\s*\d{1,2}(?:[.:]\d\d)?\s*(?:malam|mlm|petang|sore|pagi))/gu, ""],
   [/(?<!\p{L})(?:pukul|jam)(?=\s*\d)/gu, "kl"], [/(?<=\d\s*)(?:malam|mlm|petang|sore)(?!\p{L})/gu, "pm"], [/(?<=\d\s*)pagi(?!\p{L})/gu, "am"]];
+// Thai programmes commonly print the Buddhist Era, which is 543 years
+// ahead of the Gregorian calendar. Convert only a year declared as such
+// or attached to a month/date. Never turn a four-digit price into a date.
+const THAI_MONTHS = [
+  ["มกราคม", "ม\\.ค\\.?"], ["กุมภาพันธ์", "ก\\.พ\\.?"], ["มีนาคม", "มี\\.ค\\.?"],
+  ["เมษายน", "เม\\.ย\\.?"], ["พฤษภาคม", "พ\\.ค\\.?"], ["มิถุนายน", "มิ\\.ย\\.?"],
+  ["กรกฎาคม", "ก\\.ค\\.?"], ["สิงหาคม", "ส\\.ค\\.?"], ["กันยายน", "ก\\.ย\\.?"],
+  ["ตุลาคม", "ต\\.ค\\.?"], ["พฤศจิกายน", "พ\\.ย\\.?"], ["ธันวาคม", "ธ\\.ค\\.?"],
+];
+const EN_MONTHS = MONTHS.en.split("|").map(group => group.split(" ").at(-1).slice(0, 3));
+const THAI_WEEKDAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"];
+const thaiYear = year => Number(year) >= 2443 && Number(year) <= 2642 ? String(Number(year) - 543) : year;
+OWN_WAYS.th = [
+  [/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)],
+  ...THAI_MONTHS.map((forms, index) => [new RegExp(forms.join("|"), "gu"), EN_MONTHS[index]]),
+  ...THAI_WEEKDAYS.map((day, index) => [new RegExp("(?:วัน)?" + day + "(?:ที่)?", "gu"), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][index]]),
+  [/วันที่(?=\s*\d)/gu, ""],
+  [/พ\s*\.?\s*ศ\s*\.?\s*(2[456]\d{2})(?!\d)/gu, (_, year) => thaiYear(year)],
+  [/(\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+)(2[456]\d{2})(?!\d)/g, (_, prefix, year) => prefix + thaiYear(year)],
+  [/(\d{1,2}[./-]\d{1,2}[./-])(2[456]\d{2})(?!\d)/g, (_, prefix, year) => prefix + thaiYear(year)],
+  [/เวลา(?=\s*\d)/gu, "kl"],
+];
 function inOwnWays(text, languages) {
   for (const language of languages) for (const [way, known] of OWN_WAYS[language] || []) text = text.replace(way, (...said) => { const form = typeof known === "string" ? known : known(...said); return (form.length > said[0].length ? form.trim() : form).padEnd(said[0].length); });
   return text;
@@ -253,6 +275,7 @@ function monthComesFirst({ language, tags, text, timezone }) {
 // What the reader must know about the page: its languages, its zone and today's date.
 function dateContext({ language = null, pageLanguage = null, timezone = null, today, text = "" }) {
   const named = [pageLanguage, language].map(languageKey).filter(Boolean);
+  if (/[\u0e00-\u0e7f]{2}/u.test(String(text).slice(0, 200000)) && !named.includes("th")) named.push("th");
   const guessed = CJK_LANGUAGES.includes(named[0]) ? null : guessLanguage(text, named.slice(0, 1));
   // The month names on the page outrank a wrong lang attribute.
   const languages = [...new Set([guessed, ...named, "en"].filter(Boolean).flatMap(name => [name, ...(ALSO_READ[name] || [])]))];
@@ -358,9 +381,10 @@ function numberToken(text, at, context) {
   if (m) return { type: "day", day: +m[1], length: m[0].length };
   // 15.01.2027, 15. 1. 2027, 15/01/2027, 15-01-2027, 15.01.27 (but not "15.1. 20 Uhr")
   m = rest.match(/^(\d{1,2})(\s?[./]\s?)(\d{1,2})\s?[./]\s?(20\d\d)(?!\d)/) || rest.match(/^(\d{1,2})(-)(\d{1,2})-(20\d\d)(?!\d)/)
+    || context.languages.includes("th") && rest.match(/^(\d{1,2})([./-])(\d{1,2})[./-](19\d\d)(?!\d)/)
     || rest.match(/^(\d{1,2})([./])(\d{1,2})[./]([2-3]\d)(?![\d:.]|\s?(?:uhr|h\b))/);
   if (m) {
-    const token = numericDate(+m[1], +m[3], +m[4] % 100 + 2000, { dotted: m[2].includes("."), strong: true }, context);
+    const token = numericDate(+m[1], +m[3], m[4].length === 4 ? +m[4] : +m[4] + 2000, { dotted: m[2].includes("."), strong: true }, context);
     if (token) return { ...token, length: m[0].length };
   }
   m = rest.match(/^(\d{1,2})\s?\.\s?(\d{1,2})\.(?!\d)/);
@@ -373,7 +397,7 @@ function numberToken(text, at, context) {
   // "12+" is an age.
   m = rest.match(/^\d{1,2}\+(?!\d)/);
   if (m) return { type: "word", length: m[0].length };
-  m = rest.match(/^(20\d\d)(?!\d)/);
+  m = rest.match(/^(20\d\d)(?!\d)/) || context.languages.includes("th") && rest.match(/^(19\d\d)(?!\d)/);
   if (m) return { type: "year", year: +m[1], length: 4 };
   m = rest.match(/^(\d{1,2})(?!\d)(?:(?:\s?(?:st|nd|rd|th|er|re|eme)|[eoa°])(?![\p{L}\d]))?/u);
   if (m && !inNumber && +m[1] >= 1 && +m[1] <= 31) return { type: "day", day: +m[1], length: m[0].length };

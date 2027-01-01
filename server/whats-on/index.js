@@ -22,7 +22,7 @@ const { categoryOf, fold, isUsable } = require("./categories");
 const { SHARE_KM, createCityStore, newCity, touches } = require("./city-store");
 const { FRESH_MS, createCollector } = require("./collect");
 const { PLACES, REST, createDetails, pageOf } = require("./details");
-const { countryAround, largeTown, otherCountry } = require("./large-towns");
+const { countryAround, largeTown, otherCountry, statedInAddress } = require("./large-towns");
 const { COMMON_IN_VENUES, mergeListings, withinDays } = require("./merge");
 const { withOwnPage } = require("./own-page");
 const { createPageFetcher } = require("./page-fetcher");
@@ -55,6 +55,19 @@ const HOUSE_OF_TOWN = /^(?:musikhuset|kon[sc]erthuset|konserthus|konzerthaus|phi
 const HOUSES_MS = 7 * 24 * 60 * 60 * 1000;
 const REGISTER_MS = 170_000;
 const NEAR_KM = 25;
+// "Koh Phangan" and "Ko Pha-ngan", "Bantai" and "Ban Tai": other scripts are written in Latin letters in several ways.
+const sameSpelling = (name) => nameKey(name).replace(/(?<![a-z])koh(?![a-z])/g, "ko").replace(/ /g, "");
+// "Ban Sabaii Koh Phangan" and "Hangout Samui" name the island they are on.
+const SHORTEST_NAME_IN_TEXT = 5;
+function namesTown(text, names) {
+  const said = ` ${nameKey(text)} `;
+  return names.some((name) => {
+    const words = nameKey(name).replace(/^koh? (?=\S{3})/, "").split(" ");
+    return words.join("").length >= SHORTEST_NAME_IN_TEXT && new RegExp(` ${words.join(" ?")} `, "u").test(said);
+  });
+}
+// "Nonthaburi · IMPACT Arena": a list for a whole country names the town first.
+const TOWN_THEN_HOUSE = /^(\p{Lu}[^·]{1,40}?)\s+·\s+(\S.*)$/u;
 const EAST_ASIA = new Set(["JP", "CN", "TW", "HK", "MO", "KR", "SG", "MY"]);
 /** An abandoned address is soon a Japanese shop: a used telephone was "on" in Palermo. A film with both its names stays. */
 const isInEastAsianScript = (text) => (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length * 2 > (text.match(/\p{L}/gu) || []).length;
@@ -275,6 +288,7 @@ function createWhatsOn({
    */
   function townNamed(name, { city, own, venues }) {
     const keys = townKeys(name);
+    if (own.some((word) => sameSpelling(word) === sameSpelling(name))) return { here: true, point: city };
     if (keys.some((key) => own.some((word) => key === word || key.startsWith(`${word} `)))) return { here: true, point: city };
     const point = venues.townPoint(name);
     if (point) return { point };
@@ -291,8 +305,19 @@ function createWhatsOn({
 
   // The town a listing states: in its own field, or after its venue the way a
   // gallery with houses in two countries writes it: "National Museum, Athens".
-  function townOf(event, area) {
+  function townOf(event, area, source) {
     if (event.city) return townNamed(event.city, area) || { here: isRoom(event.city) };
+    const stated = statedInAddress(event.address);
+    if (stated) {
+      if (stated.country !== countryOf(area.city)) return { far: true };
+      // The nearest name first: an island is told before the province on the mainland.
+      const town = stated.towns.map((name) => townNamed(name, area)).find(Boolean);
+      // A festival on an island is often listed under the town its province is ruled from.
+      if (town && !town.here && namesTown(event.title, area.own)) return { here: true, point: area.city };
+      if (town) return town;
+      // A town nobody here has heard of is not this one when the list covers a country.
+      if (source?.wide) return { far: true };
+    }
     // "Musikhuset Aarhus", on the page of a Copenhagen theatre that is on tour.
     const [house, ...after] = String(event.venue || "").split(/,|\s[-–]\s(?=\p{Lu}\p{L}+$)/u);
     const parts = [...after, house.match(HOUSE_OF_TOWN)?.[1] || ""];
@@ -314,13 +339,13 @@ function createWhatsOn({
   }
 
   function within(event, source, area) {
-    const town = event.lat === null ? townOf(event, area) : {};
+    const town = event.lat === null ? townOf(event, area, source) : {};
     if (town.far) return null;
     const found = event.lat === null ? houseIn(town, event, source, area) : { lat: event.lat, lng: event.lng };
     const where = found || town.point;
     if (where && haversineKm(where, area.point) > area.km) return null;
     // A source that covers a whole country must say where its event is.
-    if (!where && source.wide) return null;
+    if (!where && source.wide && !namesTown(`${event.title} | ${event.venue || ""}`, area.own)) return null;
     return { point: found };
   }
 
@@ -421,6 +446,9 @@ function createWhatsOn({
         if (!isEventName(listed.title) || isAboutTheHouse(listed.url) || (isElsewhere && isInEastAsianScript(listed.title))) continue;
         const said = readNames(listed.title, withoutCity(listed.venue));
         const printed = { ...listed, title: said.title, venue: said.venue, address: readAddress(listed.address) };
+        const [, before, inside] = (!printed.city && TOWN_THEN_HOUSE.exec(listed.venue || "")) || [];
+        if (before && townNamed(before, area)) Object.assign(printed, { city: before, venue: inside });
+        else if (!printed.city && isTown(printed.venue)) Object.assign(printed, { city: printed.venue, venue: null });
         // "Theatermuseum" at the Theatermuseum, all year: the house, not what is on in it.
         if (listed.ends_on && !printed.time && nameKey(said.title) === nameKey(source.label)) continue;
         if (!touches(printed, query.from, query.to) || (printed.ends_on || printed.dates?.at(-1) || printed.starts_on) < today || lastsTooLong(printed)) continue;

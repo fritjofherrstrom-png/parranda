@@ -51,7 +51,7 @@ test("unknown country context stays neutral instead of inventing a locale", () =
   });
 });
 
-test("European discovery includes small-happening and holiday vocabulary without implying occurrences", () => {
+test("discovery includes small-happening and holiday vocabulary without implying occurrences", () => {
   for (const code of Object.keys(COUNTRY_DISCOVERY_LOCALES)) {
     const vocabulary = discoveryLocaleForCountryCode(code);
     assert.ok(vocabulary.local_rhythm_discovery_terms.length >= 2, code);
@@ -61,6 +61,14 @@ test("European discovery includes small-happening and holiday vocabulary without
   for (const [code, term] of [["it", "sagra"], ["mt", "village festa"], ["hr", "pučka fešta"], ["es", "festivos"], ["gb", "village fete"], ["hu", "falunap"]]) {
     assert.ok(discoveryLocaleForCountryCode(code).local_rhythm_discovery_terms.includes(term));
   }
+});
+
+test("Thailand uses native-language discovery for venues, calendars and local celebrations", () => {
+  const vocabulary = discoveryLocaleForCountryCode("TH");
+  assert.deepEqual(vocabulary.language_hints, ["th"]);
+  assert.ok(vocabulary.local_discovery_terms.includes("ปฏิทินกิจกรรม"));
+  assert.ok(vocabulary.local_discovery_terms.includes("คอนเสิร์ต"));
+  assert.ok(vocabulary.local_rhythm_discovery_terms.includes("งานประเพณี"));
 });
 
 test("locale vocabulary is country-generic and contains no city branches", () => {

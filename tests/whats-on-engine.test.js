@@ -757,3 +757,15 @@ test("the same room name outside the checked programme gives no location", async
     assert.deepEqual(answer.events.map(e => e.plan_id), calendar.wide ? [] : [null]);
   }
 });
+
+test("a seller for a whole country counts where it says that its event is, and only there", async () => {
+  const url = "https://tickets.example/all", told = (title, extra) => event(title, { ...extra, url: `https://tickets.example/e/${title.replace(/ /g, "-")}` });
+  const pages = { [url]: page({ events: [
+    told("Songs in the park", { venue: "Folkparken", address: "Folkparken, Ystad, Schweden" }), told("Far away", { address: "Stora Arenan, Stockholm, Sverige" }),
+    told("Over the sound", { address: "Royal Arena, Copenhagen, Denmark" }), told("Unplaced"), told("A town nobody knows", { address: "Lilla Huset, Obekantby, Sverige" }),
+    told("Winter Festival Y-stad"), told("Winter Festival Ystad"), told("Evening play", { venue: "Ystad · Lilla Teatern" }), told("Other play", { venue: "Stockholm · Stora Teatern" }),
+  ] }) };
+  const state = world({ pages, directory: { places: [], countries: [{ country: "SE", language: "sv", calendars: [{ label: "Tickets", url }] }] } });
+  const answer = await state.settled();
+  assert.deepEqual(answer.events.map(({ title, venue }) => [title, venue]).sort(), [["Evening play", "Lilla Teatern"], ["Songs in the park", "Folkparken"], ["Winter Festival Ystad", null]]);
+});

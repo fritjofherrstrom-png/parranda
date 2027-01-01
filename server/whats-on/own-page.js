@@ -94,12 +94,46 @@ function placeWords(text, context) {
   return (place.match(/\p{L}/gu) || []).length > 2 ? place : null;
 }
 
+const isHeading = ({ near }) => near.some(({ tag }) => HEADINGS.test(tag));
+
+const DEGREES = "(-?\\d{1,3}\\.\\d{3,})";
+const MAP_LINK = /^https?:\/\/(?:[^/?#]*\.)?(?:google\.[a-z.]{2,6}\/maps|maps\.google\.|maps\.apple\.com|openstreetmap\.org|waze\.com)/i;
+const MAP_POINTS = [
+  new RegExp(`[?&](?:destination|daddr|query|q|ll|center)=(?:loc:)?${DEGREES},\\s*${DEGREES}(?![\\d.])`, "i"),
+  new RegExp(`!3d${DEGREES}!4d${DEGREES}`), new RegExp(`@${DEGREES},${DEGREES}(?=,)`),
+  new RegExp(`[?&]mlat=${DEGREES}&mlon=${DEGREES}`, "i"), new RegExp(`[?&]route=;${DEGREES},${DEGREES}`, "i"),
+];
+function pointInLink(href) {
+  if (!MAP_LINK.test(href)) return null;
+  let text = href;
+  try { text = decodeURIComponent(href); } catch { /* An address with a loose % is read as it stands. */ }
+  const found = MAP_POINTS.map((pattern) => pattern.exec(text)).find(Boolean);
+  const lat = Number(found?.[1]), lng = Number(found?.[2]);
+  return found && Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+}
+
+/** "Get directions" on the page of one event leads to its door: { at, name }, or null when the page points at several. */
+function spotOnPage(page, heading) {
+  const links = page.links.filter((link) => !link.skipped && link.index > (heading?.index ?? 0) && !isInFooter(link)).map((link) => ({ link, at: pointInLink(String(link.attrs.href || "")) })).filter(({ at }) => at);
+  const isSame = ([lat, lng]) => Math.abs(lat - links[0].at[0]) < 0.002 && Math.abs(lng - links[0].at[1]) < 0.002;
+  if (!heading || !links.length || !links.every(({ at }) => isSame(at))) return null;
+  const { link, at } = links[0];
+  const beside = blocksOf(page, link.parent.from, link.from, link.parent)[0]?.text;
+  return { at, name: beside && beside.length <= 80 && /\p{L}{3}/u.test(beside) ? beside : null };
+}
+function isInFooter(element) {
+  for (let node = element.parent; node; node = node.parent) if (node.tag === "footer" || node.tag === "nav") return true;
+  return false;
+}
+
 function printedPlace(page, blocks) {
   for (const [at, block] of blocks.entries()) {
     const label = fold(block.text).match(VENUE_LABEL);
     if (!label) continue;
     const alone = label[0].trim().length >= block.text.length - 1;
     if (!alone && !/[:：]\s*$/.test(label[0])) continue;
+    // "Location" over a map that is drawn later, and then the next heading.
+    if (alone && isHeading(block) && blocks[at + 1] && isHeading(blocks[at + 1])) continue;
     const text = (alone ? blocks[at + 1]?.text : block.text.slice(label[0].length))?.trim();
     if (text && text.length > 2 && text.length <= 160 && /\p{L}{2}/u.test(text)) return text;
   }
@@ -151,13 +185,14 @@ function readOwnPage({ url, body, language = null, timezone = null, today, title
   const haystack = new Set([...wordsOf(all), ...wordsOf(names.join(" ")), ...(SIGNS.test(all) ? pairsOf(nameKey(`${names.join(" ")} ${all}`).slice(0, 80_000)) : [])]);
   // The word must stand by the name, not in a list of other evenings.
   const notice = blocks.slice(0, 40).filter(({ text }) => text.length <= 60).map(({ text }) => text);
+  const spot = spotOnPage(page, heading);
   const states = [...names.map((name) => readTitle(name).state), ...notice.map((text) => readTitle(`x | ${text}`).state)].filter(Boolean);
   const called = [...names.slice(0, 2), ...notice.slice(0, 14)].some((text) => isCancelled(text) || postponement(text, context)?.cancelled);
   return {
     names, listed: listed.map((event) => ({ ...rawEvent({ ...event, url: event.url || url }), categories: undefined, clocks: event.clocks || undefined })),
     days: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)).filter(({ date }) => date >= addDays(today, -1)).slice(0, MAX_DAYS),
     ranges: ranges.filter(([, end]) => end >= today).slice(0, 8), over: over.slice(0, 40), clocks: clocks.slice(0, 6), weekly: Object.fromEntries(weekly),
-    place: [printedPlace(page, blocks), markedText(page, heading, VENUE_CLASS)].map((text) => placeWords(text, context)).find(Boolean) || null, address: streetIn(markedText(page, heading, ADDRESS_CLASS)),
+    place: [printedPlace(page, blocks), markedText(page, heading, VENUE_CLASS), spot?.name].map((text) => placeWords(text, context)).find(Boolean) || null, address: streetIn(markedText(page, heading, ADDRESS_CLASS)), spot: spot?.at || null,
     state: called ? "called_off" : states[0] || null, length: blocks.reduce((sum, { text }) => sum + text.length, 0),
     shown: titles.filter((title) => shareIn(title, haystack) >= 0.7),
   };
@@ -262,7 +297,7 @@ function withOwnPage(listing, facts, { category = null } = {}) {
     const isItself = (name) => nameKey(name) === nameKey(event.title);
     if (!event.venue) next.venue = [place?.venue, facts.place?.split(/\s*,\s*/)[0]].find((name) => name && !isItself(name)) || null;
     if (!event.address) next.address = place?.address || (facts.place?.includes(",") ? facts.place.split(/\s*,\s*/).slice(1).join(", ") : null) || facts.address || null;
-    if (event.lat === null) { const spot = listed.find((other) => other.lat !== null); if (spot) Object.assign(next, { lat: spot.lat, lng: spot.lng }); }
+    if (event.lat === null) { const spot = listed.find((other) => other.lat !== null); if (spot) Object.assign(next, { lat: spot.lat, lng: spot.lng }); else if (facts.spot) Object.assign(next, { lat: facts.spot[0], lng: facts.spot[1] }); }
     if (!event.city && place?.city) next.city = place.city;
     if (!event.price) next.price = listed.find((other) => other.price)?.price || null;
   }

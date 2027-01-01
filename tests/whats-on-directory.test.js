@@ -8,7 +8,7 @@ const { directoryCalendars } = require("../server/whats-on/sources");
 const directory = require("../config/calendar-directory.json");
 
 const DAY = /^20\d\d-\d\d-\d\d$/;
-const calendars = directory.places.flatMap((place) => place.calendars.map((calendar) => ({ place, ...calendar })));
+const calendars = [...directory.places, ...directory.countries].flatMap((place) => place.calendars.map((calendar) => ({ place, ...calendar })));
 // Two spellings of one address are one calendar.
 const addressKey = (url) => url.toLowerCase().replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "");
 
@@ -17,7 +17,7 @@ function repeated(values) {
 }
 
 test("the directory has the agreed shape", () => {
-  assert.deepEqual(Object.keys(directory), ["version", "places"]);
+  assert.deepEqual(Object.keys(directory), ["version", "places", "countries"]);
   assert.equal(directory.version, 1);
   assert.ok(directory.places.length > 0);
   for (const place of directory.places) {
@@ -50,6 +50,26 @@ test("the directory has the agreed shape", () => {
       assert.deepEqual(Object.keys(calendar), keys, calendar.url);
     }
   }
+});
+
+test("a country has its sellers once, and they need not say that they are wide", () => {
+  assert.deepEqual(repeated(directory.countries.map(({ country }) => country)), []);
+  for (const entry of directory.countries) {
+    assert.deepEqual(Object.keys(entry), ["country", "language", "calendars"], entry.country);
+    assert.match(entry.country, /^[A-Z]{2}$/);
+    assert.match(entry.language, /^[a-z]{2}$/, entry.country);
+    for (const calendar of entry.calendars) assert.deepEqual(Object.keys(calendar).filter((key) => key !== "shows"), ["url", "label", "checked", "events"], calendar.url);
+  }
+});
+
+test("a country's sellers count in every one of its towns, and in no other country", () => {
+  const seller = { url: "https://tickets.example/", label: "Tickets" }, hall = { url: "https://hall.example/", label: "Hall" };
+  const book = { places: [{ lat: 10, lng: 100, radius_km: 15, language: "en", calendars: [hall] }], countries: [{ country: "TH", language: "th", calendars: [seller] }] };
+  const asked = (point, country) => directoryCalendars(book, point, country).map(({ label, wide, language }) => [label, wide || false, language]);
+  assert.deepEqual(asked({ lat: 10, lng: 100 }, "TH"), [["Hall", false, "en"], ["Tickets", true, "th"]]);
+  assert.deepEqual(asked({ lat: 19, lng: 98 }, "TH"), [["Tickets", true, "th"]]);
+  assert.deepEqual(asked({ lat: 19, lng: 98 }, "LA"), []);
+  assert.deepEqual(asked({ lat: 19, lng: 98 }), []);
 });
 
 test("a place stands where it can stand, and has a radius of a town", () => {

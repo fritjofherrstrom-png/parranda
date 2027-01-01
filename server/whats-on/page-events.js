@@ -2,7 +2,8 @@
 
 const { parse, parseFragment } = require("parse5");
 const { addDays, dateContext, daysBetween, findClocks, findDates, findMonth, fold, heldOn, isOnlyDay, isOnlyMonth, onHeldDays, readDateText, readOccasion, readStamp, weekdayOf, withoutSaleDays } = require("./event-dates");
-const { siteElsewhere } = require("./large-towns");
+const { siteElsewhere, statedInAddress } = require("./large-towns");
+const { categoryOf, isUsable } = require("./categories");
 
 // Reads the events of any calendar page without a model. Each layer gives the same
 // kind of event; they are merged so that the richest description of an event wins.
@@ -83,13 +84,13 @@ const PRICE_ONLY = new RegExp(`^(?=.*\\d)(?=.*${CURRENCY})(?:(?:fra|fran|from|ab
 const TONGUE = "(?:dansk?|da|eng(?:elsk|lish|lisch|elska)?|en|svenska?|sv|swedish|norsk?|deutsche?|german|de|fransk?|french|francais|fr|spansk?|spanish|espanol|es|italiano?|original|orig|org|japanese|castellano|catala|portugues)";
 const SPEECH = "(?:tale|tekst(?:et)?|tal|text(?:ad|ning)?|undertext(?:er)?|sprache?|fassung|untertiteln?|subs?|subtitles?|subtitled|spoken|audio|version|ov|omu|omeu|omdu|vost(?:fr|f)?|legendado|legendada|dobrado|dobrada|dubbed|dublado|dublada)";
 const VERSION_ONLY = new RegExp(`^(?=.*(?<![a-z])${SPEECH}(?![a-z]))(?=.*(?<![a-z])(?:${TONGUE}|omu|omeu|omdu|vost(?:fr|f)?)(?![a-z]))(?:(?:${TONGUE}|${SPEECH}|mit|m|med|with|utan|uden|uten|no|ingen|[2-4]d|imax|atmos)(?![a-z])|[.,/|()&+·\\s-])+$`, "u");
-const ABOUT_ONE = /^open post by .*$|^.*\bnot a concert ticket\b.*$|^.*\badd[- ]on ticket\b.*$|^alternate side parking$|^(?:closed|private(?: (?:event|hire|party))?|visitar|showtimes and tickets|up ?coming lives(?!\p{L}).*)$|^(?:showtimes|now (?:playing|showing)|coming soon|(?:ny)?premiar(?: \d.*)?)(?:\s*\P{L}*)$|^(?:aa|na|al-anon)(?: ?[-–:]| (?:meeting|central|group|big book)).*$|^(?:corsi|corso|cursos?|kurse?|courses?|cours|kurser?) .*(?:settimanal|semanal|wochentlich|weekly|hebdomadaire|trimestr|annual).*$|^(?:winter|summer|sommer|sommar|jul|weihnachts|christmas)[ -]?(?:pause|paus|break|uppehall|ferien|sperre)$|^(?:betriebsferien|(?:reservation|reservierung|reserva|prenotazione|bokning|booking) (?:obligatoire|recommandee|conseillee|erforderlich|obligatoria|kravs|required|recommended)|spielfrei|ingen forestallning|no performance|relache|chiuso|private event|closed for a private event)$|^(?:©|\(c\) |(?:foto|photo|bild|image|billede|bilde)(?:graf|grafi|credit)?s?\s*[:©]).*$|^abo(?:nnement)?s? \d+$|^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^(?:italiano|inglese|francese|english|francais|deutsch|espanol|versione originale|lingua originale)$|^(?:stagione|saison|season|temporada|spielzeit|sasong|saeson|sesong)(?: \p{L}+)? 20\d\d(?:[/–-]\d{2,4})?$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
+const ABOUT_ONE = /^open post by .*$|^(?:our |all )?(?:up ?coming|next) (?:events|shows|gigs|concerts|parties|exhibitions)$|^(?:get|buy|book) (?:your )?tickets?(?: now| here| online)?(?=\W|$).*(?:→|\bfrom \W?\d).*$|^.*\bnot a concert ticket\b.*$|^.*\badd[- ]on ticket\b.*$|^alternate side parking$|^(?:closed|private(?: (?:event|hire|party))?|visitar|showtimes and tickets|up ?coming lives(?!\p{L}).*)$|^(?:showtimes|now (?:playing|showing)|coming soon|(?:ny)?premiar(?: \d.*)?)(?:\s*\P{L}*)$|^(?:aa|na|al-anon)(?: ?[-–:]| (?:meeting|central|group|big book)).*$|^(?:corsi|corso|cursos?|kurse?|courses?|cours|kurser?) .*(?:settimanal|semanal|wochentlich|weekly|hebdomadaire|trimestr|annual).*$|^(?:winter|summer|sommer|sommar|jul|weihnachts|christmas)[ -]?(?:pause|paus|break|uppehall|ferien|sperre)$|^(?:betriebsferien|(?:reservation|reservierung|reserva|prenotazione|bokning|booking) (?:obligatoire|recommandee|conseillee|erforderlich|obligatoria|kravs|required|recommended)|spielfrei|ingen forestallning|no performance|relache|chiuso|private event|closed for a private event)$|^(?:©|\(c\) |(?:foto|photo|bild|image|billede|bilde)(?:graf|grafi|credit)?s?\s*[:©]).*$|^abo(?:nnement)?s? \d+$|^(?:support|supp|special guests?|gast|gaste|opvarmning|uppvarmning|forband|doors?|dorre|inslapp|einlass)\s*:.*$|^(?:venteliste|vantelista|warteliste|waiting list)$|^(?:italiano|inglese|francese|english|francais|deutsch|espanol|versione originale|lingua originale)$|^(?:stagione|saison|season|temporada|spielzeit|sasong|saeson|sesong)(?: \p{L}+)? 20\d\d(?:[/–-]\d{2,4})?$|^\d+ (?:events?|evenemang|begivenheder|arrangementer|veranstaltung(?:en)?|eventos?|evenements?|eventi)(?:,? ?\d{1,2})?$/u;
 // "Eventos para 29 diciembre" is a day in a month's table, "piątek, sobota i święta" a price list's, and "***** 2% are added" a footnote.
 const ABOUT_A_DAY = /^(?:eventos? (?:para|del)|events? (?:for|on)|evenements? (?:du|le)|veranstaltungen (?:am|fur)|eventi (?:del|per)) (?:el |the )?(?:\p{L}+ )?\d.*$|^\*{3,}.*$|^(?:ab|von) \d{1,2}(?:[:.]\d\d)?(?: uhr)? geoffnet.*$|^courtesy of .*$|^(?:table|private|group) bookings?$|^opens in a new (?:tab|window)\.?$|^(?:full )?live music listings$|^(?:les |our |all )?(?:expositions|exhibitions|ausstellungen|exposiciones)$|^(?:past|passate?|archivio|archive|archiv|tidigare) \|.*$|^(?:prossimamente|eventi e prevendite|rezerwuj(?: .*)?|historia klubu|match ?cent(?:er|re)|(?:infor )?ditt besok|plan your visit|wir suchen .*|we(?:'re| are) hiring.*|vi soker (?:dig|personal|medarbetare).*)$|^.*\d ?m(?:²|2)(?![\p{L}\p{N}]).*(?:gaste|guests|personen|people|invitati|gaster).*$|^(?:ruszaja zapisy|registration (?:is )?(?:now )?open|anmalan oppen).*$/u;
 const WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mandag(?:ar)?|tisdag(?:ar)?|onsdag(?:ar)?|torsdag(?:ar)?|fredag(?:ar)?|lordag(?:ar)?|sondag(?:ar)?|(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|poniedzialek|wtorek|sroda|czwartek|piatek|sobota|niedziela";
 const ONLY_WEEKDAYS = new RegExp(`^(?=.*(?:${WEEKDAY}))(?:(?:${WEEKDAY}|and|och|und|et|y|e|i|till|to|bis|swieta|holidays|helgdagar|feiertage|jours feries|festivos|festivi)(?![\\p{L}])|[\\s,/&–-])+$`, "u");
 // Rooms to rent, vacancies, the shop's shelves and how to get there.
-const ABOUT_THE_HOUSE = /\/(?:shops?\/(?:info|news|blog|topics)|jobs?|karriere|careers?|lavora-con-noi|kontakt|contact(?:-us)?|contatti|contacto|categoria-prodotto|product-category|produkt-kategorie|categoria-producto|flaechen|raeume|vermietung|room-hire|venue-hire|private-hire|table-booking|priser|oppettider)(?:\/|$|[?#])/i;
+const ABOUT_THE_HOUSE = /\/(?:shops?\/(?:info|news|blog|topics)|jobs?|karriere|careers?|lavora-con-noi|kontakt|contact(?:-us)?|contatti|contacto|categoria-prodotto|product-category|produkt-kategorie|categoria-producto|flaechen|raeume|vermietung|room-hire|venue-hire|private-hire|rooms|event-spaces?|meeting-rooms?|function-rooms?|conference-rooms?|table-booking|priser|oppettider)(?:\/|$|[?#])/i;
 const isAboutTheHouse = url => ABOUT_THE_HOUSE.test(String(url || "").replace(/^https?:\/\/[^/]+/, ""));
 /** false for what stands among the events and is about them, or about the house. */
 // "1月 1日(金)" is a square of the month, coupons, points and postage are the shop's.
@@ -214,8 +215,13 @@ const cleanFact = (value, max) => { const text = plain(value).replace(/https?:\/
 const withoutButton = price => { const last = price?.match(/^(.*\d.*?)\s+(\p{L}+)$/u); return last && isButtonText(last[2]) ? last[1] : price; };
 const coordinate = (value, limit) => { const number = typeof value === "string" && !value.trim() ? NaN : Number(value); return value !== null && Number.isFinite(number) && number !== 0 && Math.abs(number) <= limit ? number : null; };
 
+const streetless = text => !/\p{L}(?:straße|strasse|gasse|gatan|vägen|gade|vej|straat|laan|katu)$|(?<!\p{L})(?:street|st\.?|road|rd\.?|avenue|ave\.?|lane|rue|calle|via|rua|carrer|soi|thanon|ถนน|ซอย)(?!\p{L})/iu.test(text);
+
 // "Cabo Beach, 12 S Arm Rd, Cape Town" printed as one is a venue and its address.
 function splitVenue(venue, address) {
+  // "Lotus Arena, Phuket, Thailand" begins with the house, "12 High St, York, England" does not.
+  const house = venue ? null : statedInAddress(address)?.house;
+  if (house?.length > 2 && !/\d/.test(house) && streetless(house)) return { venue: house, address };
   const whole = venue?.replace(/\s*\+?\s*(?:Google Maps?|Karte anzeigen|Visa karta|View map)$/i, "") || null, parts = whole ? whole.split(/\s*,\s*/) : [];
   const named = parts[0]?.length > 2 && !/^\d+[a-z]?\s\p{L}/iu.test(parts[0]);
   if (parts.length < 3 && whole === venue && (named || !address)) return { venue, address };
@@ -232,6 +238,11 @@ function isDayText(text, context) {
 function makeEvent(fields, page) {
   // "Details for Swan Lake" is the text of a link for screen readers.
   let title = withoutLinkNotes(plain(fields.title)).replace(/^(?:n[aá]zov|n[aá]zev|naslov|title|titel|titre|t[ií]tulo|titolo):\s+/i, "").replace(/^(?:detail(?:infos?|informationen|s)?|mehr(?: infos?| informationen)?|more(?: info(?:rmation)?)?|read more|l[aä]s mer|en savoir plus)\s+(?:zu[mr]?|[uü]ber|for|about|on|om|sur)\s+/i, "");
+  // 'Tickets for the concert "Our 90s" in Pattaya' sells an evening by that name.
+  title = title.replace(/^tickets (?:for|to) (?:the )?(?:(?:concert|show|festival|party)(?: of the group)? )?(?=["“„«])/i, "");
+  // "Perth Cup at Corner Bar" with a small "20+" set against it.
+  const age = /^(.*\p{L})((?:18|20|21)\+)$/u.exec(title);
+  if (age) title = age[1];
   if (title.length > 160) title = `${title.slice(0, 157).replace(/\s+\S*$/, "")}...`;
   if (!isTitle(title) || !fields.starts_on || page.reading && title.length < 40 && isOnlyMonth(title, page.reading)) return null;
   const lat = coordinate(fields.lat, 90), lng = coordinate(fields.lng, 180), pair = lat !== null && lng !== null;
@@ -248,7 +259,7 @@ function makeEvent(fields, page) {
     city: cleanFact(fields.city, 80),
     lat: pair ? lat : null, lng: pair ? lng : null,
     url: url || page.url,
-    categories: [...new Set((fields.categories || []).map(value => cleanFact(value, 60)).filter(Boolean))].slice(0, 12),
+    categories: [...new Set([...(age ? [age[2]] : []), ...(fields.categories || [])].map(value => cleanFact(value, 60)).filter(Boolean))].slice(0, 12),
     price: withoutButton(cleanFact(fields.price, 60)),
     cancelled: Boolean(fields.cancelled) || isCancelled(title),
     year_inferred: Boolean(fields.year_inferred),
@@ -759,10 +770,15 @@ function blocksOf(page, from, to, top) {
     && !block.near.slice(0, 3).some(node => PUBLISHED.test(node.words)) && !PUBLISHED_TEXT.test(fold(block.text)));
 }
 
+// "Height (metres):" and then "3.1" is a room's ceiling, not the third of January.
+const MEASURE = /(?<!\p{L})(?:height|width|length|depth|ceiling|floor area|room size|hohe|breite|lange|raumgrosse|flache|hojd|takhojd|bredd|langd|yta|hoyde|hojde|bredde|areal|hauteur|largeur|longueur|surface|superficie|altura|ancho|largura|altezza|larghezza)(?!\p{L})|\((?:m|m2|m²|sqm|metres?|meters?|sq\.? ?(?:m|ft)\.?)\)/u;
+const ONLY_NUMBERS = /^\d+(?:[.,]\d+)*(?:\s?[x×/–-]\s?\d+(?:[.,]\d+)*)*\s?(?:m|m2|m²|sqm|metres?|meters?|ft)?\.?$/i;
+
 // The same blocks for reading dates: without the days tickets are sold or booked.
 function dateBlocks(page, from, to, top, context) {
   let above = null;
-  return blocksOf(page, from, to, top).map(block => {
+  const printed = blocksOf(page, from, to, top);
+  return printed.filter((block, at) => !(at && ONLY_NUMBERS.test(block.text) && printed[at - 1].text.length < 60 && MEASURE.test(fold(printed[at - 1].text)))).map(block => {
     // "Book by:" and "On sale <time>…" may have their date in the next box.
     const lead = above && (/[::]$/.test(above.text) || block.near.includes(above.near[0])) ? `${above.text} ` : "";
     above = block;
@@ -975,12 +991,14 @@ function findDatesOfGroup(page, group, contextAt) {
 }
 
 // The link of a card. An address that several cards share is a category, not the event.
+// The whole host: a cinema at majorcineplex.com is not x.com.
+const SHARED_TO = /^https?:\/\/(?:[^/?#]*\.)?(?:facebook|twitter|x|instagram|google|pinterest|linkedin|whatsapp)\.com(?=[/:?#]|$)|\/\/(?:[^/?#]*\.)?maps\.|\.ics|ical=/i;
 function cardLink(page, { element, card, title, isShared = () => false }) {
   const own = ancestorsOf(element).slice(0, 8).find(node => node.tag === "a" && node.attrs.href) || page.links.find(link => inside(link, element));
   const isPage = link => { const url = absolute(link.attrs.href, page.url); return url && !/\.(?:jpe?g|png|gif|webp|pdf|ics)(?:$|\?)/i.test(url); };
   if (own && isPage(own) && !isShared(own)) return own.attrs.href;
   const links = page.links.filter(link => inside(link, card) && isPage(link) && !isShared(link) && !/^#/.test(link.attrs.href)
-    && ![VENUE_CLASS, CATEGORY_CLASS].some(test => test.test(link.words)) && !/(?:facebook|twitter|x|instagram|google|pinterest|linkedin|whatsapp)\.com|maps\.|\.ics|ical=/i.test(absolute(link.attrs.href, page.url) || ""));
+    && ![VENUE_CLASS, CATEGORY_CLASS].some(test => test.test(link.words)) && !SHARED_TO.test(absolute(link.attrs.href, page.url) || ""));
   // A ticket shop linked from the card is not where the event was read.
   const here = links.filter(link => sameSite(absolute(link.attrs.href, page.url), page.url));
   // The names on the bill come before the link to the evening itself.
@@ -1436,6 +1454,44 @@ function emptyPage(url) {
   return { url, language: null, title: "", links: [], elements: [], runs: [], scripts: [], heads: [], forms: [], data: [] };
 }
 
+/**
+ * A small organizer may publish one genuine event on its own page, without
+ * structured data or repeated calendar cards. A single event heading and
+ * explicit, unique date, time and venue fields are independent witnesses.
+ * A booking period, a general offer or a date with no place is insufficient.
+ */
+function readExplicitEventPage(page, context) {
+  const headings = page.elements.filter(element => element.tag === "h1" && !element.skipped && element.to > element.from);
+  if (headings.length !== 1) return [];
+  const [heading] = headings;
+  const title = elementText(page, heading);
+  if (!isTitle(title) || !isUsable({ title }) || categoryOf({ title }) === "other") return [];
+  const top = ancestorsOf(heading).find(element => ["main", "article", "body"].includes(element.tag));
+  const blocks = blocksOf(page, heading.to, Math.min(top?.to ?? page.runs.length, heading.to + 260), top).slice(0, 100);
+  const label = /^(date|event date|time|event time|location|venue|where|price|วันที่|เวลา|สถานที่)\s*[:：]\s*(.*)$/iu;
+  const fields = new Map();
+  for (const [index, block] of blocks.entries()) {
+    const match = block.text.match(label);
+    if (!match) continue;
+    const key = match[1].toLowerCase();
+    const kind = /^(?:date|event date|วันที่)$/u.test(key) ? "date"
+      : /^(?:time|event time|เวลา)$/u.test(key) ? "time"
+      : key === "price" ? "price" : "venue";
+    const value = match[2].trim() || blocks[index + 1]?.text;
+    if (!value || value.length > 200 || label.test(value) || fields.has(kind)) return [];
+    fields.set(kind, value);
+  }
+  const date = fields.get("date"), time = fields.get("time"), venue = fields.get("venue");
+  if (!date || !time || !venue || /^(?:tbc|tba|to be (?:announced|confirmed|decided)|online|virtual)(?:\b|$)/i.test(venue)) return [];
+  const when = readDateText(date + " " + time, context);
+  if (!when?.starts_on || !when.time || when.weak || when.year_inferred) return [];
+  const event = makeEvent({
+    ...when, title, venue, url: page.url, price: fields.get("price"),
+    cancelled: blocks.some(block => block.text.length < 60 && isCancelled(block.text)),
+  }, page);
+  return event ? [event] : [];
+}
+
 function readBody({ url, body, contentType, language, timezone, today }) {
   const text = String(body || ""), context = { language, timezone, today };
   if (/text\/calendar/i.test(contentType || "") || /^\s*BEGIN:VCALENDAR/i.test(text)) {
@@ -1460,7 +1516,9 @@ function readBody({ url, body, contentType, language, timezone, today }) {
   const reading = dateContext({ ...context, pageLanguage: page.language, text: page.runs.slice(0, 20000).map(run => run.text).join(" ") });
   page.reading = reading;
   const own = { ...reading, heading: pageMonth(page, reading) };
-  return { page, layers: { json_ld: readJsonLd(page, own), embedded_json: readEmbedded(embeddedValues(page), page, own), cards: readCards(page, reading) }, next: nextLink(page) };
+  const layers = { json_ld: readJsonLd(page, own), embedded_json: readEmbedded(embeddedValues(page), page, own), cards: readCards(page, reading) };
+  if (!Object.values(layers).some(events => events.length)) layers.cards = readExplicitEventPage(page, reading);
+  return { page, layers, next: nextLink(page) };
 }
 
 // The words of a page as printed, its footer included: that is where a house says where it is.

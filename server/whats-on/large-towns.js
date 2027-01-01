@@ -25,11 +25,11 @@ for (const [country, rows] of Object.entries(large.towns)) {
 }
 
 const countries = new Map();
-for (const language of ["en", "sv", "de", "fr", "es", "it", "pt", "da", "nl"]) {
+for (const language of ["en", "sv", "de", "fr", "es", "it", "pt", "da", "nl", "nb", "fi", "pl", "cs", "ru", "uk", "el", "tr", "th", "ja", "ko", "zh"]) {
   const names = new Intl.DisplayNames([language], { type: "region", fallback: "none" });
   for (const code of Object.keys(large.towns)) { const name = names.of(code); if (name) countries.set(keyOf(name), code); }
 }
-for (const [name, code] of [["usa", "US"], ["uk", "GB"], ["england", "GB"], ["scotland", "GB"], ["wales", "GB"], ["the netherlands", "NL"], ["holland", "NL"], ["czech republic", "CZ"]]) countries.set(name, code);
+for (const [name, code] of [["usa", "US"], ["uk", "GB"], ["england", "GB"], ["scotland", "GB"], ["wales", "GB"], ["the netherlands", "NL"], ["holland", "NL"], ["czech republic", "CZ"], ["ประเทศไทย", "TH"]]) countries.set(keyOf(name), code);
 
 const nearest = (places, point) => places?.reduce((best, place) => (!best || haversineKm(place, point) < haversineKm(best, point) ? place : best), null) || null;
 
@@ -48,6 +48,12 @@ function otherCountry(name, own) {
   const key = keyOf(name), code = countries.get(key);
   // Atlanta is in Georgia too.
   return Boolean(own && code && code !== own && !(own === "US" && key === "georgia"));
+}
+
+/** "Lotus Arena, Phuket, Thailand": what is written between the house and the country, or null. */
+function statedInAddress(address) {
+  const parts = String(address || "").split(/\s*,\s*/).filter(Boolean), country = countries.get(keyOf(parts.at(-1) || ""));
+  return parts.length > 2 && country ? { house: parts[0], towns: parts.slice(1, -1), country } : null;
 }
 
 const TOWN = "\\p{Lu}[\\p{L}'’.-]+(?:[ -]\\p{L}[\\p{L}'’.-]+){0,3}";
@@ -100,4 +106,4 @@ function siteElsewhere({ text, html = "" }, { lat, lng, names = [] }) {
   return mentions(town) >= 2 && own * 4 <= mentions(town) ? town : null;
 }
 
-module.exports = { countryAround, largeTown, otherCountry, siteElsewhere };
+module.exports = { countryAround, largeTown, otherCountry, siteElsewhere, statedInAddress };

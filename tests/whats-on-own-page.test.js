@@ -57,6 +57,24 @@ test("the page fills in the hour and the street, and never moves the day", () =>
   assert.deepEqual([other.event.starts_on, other.event.time], ["2027-01-15", null]);
 });
 
+test("directions on an event's own page lead to its door, unless they lead to several", () => {
+  const link = (lat, lng) => `<a href="https://www.google.com/maps/dir/?api=1&amp;destination=${lat},${lng}">Directions</a>`;
+  const on = (body) => withOwnPage(listing(), read(pageWith([], `<p>28 december 2026 19:00</p>${body}`))).event;
+  const placed = on(`<div><p>Mango House, Old Town</p>${link("7.5288", "99.087")}</div>`);
+  assert.deepEqual([placed.lat, placed.lng, placed.venue, placed.address], [7.5288, 99.087, "Mango House", "Old Town"]);
+  assert.equal(on(`<div>${link("7.5288", "99.087")}</div><div>${link("7.6011", "99.041")}</div>`).lat, null, "two houses");
+  assert.equal(on(`<footer><p>The office</p>${link("7.5288", "99.087")}</footer>`).lat, null, "the site's own office");
+  assert.equal(on(`<a href="https://www.google.com/maps/search/?api=1&amp;query=Mango+House">Map</a>`).lat, null);
+  assert.equal(on(`<a href="https://www.google.com/maps/place/Mango/@7.5288,99.087,17z/">Map</a>`).lat, 7.5288);
+  assert.equal(on(`<a href="https://www.openstreetmap.org/?mlat=7.5288&amp;mlon=99.087">Map</a>`).lng, 99.087);
+  assert.equal(withOwnPage(listing({ lat: 57.7, lng: 11.9 }), read(pageWith([], `<p>28 december 2026 19:00</p>${link("7.5288", "99.087")}`))).event.lat, 57.7, "the list's own point stays");
+});
+
+test("a heading over a map that is drawn later is not followed by the name of a place", () => {
+  assert.equal(read(pageWith([], "<h2>Location</h2><div></div><h2>Upcoming Dates</h2><p>28 december 2026 19:00</p>")).place, null);
+  assert.equal(read(pageWith([], "<h2>Location</h2><p>Mango House</p>")).place, "Mango House");
+});
+
 test("a name the calendar cuts off is whole on its own page, and is never also the house", () => {
   const named = (name, place) => read(pageWith([session("2026-12-28", "19:00", { name, location: { "@type": "Place", name: place } })]).replaceAll(">Hamlet<", `>${name}<`), ["The Hundred-Year-Old Man Who..."]);
   const cut = listing({ title: "The Hundred-Year-Old Man Who..." });

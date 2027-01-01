@@ -55,6 +55,14 @@ test("a merchandise sales location is not the concert itself", () => {
   assert.equal(isUsable({ title: "Winter Concert 2026" }), true);
 });
 
+test("closure notices and hotel discount campaigns are not outings", () => {
+  for (const title of ["New Year Holiday Closures", "Library holiday closure", "Pimalai Summer Retreat Promotion", "Early Bird & Long Stay Promotion", "Thai Resident Promotion"]) {
+    assert.equal(isUsable({ title }), false, title);
+  }
+  assert.equal(isUsable({ title: "Gallery Closing Party" }), true);
+  assert.equal(isUsable({ title: "New Year's Eve Party" }), true);
+});
+
 test("story hours, courses and library activities count as low interest", () => {
   for (const title of ["Sagostund", "Story time", "Heure du conte", "Yoga for beginners"]) assert.equal(isLowInterest({ title }), true, title);
   assert.equal(isLowInterest({ title: "Board games", categories: ["libraries"] }), true);
@@ -68,4 +76,14 @@ test("a shelf that holds several kinds gives way to the title and the house", ()
   assert.equal(categoryOf({ title: "Something", categories: ["Music & theatre"] }), "other");
   assert.equal(categoryOf({ title: "Something", categories: ["Food & drink"] }), "food");
   assert.equal(categoryOf({ title: "Something", categories: ["Music & theatre", "Concerts"] }), "music");
+});
+
+test("Thai words tell the kind, and a bar's own night for adults stands last", () => {
+  const expected = { "นิทรรศการ แปรเปลี่ยน": "exhibition", "คอนเสิร์ต เล่าขานตำนานเพลง": "music", "เทศกาลโคมไฟ": "festival", "SRC Siam Real Combat Muaythai": "sport", "Saladan Night Market": "market" };
+  for (const [title, category] of Object.entries(expected)) assert.equal(categoryOf({ title }), category, title);
+  assert.equal(isLowInterest({ title: "Perth Cup at Corner Bar", categories: ["20+"] }), true);
+  assert.equal(isLowInterest({ title: "Perth Cup at Corner Bar", categories: [] }), false);
+  assert.equal(isUsable({ title: "New Year at Star Gogo", categories: ["20+"] }), false);
+  assert.equal(isUsable({ title: "Go-Go Swing Live", categories: ["Music"] }), true);
+  assert.equal(isUsable({ title: "Your plan for the year", address: "Online Event" }), false);
 });
