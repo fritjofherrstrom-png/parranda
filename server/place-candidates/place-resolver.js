@@ -184,7 +184,18 @@ function matchingNames(result) {
       names.push(...value.split(";").slice(0, 5));
     }
   }
-  return [...new Set(names.filter(x => typeof x === "string" && x.length <= 200).map(normalizeNameForMatch).filter(Boolean))].slice(0, 30);
+  const read = (values) => values.filter(x => typeof x === "string" && x.length <= 200).map(normalizeNameForMatch).filter(Boolean);
+  // What people call it, beside the thirty others: the map knows the city of
+  // Ayutthaya as "Phra Nakhon Si Ayutthaya City Municipality".
+  return [...new Set([...[...new Set(read(names))].slice(0, 30), ...read(everydayNames(result))])];
+}
+
+// The short name the map gives in a language, and the name of the place a
+// boundary belongs to (`_place_name`, from the linked place).
+function everydayNames(result) {
+  return Object.entries(result.namedetails || {})
+    .filter(([key, value]) => /^(?:short_name:[a-z]{2}|_place_name(?::[a-z]{2})?)$/.test(key) && typeof value === "string")
+    .slice(0, 20).flatMap(([, value]) => value.split(";").slice(0, 2));
 }
 
 function primaryNames(result) {
@@ -223,6 +234,8 @@ function normalizeBias(point) {
 }
 
 const TOWN_TYPES = new Set(["city", "town", "village"]);
+const CITY_TYPES = new Set(["city", "town"]);
+const PROVINCE_TYPES = new Set(["province", "state", "region", "county"]);
 
 /**
  * The app is read in Swedish and English. A quarter nobody has named in those
@@ -234,6 +247,27 @@ function latinName(result) {
   const names = result.namedetails || {};
   const written = [names["name:en"], names.int_name, ...Object.entries(names).filter(([key]) => /^name:[a-z]{2,3}[-_](?:Latn|rm)$/.test(key)).map(([, value]) => value)];
   return written.find((name) => typeof name === "string" && name.length <= 200 && /\p{Script=Latin}/u.test(name))?.split(";")[0].trim() || null;
+}
+
+/**
+ * A town's boundary can carry its office's name: "Chiang Mai City
+ * Municipality". The day is in Chiang Mai. Shown is then the source's own
+ * everyday name, and only when the long name holds it word for word, so neither
+ * an abbreviation nor another place can take its seat.
+ */
+function everydayName(result, shown) {
+  if (!shown || !TOWN_TYPES.has(String(result.addresstype || result.type || "").toLowerCase())) return null;
+  const names = result.namedetails || {};
+  const own = typeof names.name === "string" ? names.name : result.name;
+  // A Latin short form is its own matter ("Frankfurt" for Frankfurt am Main).
+  const keys = /\p{Script=Latin}/u.test(own || "") ? ["_place_name"] : ["short_name:en", "_place_name:en"];
+  const long = ` ${normalizeNameForMatch(shown)} `;
+  for (const key of keys) {
+    const name = typeof names[key] === "string" && names[key].length <= 200 ? names[key].split(";")[0].trim() : "";
+    const words = /\p{Script=Latin}/u.test(name) ? normalizeNameForMatch(name) : null;
+    if (words && ` ${words} ` !== long && long.includes(` ${words} `)) return name;
+  }
+  return null;
 }
 
 function toRawCandidate(result) {
@@ -250,6 +284,7 @@ function toRawCandidate(result) {
         ? result.name.trim()
         : null;
   const name = typeof result.name === "string" && result.name.trim() ? result.name.trim() : null;
+  const latin = latinName(result);
   const osmRef = result.osm_type && result.osm_id ? `${result.osm_type}/${result.osm_id}` : null;
   const osmClass = typeof (result.category ?? result.class) === "string" ? (result.category ?? result.class) : null;
   return {
@@ -258,7 +293,7 @@ function toRawCandidate(result) {
     importance,
     label,
     name,
-    latin_name: latinName(result),
+    shown_name: everydayName(result, latin || name) || latin,
     matching_names: matchingNames(result),
     // The display name can follow accept-language; primary-name evidence is
     // independent of the reader's language and includes attested local forms.
@@ -272,6 +307,8 @@ function toRawCandidate(result) {
       ...String(result.display_name || '').split(',').slice(1).map(normalizeNameForMatch)])].filter(Boolean),
     osm_ref: osmRef,
     osm_class: osmClass,
+    is_province: PROVINCE_TYPES.has(String(result.addresstype || "").toLowerCase()),
+    is_city: CITY_TYPES.has(String(result.addresstype || "").toLowerCase()),
     is_town: TOWN_TYPES.has(String(result.addresstype || result.type || "").toLowerCase()),
     admin_context: normalizeAdminContext(result.address),
     spatial_scope: normalizeNominatimSpatialScope(result),
@@ -536,14 +573,38 @@ function classifyConfidences(rawCandidates, query = null, context = {}) {
   });
 }
 
+/**
+ * "Krabi" is a town, and the province around it. The map may answer with the
+ * province alone, and a day planned from the middle of a province is a day in
+ * the woods. Which province stood alone as the answer, if one did.
+ */
+function provinceAlone(classified, query, context) {
+  if (context.purpose === "event_venue" || String(query || "").includes(",")) return null;
+  const answers = classified.filter((candidate) => candidate.confidence === "medium");
+  return answers.length === 1 && answers[0].is_province ? answers[0] : null;
+}
+
+// The one town of the province's name: called what the reader typed, inside the
+// province, and with the province in its own address. Anything less, or more
+// than one, leaves the province as the answer.
+function townOfProvince(rows, province, query) {
+  const provinceName = normalizeNameForMatch(province.name);
+  const towns = dedupeSamePlace(rows.filter((candidate) => candidate.is_city && Boolean(candidate.osm_ref) &&
+    candidate.matching_names.includes(normalizeNameForMatch(query)) &&
+    candidate.admin_context?.country_code === province.admin_context?.country_code &&
+    pointWithinTrustedSpatialScope(candidate, province.spatial_scope) &&
+    candidate.admin_names.includes(provinceName)));
+  return towns.length === 1 ? towns[0] : null;
+}
+
 function finalizeCandidate(candidate) {
-  const latin = candidate.latin_name || null;
+  const shown = candidate.shown_name || null;
   const [first, ...within] = String(candidate.label || "").split(",");
   const out = {
-    label: latin && first.trim() === candidate.name ? [latin, ...within].join(",") : candidate.label,
+    label: shown && first.trim() === candidate.name ? [shown, ...within].join(",") : candidate.label,
     // The place's own primary name, for a short visible title only; never
     // identity or match evidence on its own.
-    ...(candidate.name ? { name: latin || candidate.name } : {}),
+    ...(candidate.name ? { name: shown || candidate.name } : {}),
     lat: candidate.lat,
     lng: candidate.lng,
     confidence: candidate.confidence,
@@ -780,6 +841,20 @@ function createNominatimPlaceResolver({
       }
       classified = classifyConfidences(raw, query, context);
     }
+    const province = provinceAlone(classified, query, context);
+    const left = timeoutMs - (now() - startedAt) - Math.max(0, nextSlot - now(), cooldownUntil - now());
+    if (province && left >= 50) {
+      const towns = await fetchJsonQueued(() => {
+        const url = new URL(providerUrl); url.searchParams.set("featureType", "city"); return url;
+      }, left);
+      // The province is an answer on its own. It is only not kept for later.
+      if (!towns.ok || !Array.isArray(towns.data)) return { ok: true, passing: true, candidates: classified.map(finalizeCandidate) };
+      const town = townOfProvince(mapSearchRows(towns.data), province, query);
+      if (town) {
+        classified = [{ ...town, confidence: "medium" },
+          ...classified.filter(({ osm_ref }) => osm_ref !== town.osm_ref).map((candidate) => ({ ...candidate, confidence: "low" }))];
+      }
+    }
     return { ok: validRows, candidates: classified.map(finalizeCandidate) };
   }
 
@@ -905,13 +980,12 @@ function createNominatimPlaceResolver({
     if (!endpointValid) return { status: 'unavailable', candidates: [] };
     const context = { language: normalizeLanguage(options.language), near: normalizeBias(options.near), purpose: options.purpose === "event_venue" ? "event_venue" : "place" };
     const queryIdentity = createHash("sha256").update(JSON.stringify([query.toLowerCase(), context.language, context.near, context.purpose])).digest("hex");
-    // Search-only revision: bypass verdicts that left out broad settlements.
-    // Keep the namespace and lookup/reverse keys so exact identity paths stay unchanged.
-    const key = `v10:${endpointIdentity}:${queryIdentity}`;
+    // v11: bypass verdicts that took the province for its city.
+    const key = `v11:${endpointIdentity}:${queryIdentity}`;
     const result = await cache.get(
       key,
       () => enqueueProviderTask(() => fetchAndMapQueued(query, context)),
-      { shouldStore: (value) => value && value.ok === true },
+      { shouldStore: (value) => value && value.ok === true && value.passing !== true },
     );
     return clone(fromProviderResult(result));
   };
@@ -942,8 +1016,8 @@ function createNominatimPlaceResolver({
     if (!parsed) return { status: "invalid" };
     if (!lookupEndpointValid || typeof fetcher !== "function") return { status: "unavailable" };
     const language = normalizeLanguage(context.language);
-    // v3 invalidates v2 successes/absence normalized before raw-coordinate checks.
-    const key = `lookup-v3:${lookupEndpointIdentity}:${parsed.lookupId}:${language || "default"}`;
+    // v4: a town is called by its everyday name, not its office's.
+    const key = `lookup-v4:${lookupEndpointIdentity}:${parsed.lookupId}:${language || "default"}`;
     const result = await cache.get(
       key,
       () => enqueueProviderTask(() => fetchRefQueued(parsed, language)),

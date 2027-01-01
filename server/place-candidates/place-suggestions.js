@@ -65,6 +65,26 @@ function mapFeature(feature,language=null) {
  return {title,context:qualifiers.join(' · '),query,kind:KINDS[layer],major:p.osm_key==='place'&&MAJOR_PLACES.includes(p.osm_value),established:isEstablished(p,layer),candidate};
 }
 
+// "Phra Nakhon Si Ayutthaya Province" and the city it is named after, which lies
+// in it. A day is spent in a city, so the city comes first and the province
+// stays just below. Only for a province whose own name holds the city's, word
+// for word, and that the city's own address names.
+const namesOf=choice=>[choice.title,...(choice.matchNames||[])].map(fold).filter(Boolean);
+function isNamedAfter(region,city) {
+ if(region.kind!=='region'||city.kind!=='settlement'||region.candidate.admin_context.country_code!==city.candidate.admin_context.country_code)return false;
+ const regionNames=namesOf(region),{county,region:state}=city.candidate.admin_context;
+ return [county,state].map(fold).some(name=>name&&regionNames.includes(name))&&
+  regionNames.some(name=>namesOf(city).some(own=>` ${name} `.includes(` ${own} `)));
+}
+function cityBeforeItsProvince(entries) {
+ const ordered=[...entries];
+ for(let at=0;at<ordered.length;at++) {
+  const city=ordered.findIndex((entry,index)=>index>at&&entry.tier===ordered[at].tier&&isNamedAfter(ordered[at].choice,entry.choice));
+  if(city>at)ordered.splice(at,0,...ordered.splice(city,1));
+ }
+ return ordered;
+}
+
 // Match tier before population: a huge prefix never displaces an exact place.
 // The optional register lookup is synchronous, never awaited on healthy answers.
 // `major` is the register's city for this exact query (see exactMajor): its row
@@ -80,7 +100,7 @@ function rankChoices(choices,query,populationFor,major) {
   return {choice,index,population,tier,own};
  });
  const borrowed=entries.some(entry=>entry.borrowed);
- return entries.sort((a,b)=>a.tier-b.tier||(borrowed?Number(b.own)-Number(a.own):0)||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index)
+ return cityBeforeItsProvince(entries.sort((a,b)=>a.tier-b.tier||(borrowed?Number(b.own)-Number(a.own):0)||(a.tier<2 ? b.population-a.population||Number(b.choice.major)-Number(a.choice.major) : 0)||a.index-b.index))
   .map(entry=>entry.choice).slice(0,VISIBLE_LIMIT);
 }
 
