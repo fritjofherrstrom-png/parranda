@@ -89,6 +89,22 @@ test("a heading never calls 19:50 afternoon", () => {
   assert.deepEqual(stopDayparts([stop("park"), stop("cafe")], null), ["", ""]);
 });
 
+test("dinner at six stands under the evening, and a stop without a daypart never repeats a heading", () => {
+  const day = (...parts) => parts.map((daypart) => stop("restaurant", daypart ? { daypart } : {}));
+  // Ko Lanta, 1 January 2027: a café put in where there was one table too many, and dinner at 18:00 under a second "Afternoon".
+  const lanta = day("midday", "midday", "afternoon", null, "afternoon");
+  assert.deepEqual(stopDayparts(lanta, { times: ["12:15", "12:50", "14:10", "15:10", "18:00"] }), ["midday", "midday", "afternoon", "afternoon", "evening"]);
+  assert.deepEqual(stopDayparts(lanta, null), ["midday", "midday", "afternoon", "afternoon", "afternoon"]);
+  // The day's own words stand until half past five.
+  assert.deepEqual(stopDayparts(day("midday", "afternoon", "afternoon"), { times: ["14:20", "15:30", "17:25"] }), ["midday", "afternoon", "afternoon"]);
+  assert.deepEqual(stopDayparts(day("midday", "afternoon", "afternoon"), { times: ["12:15", "15:30", "17:30"] }), ["midday", "afternoon", "evening"]);
+  // One the plan has no words for goes with the stop before it while its time allows, otherwise by the clock.
+  assert.deepEqual(stopDayparts(day("midday", null, "afternoon"), { times: ["12:00", "14:20", "15:10"] }), ["midday", "midday", "afternoon"]);
+  assert.deepEqual(stopDayparts(day(null, "afternoon"), { times: ["11:30", "15:00"] }), ["midday", "afternoon"]);
+  assert.deepEqual(stopDayparts(day("afternoon", null, "afternoon"), { times: [null, null, "15:00"] }), ["afternoon", "afternoon", "afternoon"]);
+  assert.deepEqual(stopDayparts(day(null, "afternoon"), null), ["", "afternoon"]);
+});
+
 test("a day is called an evening only when every place in it is planned for one", () => {
   const route = (...parts) => ({ main_stops: parts.map((daypart) => ({ daypart })) });
   assert.equal(routeIsEvening(route("evening", "evening")), true);
