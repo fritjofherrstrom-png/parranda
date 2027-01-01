@@ -82,6 +82,7 @@ test("collecting, then events, a filter, another day, an empty day and the way b
   assert.ok(titles(card(h)).includes("Event play") && titles(card(h)).includes("Event show"), "culture first, and varied");
   assert.match(card(h).textContent, /23:58/);
   assert.match(card(h).textContent, /The Hall · 1.2 km/);
+  assert.match([...card(h).querySelectorAll("span")].find((one) => one.textContent === "1.2 km").className, /whitespace-nowrap/, "the number keeps its unit beside it");
   assert.match(card(h).textContent, /running/);
   assert.doesNotMatch(card(h).textContent, /all day/i, "a missing clock is never a whole day");
   const link = card(h).querySelector("a");
