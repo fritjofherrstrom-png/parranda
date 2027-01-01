@@ -146,8 +146,11 @@ test('two dense clusters still require a safe walk between them', async () => {
     externalRecord('v2','Other viewpoint','viewpoint',50.001,10),
     externalRecord('f2','Other restaurant','restaurant',50.081,10)];
   const out = await geometryReplay(records);
-  assert.deepEqual(out.result.days,[]);
-  assert.ok(out.experiment.eligibility.blockers.includes('walking_leg_budget_exceeded'));
+  // Nobody is sent between the two. Since 1 Jan 2027 the day is made from the
+  // one where the traveller starts, where it used to be nothing at all.
+  const route = out.result.days[0]?.primary_route;
+  assert.deepEqual(route?.main_stops.map(stop=>stop.id).sort(),['v','v2']);
+  assert.ok(route.longest_leg_km<=6,`${route.longest_leg_km} km`);
 });
 
 test('recorded supply keeps source-backed pinned identities across the engine path', async () => {

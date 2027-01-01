@@ -2323,9 +2323,11 @@ async function composeAgnosticRouteViaEngine({
   // side of the break where the traveller is, and measured again. Each round
   // leaves places out, so the rounds are few. What is refused here stays
   // refused: a measured walk never gives way to an estimate, and a place the
-  // traveller holds on to is never left out.
+  // traveller holds on to is never left out. A distance the traveller asked for
+  // is its own answer and is not reinterpreted here.
   async function chooseWalkableFinal(original, refused) {
-    if (dayEdit || chosenEvents.length || activeLiveKeeps.length || !original.held || !isWalkTooLong(refused)) return original;
+    if (dayEdit || distanceMode !== 'no_limit' || chosenEvents.length || activeLiveKeeps.length ||
+        !original.held || !isWalkTooLong(refused)) return original;
     const { pins } = original.held;
     let { route } = original;
     let { candidates } = original.held;
