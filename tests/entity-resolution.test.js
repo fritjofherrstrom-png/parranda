@@ -163,6 +163,21 @@ test("category mismatch blocks a merge even when name + geo align", () => {
   assert.equal(v.reason, "category_mismatch");
 });
 
+test("a café named after a sight is not the sight, by name or by a shared id", () => {
+  const at = { lat: 43.3185, lng: 11.3315 };
+  const fountain = external({ id: "sight", label: "Fonte Gaia", type: "fountain", ...at, significance: { languages: 8, source: "wikipedia" } });
+  const cafe = external({ id: "cafe", label: "Caffè Fonte Gaia", type: "restaurant", ...at });
+  for (const [a, b] of [[fountain, cafe], [cafe, fountain], [{ ...fountain, wikidata: "Q7" }, { ...cafe, wikidata: "Q7" }]]) {
+    assert.equal(matchIdentity(a, b).reason, "sight_and_trade");
+  }
+  const { candidates } = resolveCandidateIdentity([cafe, fountain]);
+  assert.deepEqual(candidates.map(({ id, significance }) => [id, significance?.languages]).sort(), [["cafe", undefined], ["sight", 8]]);
+  assert.equal(matchIdentity({ ...fountain, evidence: [] }, { ...cafe, evidence: [] }).reason, "sight_and_trade");
+  // One building under two kinds of sight is still one place.
+  const palace = { ...fountain, label: "Palazzo Pubblico", type: "palace", evidence: [] };
+  assert.equal(matchIdentity(palace, { ...palace, id: "museum", type: "museum" }).same, true);
+});
+
 test("same distinctive name but far apart stays separate", () => {
   assert.equal(matchIdentity(curated(), external({ lat: 41.95 })).same, false);
 });

@@ -308,6 +308,19 @@ test("ways resolve coordinates from center", () => {
   assert.equal(record.type, "market");
 });
 
+test("a viewpoint with nothing but a name yields to one that says more, and stands where it is the only one", () => {
+  const view = (id, lat, tags) => ({ type: "node", id, lat, lon: 98.99, tags: { tourism: "viewpoint", ...tags } });
+  const names = (elements, options) => mapOverpassResponse({ elements }, 25, options).map(record => record.name).sort();
+  const firm = view(1, 18.795, { name: "Haulage firm", source: "survey", created_by: "editor", "check_date": "2019-09-23" });
+  assert.deepEqual(names([firm, view(2, 18.798, { name: "View tower", direction: "360" })]), ["View tower"]);
+  assert.deepEqual(names([firm, view(3, 18.83, { name: "Mountain view", ele: "900" })]), ["Haulage firm", "Mountain view"], "one 4 km away is no substitute");
+  assert.deepEqual(names([firm, view(3, 18.83, { name: "Mountain view", ele: "900" })], { origin: { lat: 18.84, lng: 98.99 } }), ["Mountain view"], "unless it is the nearer of the two");
+  assert.deepEqual(names([firm, view(4, 18.796, { name: "Another name" })]), ["Another name", "Haulage firm"]);
+  // Only viewpoints: a museum with nothing but a name is a museum all the same.
+  const museum = id => ({ type: "node", id, lat: 18.795, lon: 98.99, tags: { tourism: "museum", name: `Museum ${id}` } });
+  assert.deepEqual(names([museum(5), { ...museum(6), tags: { ...museum(6).tags, website: "https://museum.example" } }]), ["Museum 5", "Museum 6"]);
+});
+
 test("mapOverpassResponse dedupes by exact id and respects the limit", () => {
   const el = { type: "node", id: 9, lat: 1, lon: 1, tags: { name: "A", tourism: "viewpoint" } };
   const records = mapOverpassResponse({ elements: [el, el, { type: "node", id: 10, lat: 1, lon: 1, tags: { name: "B", amenity: "bar" } }] }, 25);

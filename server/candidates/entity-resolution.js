@@ -79,6 +79,15 @@ const CATEGORY_BUCKETS = {
   shop: "shopping", "vintage-shop": "shopping",
 };
 
+// A square, a fountain or a temple has no bucket above. It may be one place with
+// a museum or a castle of its name, never with the café named after it: that
+// would hand the café the fame of the sight ("Caffè Fonte Gaia", Siena).
+const STANDING_SIGHTS = new Set(["temple", "mosque", "synagogue", "palace", "theatre", "town-hall", "tower", "monument",
+  "fountain", "square", "lighthouse", "cemetery"]);
+const TRADES = new Set(["food", "bars", "shopping"]);
+const bucketOf = candidate => CATEGORY_BUCKETS[String(candidate.type || "").toLowerCase()] || null;
+const isSightAndTrade = (a, b) => STANDING_SIGHTS.has(String(a.type || "").toLowerCase()) && TRADES.has(bucketOf(b));
+
 function resolveCandidateIdentity(candidates, { now = null } = {}) {
   const input = Array.isArray(candidates) ? candidates : [];
   // Curated first so externals merge INTO curated, deterministically.
@@ -250,6 +259,8 @@ function matchIdentity(a, b) {
     return no("both_curated");
   }
 
+  if (isSightAndTrade(a, b) || isSightAndTrade(b, a)) return no("sight_and_trade");
+
   const wa = wikidataIdOf(a);
   const wb = wikidataIdOf(b);
   const dist = distanceM(a, b);
@@ -271,8 +282,8 @@ function matchIdentity(a, b) {
   if (wa && wb && wa !== wb) return no("conflicting_wikidata_ids");
 
   // Category compatibility gate.
-  const bucketA = CATEGORY_BUCKETS[String(a.type || "").toLowerCase()] || null;
-  const bucketB = CATEGORY_BUCKETS[String(b.type || "").toLowerCase()] || null;
+  const bucketA = bucketOf(a);
+  const bucketB = bucketOf(b);
   if (bucketA && bucketB && bucketA !== bucketB) {
     return no("category_mismatch", { bucket_a: bucketA, bucket_b: bucketB });
   }

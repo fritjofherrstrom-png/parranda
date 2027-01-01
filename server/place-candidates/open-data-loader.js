@@ -89,6 +89,8 @@ const DEFAULT_OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter";
 // (Overture), not a second Overpass mirror. Cross-source rescue is therefore
 // the primary robustness lever here; see composeOpenDataLoaders.
 const DEFAULT_OVERPASS_FALLBACKS = [];
+const MAX_QUEUED_ASKS = 4;
+const IDLE_MOMENT_MS = 50;
 // Overpass (like Nominatim, see place-resolver.js) rejects requests without an
 // identifying User-Agent with HTTP 406 — without this header every live call
 // fails closed and the loader silently returns [].
@@ -1233,6 +1235,28 @@ function createOpenDataLoader({
       if (answeredPasses.get(key) === holder) answeredPasses.delete(key);
     }
   }
+  // Another question to the same map servers, under the same gate and failover
+  // (place-significance.js asks for objects by identity). Null when none answers.
+  // The map a day is made from goes first: this waits until nothing is in
+  // flight, one at a time, and a long queue is not joined. The servers answer a
+  // client that asks too much at once with a refusal, and then the day has no map.
+  let asking = 0;
+  let previousAsk = Promise.resolve();
+  function askMap(query) {
+    if (asking >= MAX_QUEUED_ASKS) return Promise.resolve(null);
+    asking += 1;
+    const answer = previousAsk.then(async () => {
+      for (const targetEndpoint of resolvedEndpoints) {
+        if (gate.pausedReason(targetEndpoint) || !(await gate.whenIdle(targetEndpoint))) continue;
+        const attempt = await attemptOverpass(targetEndpoint, query);
+        if (attempt.ok) return attempt.payload;
+      }
+      return null;
+    }).finally(() => { asking -= 1; });
+    previousAsk = answer.catch(() => null);
+    return answer;
+  }
+
   const hasAnchor = (request) => Number.isFinite(request?.lat) && Number.isFinite(request?.lng);
   const readProgress = (anchor, request = {}) => {
     const merged = { ...request, ...anchor };
@@ -1247,6 +1271,7 @@ function createOpenDataLoader({
     };
     trackedLoader.readProgress = readProgress;
     trackedLoader.wholeDiscSlots = slots.view;
+    trackedLoader.askMap = askMap;
     return trackedLoader;
   }
 
@@ -1405,6 +1430,7 @@ function createOpenDataLoader({
   cachedLoader.readNeighbouring = readNeighbouring;
   // Read-only view of the whole-disc slots, for tests and diagnostics.
   cachedLoader.wholeDiscSlots = slots.view;
+  cachedLoader.askMap = askMap;
   return cachedLoader;
 }
 
@@ -1503,24 +1529,35 @@ function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_
 }
 
 function mapOverpassResponse(payload, limit, { origin = null, requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
-  return balanceMappedRecords(mapOsmPayload(payload), limit, origin, { requestedIntents, walkingTargetBand, availabilityWindow });
+  return balanceMappedRecords(mapOsmPayload(payload, origin), limit, origin, { requestedIntents, walkingTargetBand, availabilityWindow });
 }
 
 // Map + dedupe everything the source returned (already bounded by its plan),
 // preserving response order.
-function mapOsmPayload(payload) {
+function mapOsmPayload(payload, origin = null) {
   if (!payload || !Array.isArray(payload.elements)) return [];
   const mapped = [];
   const seenIds = new Set();
+  const nameOnly = new Set();
   for (const element of payload.elements) {
     const record = mapOsmElement(element);
     if (!record) continue;
     if (seenIds.has(record.id)) continue; // exact-id dedupe inside the loader
     seenIds.add(record.id);
     mapped.push(record);
+    if (record.type === "viewpoint" && !Object.keys(element.tags).some(key => !NAME_AND_BOOKKEEPING.test(key))) nameOnly.add(record);
   }
-  return mapped;
+  if (!nameOnly.size) return mapped;
+  // Anyone can call a spot a viewpoint, and a haulage firm in Chiang Mai is one
+  // on the map. Most that state nothing but a name are real, so they stand where
+  // they are the only ones; one near them, or nearer the start, that says more
+  // about itself goes before them.
+  const described = mapped.filter(record => record.type === "viewpoint" && !nameOnly.has(record));
+  return mapped.filter(record => !nameOnly.has(record) || !described.some(other =>
+    distanceKm(record, other) <= NAME_ONLY_YIELDS_KM || distanceKm(origin, other) < distanceKm(origin, record)));
 }
+const NAME_AND_BOOKKEEPING = /^(name|tourism|source(:.*)?|note|fixme|created_by|check_date(:.*)?|survey:date)$/i;
+const NAME_ONLY_YIELDS_KM = 2;
 
 function balanceMappedRecords(mapped, limit, origin, { requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
   const ranked = rankMappedRecords(mapped, origin, availabilityWindow);
@@ -1798,7 +1835,7 @@ function createOverpassGate({ now, maxWaitMs }) {
   const endpoints = new Map();
   const state = (endpoint) => {
     if (!endpoints.has(endpoint)) {
-      endpoints.set(endpoint, { pausedUntil: 0, reason: null, strikes: 0, active: 0, waiters: [] });
+      endpoints.set(endpoint, { pausedUntil: 0, reason: null, strikes: 0, active: 0, waiters: [], idle: [] });
     }
     return endpoints.get(endpoint);
   };
@@ -1835,7 +1872,26 @@ function createOverpassGate({ now, maxWaitMs }) {
         next.resolve(true);
       } else {
         entry.active = Math.max(0, entry.active - 1);
+        if (!entry.active) for (const settle of entry.idle.splice(0)) settle();
       }
+    },
+    // For a question that must never stand in the way of another: true once
+    // nothing has been in flight for a moment (a day's map may be read in two
+    // steps), false when that took longer than any query may.
+    async whenIdle(endpoint) {
+      const entry = state(endpoint);
+      const wait = (ms, register) => new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        register?.(() => { clearTimeout(timer); resolve(); });
+      });
+      for (const until = Date.now() + maxWaitMs; Date.now() < until;) {
+        if (entry.active) await wait(until - Date.now(), (settle) => entry.idle.push(settle));
+        else {
+          await wait(IDLE_MOMENT_MS);
+          if (!entry.active) return true;
+        }
+      }
+      return false;
     },
     observeSuccess(endpoint) {
       const entry = state(endpoint);
@@ -2245,12 +2301,17 @@ function resolveDefaultOpenDataLoader(env = process.env) {
     });
   }
 
+  // One gate for everything asked of the map's planet graph: its budget is per
+  // client, so a refusal to one question is a refusal to the next.
+  const mapGraphGate = createMapGraphGate();
+
   // Which of the places nearby people travel to see. Follows the Wikidata
   // switch (the same family of services) unless it is turned off by name.
   const significanceFlag = String(env?.PARRANDA_PLACE_SIGNIFICANCE || "").trim().toLowerCase();
   const significanceSource = wikiEnabled && !["disabled", "off", "false", "0"].includes(significanceFlag)
     ? createCachedPlaceSignificanceSource({
-        source: createPlaceSignificanceSource({ mapElement: mapOsmElement, lookup: require("./place-resolver").createSharedMapLookup({ env }) }),
+        source: createPlaceSignificanceSource({ mapElement: mapOsmElement, graphGate: mapGraphGate, askMap: osmLoader.askMap,
+          lookup: require("./place-resolver").createSharedMapLookup({ env }) }),
         attest: rows => attestPublicPlaceRecords(rows, "osm"),
         prepare: rows => require("../place-media/prepare").prepareSightMedia(rows),
         cache: createSourceCache({
@@ -2265,7 +2326,7 @@ function resolveDefaultOpenDataLoader(env = process.env) {
   // out. On with any of the sources above; PARRANDA_OSM_GRAPH=disabled turns it off.
   const graphFlag = String(env?.PARRANDA_OSM_GRAPH || "").trim().toLowerCase();
   const mapGraphSource = ["disabled", "off", "false", "0"].includes(graphFlag) ? null
-    : createMapGraphSource({ cache: createSourceCache({
+    : createMapGraphSource({ gate: mapGraphGate, cache: createSourceCache({
         namespace: OSM_GRAPH_CACHE_NAMESPACE,
         dir: env?.PARRANDA_CACHE_DIR || null,
         ttlMs: Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : undefined,
@@ -2286,12 +2347,14 @@ function resolveDefaultOpenDataLoader(env = process.env) {
 // The map's planet graph (osm-graph-source.js) under this loader's own rules:
 // the same tags an interest is answered by, the same mapping and balancing, and
 // its own provider gate, so a refusal there is obeyed the way Overpass's is.
-function createMapGraphSource({ cache = null, fetcher, now = () => Date.now(), timeoutMs } = {}) {
+const MAP_GRAPH_WAIT_MS = 9000;
+const createMapGraphGate = ({ now = () => Date.now(), maxWaitMs = MAP_GRAPH_WAIT_MS } = {}) => createOverpassGate({ now, maxWaitMs });
+function createMapGraphSource({ cache = null, fetcher, now = () => Date.now(), timeoutMs, gate = createMapGraphGate({ now, maxWaitMs: timeoutMs }) } = {}) {
   return createOsmGraphSource({
     ...(fetcher ? { fetcher } : {}), ...(timeoutMs ? { timeoutMs } : {}), cache,
-    gate: createOverpassGate({ now, maxWaitMs: timeoutMs || 9000 }),
+    gate,
     selectorsFor: intent => OSM_TAG_MAP.filter(({ type, tags }) => matchCandidateToIntent({ type, tags }, intent).level !== "none"),
-    toRecords: (elements, { origin, intents }) => balanceMappedRecords(mapOsmPayload({ elements }), DEFAULT_LIMIT, origin, { requestedIntents: intents }),
+    toRecords: (elements, { origin, intents }) => balanceMappedRecords(mapOsmPayload({ elements }, origin), DEFAULT_LIMIT, origin, { requestedIntents: intents }),
     attest: rows => attestPublicPlaceRecords(rows, "osm"),
   });
 }
@@ -2830,6 +2893,7 @@ module.exports = {
   resolveDefaultOpenDataLoader,
   composeOpenDataLoaders,
   createMapGraphSource,
+  createMapGraphGate,
   createOvertureBackgroundSource,
   budgetAwareRadiusKm,
   // exported for tests / introspection

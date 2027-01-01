@@ -11,6 +11,12 @@
  *   Wikidata   what each one is, and whether it still stands
  *   OSM        the map object that carries the same Wikidata identity
  *
+ * The map is asked through its planet graph, which gives each client a budget of
+ * query time, and when that is spent (or slow) through the map server itself, by
+ * the same identities. The lookup of the few objects Wikidata links to is the
+ * last way: in Siena it knows neither the cathedral nor the Campo, in Chiang Mai
+ * no temple (1 Jan 2027).
+ *
  * What it may claim, and nothing more:
  *   - `significance.languages` is a count of Wikipedia languages. It says a
  *     place is widely written about, never that it is good, open or worth it.
@@ -27,7 +33,7 @@
 
 const WIKIPEDIA_ENDPOINT = 'https://en.wikipedia.org/w/api.php';
 const WIKIDATA_QUERY_ENDPOINT = 'https://query.wikidata.org/sparql';
-const OSM_QUERY_ENDPOINT = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
+const OSM_QUERY_ENDPOINT = 'https://qlever.dev/api/osm-planet';
 const USER_AGENT = 'Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)';
 const SIGNIFICANCE_CACHE_NAMESPACE = 'place-significance-v3';
 const RADIUS_M = 2500;
@@ -41,6 +47,7 @@ const OUTPUT_LIMIT = 56;
 const CLOSE_BY_KM = 1;
 const MIN_LANGUAGES = 4;
 const STEP_TIMEOUT_MS = 9000;
+const SPARQL_JSON = 'application/sparql-results+json';
 const LOOKUP_LIMIT = 50;
 const MAX_LANGUAGES = 400;
 
@@ -100,7 +107,7 @@ const CLASS_KINDS = Object.entries({
   church: 'Q16970 Q2977 Q56242215 Q56242235 Q120560 Q317557 Q1088552 Q56395672 Q108325 Q44613 Q160742 Q1128397 Q163687',
   mosque: 'Q32815 Q1454820 Q71974',
   synagogue: 'Q34627',
-  temple: 'Q5393308 Q845945 Q44539 Q842402',
+  temple: 'Q5393308 Q845945 Q44539 Q842402 Q427287',
   garden: 'Q167346 Q1107656',
   park: 'Q22698 Q22746 Q194195',
   market: 'Q2080521 Q219760 Q330284',
@@ -276,6 +283,18 @@ function composeSights({ articles, entities, objects, mapElement, anchor = null 
   return withCloseBy(rows, OUTPUT_LIMIT, row => anchor !== null && kmBetween(anchor, row) <= CLOSE_BY_KM);
 }
 
+// The same question to the map server: objects near here that state one of these
+// identities. Wider than the articles' own circle, for a park or a wall.
+const IDENTITY_RADIUS_M = RADIUS_M + 500;
+const identityQuery = (ids, { lat, lng }) => '[out:json][timeout:9];' +
+  `nwr["wikidata"~"^(${ids.filter(isQid).join('|')})$"](around:${IDENTITY_RADIUS_M},${lat.toFixed(4)},${lng.toFixed(4)});out tags qt;`;
+function mapServerObjects(payload) {
+  return payload.elements.flatMap(element => {
+    const { type, id, tags } = element || {};
+    return ['node', 'way', 'relation'].includes(type) && Number.isInteger(id) && tags && typeof tags === 'object' ? [{ type, id, tags }] : [];
+  });
+}
+
 const values = ids => ids.map(id => `wd:${id}`).join(' ');
 const entityQuery = ids => `SELECT ?item ?class ?ended ?pt ?r ?w ?n WHERE { VALUES ?item { ${values(ids)} } ?item wdt:P31 ?class ; wdt:P625 ?pt . ` +
   'OPTIONAL { ?item wdt:P576 ?ended } OPTIONAL { ?item wdt:P402 ?r } OPTIONAL { ?item wdt:P10689 ?w } OPTIONAL { ?item wdt:P11693 ?n } }';
@@ -286,6 +305,11 @@ const mapQuery = ids => 'PREFIX key: <https://osm2rdf.cs.uni-freiburg.de/rdf/key
 function createPlaceSignificanceSource({
   fetcher = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null,
   mapElement,
+  // The planet graph's gate, shared with every other question to it: a refusal
+  // is obeyed for as long as the service says, whoever was refused.
+  graphGate = null,
+  // `async query → payload|null` through the loader's own map servers and gate.
+  askMap = null,
   // `async ids → rows|null` through the queue every other call to that service
   // waits in. Without it the fallback is not asked.
   lookup = null,
@@ -293,19 +317,28 @@ function createPlaceSignificanceSource({
   secondAskMs = 2500,
 } = {}) {
   if (typeof fetcher !== 'function' || typeof mapElement !== 'function') return null;
-  const read = async (endpoint, params, signal, accept = 'application/json') => {
+  const read = async (endpoint, params, signal, accept = 'application/json', gate = null) => {
+    if (gate && (gate.pausedReason(endpoint) || !(await gate.acquire(endpoint)))) return null;
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, stepTimeoutMs);
     try {
-      if (signal?.aborted) return null;
+      // The service may have asked for a pause while this waited for its turn.
+      if (signal?.aborted || gate?.pausedReason(endpoint)) return null;
       const response = await fetcher(`${endpoint}?${new URLSearchParams(params)}`, {
         headers: { 'User-Agent': USER_AGENT, Accept: accept }, signal: controller.signal });
       const body = response?.ok === true ? await response.json() : null;
+      if (response?.ok === true) gate?.observeSuccess(endpoint); else gate?.observeStatus(endpoint, response);
       // The article service reports many failures as an ordinary answer.
       return body?.error ? null : body;
-    } catch { return null; } finally {
+    } catch (error) {
+      if (!signal?.aborted) {
+        if (controller.signal.aborted) gate?.observeQueryTimeout(endpoint); else gate?.observeError(endpoint, error);
+      }
+      return null;
+    } finally {
+      gate?.release(endpoint);
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
     }
@@ -323,6 +356,28 @@ function createPlaceSignificanceSource({
     };
     const timer = setTimeout(() => { open += 1; ask().then(done); }, secondAskMs);
     ask().then(done);
+  });
+  // The map objects that state these identities, or null when nobody answered.
+  // The map server is asked as soon as the graph has refused, or is slow.
+  const identified = (ids, at, signal) => new Promise(resolve => {
+    let open = 1, asked = false;
+    const done = objects => {
+      open -= 1;
+      if (objects) { clearTimeout(timer); resolve(objects); return; }
+      askServer();
+      if (!open) resolve(null);
+    };
+    const askServer = () => {
+      clearTimeout(timer);
+      if (asked || typeof askMap !== 'function' || signal?.aborted) return;
+      asked = true;
+      open += 1;
+      Promise.resolve().then(() => askMap(identityQuery(ids, at))).catch(() => null)
+        .then(payload => done(Array.isArray(payload?.elements) ? mapServerObjects(payload) : null));
+    };
+    const timer = setTimeout(askServer, secondAskMs);
+    read(OSM_QUERY_ENDPOINT, { query: mapQuery(ids) }, signal, SPARQL_JSON, graphGate)
+      .then(graph => done(Array.isArray(graph?.results?.bindings) ? mapGraphObjects(graph) : null));
   });
   // Good enough for this day, but not the whole answer: never kept for long.
   const partial = rows => Object.defineProperty(rows, 'partial', { value: true });
@@ -348,17 +403,16 @@ function createPlaceSignificanceSource({
     const articles = mapArticles({ query: { pages } }, { lat, lng });
     const ids = [...articles.keys()];
     if (!ids.length) return whole ? [] : failed();
-    const sparql = 'application/sparql-results+json';
-    const [entityRows, graph] = await Promise.all([
-      read(WIKIDATA_QUERY_ENDPOINT, { format: 'json', query: entityQuery(ids) }, signal, sparql),
-      read(OSM_QUERY_ENDPOINT, { query: mapQuery(ids) }, signal, sparql),
+    const [entityRows, mapped] = await Promise.all([
+      read(WIKIDATA_QUERY_ENDPOINT, { format: 'json', query: entityQuery(ids) }, signal, SPARQL_JSON),
+      identified(ids, { lat, lng }, signal),
     ]);
     if (!entityRows) return failed();
     const entities = mapEntities(entityRows);
-    let objects = mapGraphObjects(graph);
-    if (!graph) {
-      // The map graph is one public service. Without it, ask the map's own
-      // lookup for the objects the entities point at; it answers the identity.
+    let objects = mapped;
+    if (!objects) {
+      // Neither way to the map answered. Ask its own lookup for the objects the
+      // entities point at; it answers the identity, for the few that do.
       const links = ids.flatMap(id => [...(entities.get(id)?.links || [])].slice(0, 1)).slice(0, LOOKUP_LIMIT);
       const looked = links.length && typeof lookup === 'function' ? await lookup(links, { signal }).catch(() => null) : null;
       if (!looked) return failed();
