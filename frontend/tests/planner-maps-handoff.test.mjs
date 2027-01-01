@@ -42,9 +42,9 @@ test('Planner presents consecutive parts and estimate copy, excluding display-on
   assert.equal(routeLinks[0].closest('ol'), routeLinks[1].closest('ol'), 'the parts are one ordered list');
   const first = new URL(routeLinks[0].href).searchParams;
   const last = new URL(routeLinks[1].href).searchParams;
-  assert.equal(first.get('origin'), '50,10');
+  assert.equal(first.get('origin'), 'Published stop 1, Testville');
   assert.equal(first.get('destination'), last.get('origin'));
-  assert.equal(last.get('destination'), '50.005,10');
+  assert.equal(last.get('destination'), 'Published stop 6, Testville');
   assert.ok(routeLinks.every(link => !decodeURIComponent(link.href).includes('10.001')));
   assert.match(h.text(), /Distances and walking times are estimates/);
   assert.match(h.text(), /Take them in order/);

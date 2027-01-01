@@ -47,7 +47,7 @@ test("nothing in the question can name a source or an address to read", async ()
   await ask({ read: async (input) => { asked = input; return { contract: "whats_on_v1" }; } }, QUESTION);
   assert.deepEqual(asked, QUESTION);
   const seen = [];
-  const whatsOn = createWhatsOn({ env: { PARRANDA_AGNOSTIC_EVENTS: "enabled" }, directory: { places: [] }, hostPauseMs: 0, fetcher: async (url) => { seen.push(new URL(url).hostname); return new Response(null, { status: 404 }); } });
+  const whatsOn = createWhatsOn({ env: { PARRANDA_AGNOSTIC_EVENTS: "enabled" }, clock: () => "2026-12-25T10:00:00Z", directory: { places: [] }, hostPauseMs: 0, fetcher: async (url) => { seen.push(new URL(url).hostname); return new Response(null, { status: 404 }); } });
   await whatsOn.read({ ...QUESTION, url: "https://evil.example.org/", directory: { places: [] }, sources: ["https://evil.example.org/"] });
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(seen.length > 0 && seen.every((host) => ["query.wikidata.org", "overpass-api.de"].includes(host)));
@@ -57,7 +57,7 @@ test("behind the public guard a caller asking for too many cities gets a 429 wit
   const before = process.env.PARRANDA_PUBLIC_GUARD;
   process.env.PARRANDA_PUBLIC_GUARD = "enabled";
   t.after(() => { if (before === undefined) delete process.env.PARRANDA_PUBLIC_GUARD; else process.env.PARRANDA_PUBLIC_GUARD = before; });
-  const whatsOn = createWhatsOn({ env: { PARRANDA_AGNOSTIC_EVENTS: "enabled" }, directory: { places: [] }, hostPauseMs: 0, fetcher: async () => new Response(null, { status: 404 }) });
+  const whatsOn = createWhatsOn({ env: { PARRANDA_AGNOSTIC_EVENTS: "enabled" }, clock: () => "2026-12-25T10:00:00Z", directory: { places: [] }, hostPauseMs: 0, fetcher: async () => new Response(null, { status: 404 }) });
   const server = buildApp({ whatsOn, eventSupply: null }).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));

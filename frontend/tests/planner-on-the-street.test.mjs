@@ -58,7 +58,7 @@ test("an opened stop leads with the walk there and keeps its place link", async 
   await h.click(h.rows()[1].querySelector("button"));
   const links = [...h.container.querySelectorAll('[role="group"][aria-label="Go there"] a')];
   assert.deepEqual(links.map((a) => a.textContent), ["Walk here", "Open in Maps"]);
-  assert.equal(destination(links[0]), "50.01,10");
+  assert.equal(destination(links[0]), "Beta museum, Road 2, Testville");
   assert.equal(new URL(links[0].href).searchParams.has("origin"), false);
   assert.match(links[1].href, /maps\/search/);
   assert.ok(links.every((a) => /min-h-11/.test(a.className)));
@@ -94,7 +94,7 @@ test("following, the next stop is a walk there and the times go on from it", asy
   const h = await planner(t, day(), { geolocation, visibilityState: "visible" });
   await h.click(h.button(/^Follow the day$/));
   const next = h.link(/^Next: Gamma garden · /);
-  assert.equal(destination(next), "50.02,10");
+  assert.equal(destination(next), "Gamma garden, Road 3, Testville");
   assert.match(next.className, /min-h-11/);
   await h.click(h.button(/Update times from now/));
   assert.deepEqual(h.times(), [null, null, "12:25", "13:25"], "the walk there counts");
@@ -110,7 +110,7 @@ test("a stop skipped today greys and leaves the times and the walk in Maps, on t
   assert.match(h.rows()[1].textContent, /Skipped today/);
   assert.equal(h.times()[1], null);
   const route = () => new URL(h.link(/Open route in Maps/).href).searchParams;
-  assert.equal(route().get("waypoints"), "50.02,10");
+  assert.equal(route().get("waypoints"), "Gamma garden, Road 3, Testville");
   assert.match(h.rows()[2].textContent, /Walk from Alpha park/);
   assert.equal(h.fetchMock.calls.length, calls, "no request");
   assert.deepEqual(h.readStorage(STREET_KEY).skipped, ["s1"]);
@@ -123,7 +123,7 @@ test("a skipped stop is still skipped after a reload, and comes back in one tap"
   await again.click(again.button(/^Put it back/));
   assert.doesNotMatch(again.rows()[1].textContent, /Skipped today/);
   assert.ok(again.times()[1]);
-  assert.equal(new URL(again.link(/Open route in Maps/).href).searchParams.get("waypoints"), "50.01,10|50.02,10");
+  assert.equal(new URL(again.link(/Open route in Maps/).href).searchParams.get("waypoints"), "Beta museum, Road 2, Testville|Gamma garden, Road 3, Testville");
   assert.equal(again.document.activeElement, again.rows()[1].querySelector("button"));
 });
 

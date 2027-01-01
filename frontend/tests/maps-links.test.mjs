@@ -129,6 +129,17 @@ test("ambiguous repeated names and unnamed stops keep their own coordinates", ()
   assert.deepEqual(points, ["13.7,100.5", "13.71,100.51", "13.72,100.52", "Gallery, Museum, Bangkok, Thailand"]);
 });
 
+test("a name without a town, an area or an address is never searched for on its own", () => {
+  const stops = [
+    { label: "Central Café", lat: 13.7, lng: 100.5 },
+    { label: "City Museum", area: "Dusit", lat: 13.71, lng: 100.51 },
+    { label: "Night Market", address: "Road 4", lat: 13.72, lng: 100.52 },
+  ];
+  assert.deepEqual(coordinatesInLink(mapsWalkingRouteUrl(stops)), ["13.7,100.5", "City Museum, Dusit", "Night Market, Road 4"]);
+  assert.equal(new URL(maps.mapsWalkToUrl(stops[0])).searchParams.get("destination"), "13.7,100.5");
+  assert.equal(new URL(maps.mapsWalkToUrl(stops[0], "Bangkok")).searchParams.get("destination"), "Central Café, Bangkok");
+});
+
 test("very long names cannot break a mobile Maps link or silently drop a stop", () => {
   const stops = Array.from({ length: 6 }, (_, index) => ({
     label: ("ก".repeat(220)) + index, lat: 7.6 + index / 100, lng: 99,
@@ -193,8 +204,8 @@ test("dayStops flattens districts in visit order, coordless stops included as-is
   assert.deepEqual(stops.map((s) => s.name), ["A", "B", "C"]);
   // End-to-end: the route URL is built from the flattened day.
   const u = new URL(mapsWalkingRouteUrl(stops));
-  assert.equal(u.searchParams.get("origin"), "A");
-  assert.equal(u.searchParams.get("destination"), "C");
+  assert.equal(u.searchParams.get("origin"), "1,1");
+  assert.equal(u.searchParams.get("destination"), "3,3");
 });
 
 test("primaryRouteStops reads the returned route, not contextual district candidates", () => {

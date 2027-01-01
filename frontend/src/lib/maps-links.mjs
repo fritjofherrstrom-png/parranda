@@ -68,6 +68,9 @@ function coordinateText(point) {
 function directionsQuery(stop, placeContext) {
   // The pipe is Google's separator for distinct waypoints, including after
   // URL decoding. A name containing one must still refer to just one stop.
+  // A name alone could be found in another city, so without an address, an
+  // area or a town the walk keeps the exact point.
+  if (!firstText(stop?.address, stop?.area, placeContext)) return null;
   return placeQuery(stop, placeContext)?.replace(/\s*\|\s*/g, ", ") || null;
 }
 
