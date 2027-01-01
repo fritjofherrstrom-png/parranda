@@ -36,11 +36,14 @@ const hostOf = (url) => new URL(url).hostname.replace(/^www\./, "");
 
 // ---- The checked calendars ------------------------------------------------
 
-function directoryCalendars(directory, point) {
+// A seller of tickets for a whole country counts in each of its towns, and last.
+function directoryCalendars(directory, point, country = null) {
   const places = (directory?.places || []).filter((place) => haversineKm(place, point) <= (place.radius_km || 15));
   places.sort((a, b) => haversineKm(a, point) - haversineKm(b, point));
   const seen = new Set();
-  return places.flatMap((place) => (place.calendars || []).map((calendar) => ({ ...calendar, language: place.language || null })))
+  const national = (directory?.countries || []).filter((entry) => country && entry.country === country);
+  const own = (entry, more) => (entry.calendars || []).map((calendar) => ({ ...calendar, ...more, language: entry.language || null }));
+  return [...places.flatMap((place) => own(place)), ...national.flatMap((entry) => own(entry, { wide: true }))]
     .filter(({ url }) => publicUrl(url) && !seen.has(url) && seen.add(url));
 }
 

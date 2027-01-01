@@ -9,6 +9,7 @@
  */
 
 const { feedsFor, readFeed } = require("./feeds");
+const { countryAround } = require("./large-towns");
 const { directoryCalendars, hostOf } = require("./sources");
 const { isRefusedHost } = require("./page-fetcher");
 const { addReading, sourceRow, touches } = require("./city-store");
@@ -300,7 +301,7 @@ function createCollector({ get, readPage, datedUrl, wikidata, venueMap, director
     // A site is read one way only: its open feed, else its checked calendar,
     // else what its start page leads to.
     const known = new Set(feeds.map((feed) => hostOf(feed.home)));
-    const calendars = directoryCalendars(directory, point).filter(({ url }) => !known.has(hostOf(url)));
+    const calendars = directoryCalendars(directory, point, city.country || countryAround(point)).filter(({ url }) => !known.has(hostOf(url)));
     for (const { url } of calendars) known.add(hostOf(url));
     for (const calendar of calendars) {
       city.language ||= calendar.language;

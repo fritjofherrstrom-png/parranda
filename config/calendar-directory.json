@@ -1276,12 +1276,89 @@
       "lat": 13.7563,
       "lng": 100.5018,
       "radius_km": 20,
-      "language": "en",
+      "language": "th",
       "calendars": [
         { "url": "https://bangkokartcity.org/", "label": "Bangkok Art City", "checked": "2026-12-25", "events": 6 },
         { "url": "https://www.qsncc.com/en/whats-on/event-calendar/", "label": "QSNCC", "checked": "2026-12-25", "events": 7 },
         { "url": "https://www.impact.co.th/", "label": "IMPACT", "checked": "2026-12-25", "events": 17 },
-        { "url": "https://www.rivercitybangkok.com/", "label": "River City Bangkok", "checked": "2026-12-25", "events": 5 }
+        { "url": "https://www.rivercitybangkok.com/", "label": "River City Bangkok", "checked": "2026-12-25", "events": 5 },
+        { "url": "https://www.bacc.or.th/whats-on", "label": "Bangkok Art and Culture Centre", "checked": "2027-01-01", "events": 10 },
+        { "url": "https://www.mocabangkok.com/temporary-exhibition/", "label": "MOCA Bangkok", "checked": "2027-01-01", "events": 2 },
+        { "url": "https://www.thailandphil.com/events/", "label": "Thailand Philharmonic Orchestra", "checked": "2027-01-01", "events": 3, "shows": "music" },
+        { "url": "https://rajadamnern.com/", "label": "Rajadamnern Stadium", "checked": "2027-01-01", "events": 3 },
+        { "url": "https://hoshilive.com/en/concerts/bangkok", "label": "Hoshi Bangkok", "checked": "2027-01-01", "events": 276, "shows": "music" }
+      ]
+    },
+    {
+      "name": "Chiang Mai",
+      "country": "TH",
+      "lat": 18.7883,
+      "lng": 98.9853,
+      "radius_km": 20,
+      "language": "th",
+      "calendars": [
+        { "url": "https://www.chiangmaicitylife.com/events/", "label": "Chiang Mai Citylife", "checked": "2027-01-01", "events": 10 },
+        { "url": "https://www.maiiam.com/", "label": "MAIIAM Contemporary Art Museum", "checked": "2027-01-01", "events": 3 },
+        { "url": "https://hoshilive.com/en/concerts/chiang-mai", "label": "Hoshi Chiang Mai", "checked": "2027-01-01", "events": 16, "shows": "music" },
+        { "url": "https://dailychiangmai.com/", "label": "Daily Chiang Mai", "checked": "2027-01-01", "events": 81 }
+      ]
+    },
+    {
+      "name": "Phuket",
+      "country": "TH",
+      "lat": 7.8804,
+      "lng": 98.3923,
+      "radius_km": 25,
+      "language": "th",
+      "calendars": [
+        { "url": "https://illuzionphuket.com/events/", "label": "Illuzion", "checked": "2027-01-01", "events": 5 },
+        { "url": "https://hoshilive.com/en/concerts/phuket", "label": "Hoshi Phuket", "checked": "2027-01-01", "events": 63, "shows": "music" }
+      ]
+    },
+    {
+      "name": "Pattaya",
+      "country": "TH",
+      "lat": 12.9236,
+      "lng": 100.8825,
+      "radius_km": 25,
+      "language": "th",
+      "calendars": [
+        { "url": "https://pattayathailand.net/events", "label": "Pattaya Thailand", "checked": "2027-01-01", "events": 177 },
+        { "url": "https://hoshilive.com/en/concerts/pattaya", "label": "Hoshi Pattaya", "checked": "2027-01-01", "events": 16, "shows": "music" }
+      ]
+    },
+    {
+      "name": "Ko Samui",
+      "country": "TH",
+      "lat": 9.512,
+      "lng": 100.0136,
+      "radius_km": 15,
+      "language": "th",
+      "calendars": [
+        { "url": "https://www.ark-bar.com/events/", "label": "ARKbar Beach Club", "checked": "2027-01-01", "events": 11 },
+        { "url": "https://hoshilive.com/en/concerts/koh-samui", "label": "Hoshi Koh Samui", "checked": "2027-01-01", "events": 3, "shows": "music" }
+      ]
+    },
+    {
+      "name": "Ko Pha-ngan",
+      "country": "TH",
+      "lat": 9.7319,
+      "lng": 100.0136,
+      "radius_km": 45,
+      "language": "th",
+      "calendars": [
+        { "url": "https://hoshilive.com/en/concerts/surat-thani", "label": "Hoshi Surat Thani", "checked": "2027-01-01", "events": 33, "wide": true, "shows": "music" }
+      ]
+    },
+    {
+      "name": "Ko Lanta",
+      "country": "TH",
+      "lat": 7.6244,
+      "lng": 99.0793,
+      "radius_km": 25,
+      "language": "th",
+      "calendars": [
+        { "url": "https://lanta.news/events", "label": "Lanta News", "checked": "2027-01-01", "events": 9 }
       ]
     },
     {
@@ -2346,6 +2423,16 @@
       "language": "sk",
       "calendars": [
         { "url": "https://snd.sk/program", "label": "Slovenské národné divadlo", "checked": "2026-12-25", "events": 9 }
+      ]
+    }
+  ],
+  "countries": [
+    {
+      "country": "TH",
+      "language": "th",
+      "calendars": [
+        { "url": "https://www.eventpop.me/c/upcoming", "label": "Eventpop", "checked": "2027-01-01", "events": 43 },
+        { "url": "https://hoshilive.com/en/concerts", "label": "Hoshi Thailand", "checked": "2027-01-01", "events": 84, "shows": "music" }
       ]
     }
   ]

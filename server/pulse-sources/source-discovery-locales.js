@@ -52,6 +52,7 @@ const COUNTRY_DISCOVERY_LOCALES = Object.freeze({
   si: locale("sl", ["dogodki", "koledar dogodkov", "bolšji sejem", "tržnica", "koncert"], ["znamenitosti", "izleti"], ["krajevni praznik", "prazniki"]),
   sk: locale("sk", ["podujatia", "kalendár podujatí", "blší trh", "trhy", "koncert"], ["pamiatky", "čo navštíviť"], ["hody", "sviatky"]),
   sm: locale("it", ["eventi", "calendario eventi", "mercatino", "mercato", "concerto"], ["cosa vedere", "luoghi da visitare"], ["festa di paese", "festività"]),
+  th: locale("th", ["งานอีเวนต์", "ปฏิทินกิจกรรม", "ตลาดนัด", "เทศกาล", "คอนเสิร์ต"], ["สถานที่ท่องเที่ยว", "ที่เที่ยว"], ["งานประเพณี", "งานท้องถิ่น"]),
   tr: locale("tr", ["etkinlikler", "etkinlik takvimi", "bit pazarı", "pazar", "konser"], ["gezilecek yerler", "yerel mekanlar"], ["yerel şenlikler", "resmi tatiller"]),
   ua: locale("uk", ["події", "афіша", "блошиний ринок", "ярмарок", "концерт"], ["пам'ятки", "що подивитися"], ["місцеві свята", "святкові дні"]),
   va: locale("it", ["eventi", "calendario eventi", "mercatino", "mercato", "concerto"], ["cosa vedere", "luoghi da visitare"], ["feste locali", "festività"]),

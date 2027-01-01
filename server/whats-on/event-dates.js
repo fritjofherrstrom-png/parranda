@@ -160,6 +160,28 @@ const OWN_WAYS = {
 OWN_WAYS.sk = OWN_WAYS.cs;
 OWN_WAYS.id = OWN_WAYS.ms = [[/(?<!\p{L})s\/?\.?d\.?(?=\s\d)/gu, "-"], [/(?<!\p{L})(?:pukul|jam)(?=\s*\d{1,2}(?:[.:]\d\d)?\s*(?:malam|mlm|petang|sore|pagi))/gu, ""],
   [/(?<!\p{L})(?:pukul|jam)(?=\s*\d)/gu, "kl"], [/(?<=\d\s*)(?:malam|mlm|petang|sore)(?!\p{L})/gu, "pm"], [/(?<=\d\s*)pagi(?!\p{L})/gu, "am"]];
+// Thai programmes commonly print the Buddhist Era, which is 543 years
+// ahead of the Gregorian calendar. Convert only a year declared as such
+// or attached to a month/date. Never turn a four-digit price into a date.
+const THAI_MONTHS = [
+  ["มกราคม", "ม\\.ค\\.?"], ["กุมภาพันธ์", "ก\\.พ\\.?"], ["มีนาคม", "มี\\.ค\\.?"],
+  ["เมษายน", "เม\\.ย\\.?"], ["พฤษภาคม", "พ\\.ค\\.?"], ["มิถุนายน", "มิ\\.ย\\.?"],
+  ["กรกฎาคม", "ก\\.ค\\.?"], ["สิงหาคม", "ส\\.ค\\.?"], ["กันยายน", "ก\\.ย\\.?"],
+  ["ตุลาคม", "ต\\.ค\\.?"], ["พฤศจิกายน", "พ\\.ย\\.?"], ["ธันวาคม", "ธ\\.ค\\.?"],
+];
+const EN_MONTHS = MONTHS.en.split("|").map(group => group.split(" ").at(-1).slice(0, 3));
+const THAI_WEEKDAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"];
+const thaiYear = year => Number(year) >= 2443 && Number(year) <= 2642 ? String(Number(year) - 543) : year;
+OWN_WAYS.th = [
+  [/[๐-๙]/gu, digit => String(digit.charCodeAt(0) - 0x0e50)],
+  ...THAI_MONTHS.map((forms, index) => [new RegExp(forms.join("|"), "gu"), EN_MONTHS[index]]),
+  ...THAI_WEEKDAYS.map((day, index) => [new RegExp("(?:วัน)?" + day + "(?:ที่)?", "gu"), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][index]]),
+  [/วันที่(?=\s*\d)/gu, ""],
+  [/พ\s*\.?\s*ศ\s*\.?\s*(2[456]\d{2})(?!\d)/gu, (_, year) => thaiYear(year)],
+  [/(\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+)(2[456]\d{2})(?!\d)/g, (_, prefix, year) => prefix + thaiYear(year)],
+  [/(\d{1,2}[./-]\d{1,2}[./-])(2[456]\d{2})(?!\d)/g, (_, prefix, year) => prefix + thaiYear(year)],
+  [/เวลา(?=\s*\d)/gu, "kl"],
+];
 function inOwnWays(text, languages) {
   for (const language of languages) for (const [way, known] of OWN_WAYS[language] || []) text = text.replace(way, (...said) => { const form = typeof known === "string" ? known : known(...said); return (form.length > said[0].length ? form.trim() : form).padEnd(said[0].length); });
   return text;
@@ -253,6 +275,7 @@ function monthComesFirst({ language, tags, text, timezone }) {
 // What the reader must know about the page: its languages, its zone and today's date.
 function dateContext({ language = null, pageLanguage = null, timezone = null, today, text = "" }) {
   const named = [pageLanguage, language].map(languageKey).filter(Boolean);
+  if (/[\u0e00-\u0e7f]{2}/u.test(String(text).slice(0, 200000)) && !named.includes("th")) named.push("th");
   const guessed = CJK_LANGUAGES.includes(named[0]) ? null : guessLanguage(text, named.slice(0, 1));
   // The month names on the page outrank a wrong lang attribute.
   const languages = [...new Set([guessed, ...named, "en"].filter(Boolean).flatMap(name => [name, ...(ALSO_READ[name] || [])]))];
@@ -272,7 +295,7 @@ const CLOCKS = [
   // 7-9 pm
   { kind: "shared_half", re: new RegExp(`${HM}\\s*-\\s*${HM}\\s*${HALF}`, "y") },
   // 午後7時30分, 19時半, PM7:30
-  { kind: "cjk", re: /(午前|午後|[ap]m)?\s*(\d{1,2})(?:時(?!間)(?:\s*(\d{1,2})分|(半))?|:(\d{2}))(?:\s*[-~]\s*(午前|午後|[ap]m)?\s*(\d{1,2})(?:時(?:\s*(\d{1,2})分|(半))?|:(\d{2})))?/y },
+  { kind: "cjk", re: new RegExp(`(午前|午後|[ap]m)?\\s*(\\d{1,2})(?:時(?!間)(?:\\s*(\\d{1,2})分|(半))?|:(\\d{2}))(?:${TO}(午前|午後|[ap]m)?\\s*(\\d{1,2})(?:時(?:\\s*(\\d{1,2})分|(半))?|:(\\d{2})))?`, "y") },
   // kl. 19, klo 18.30-20, ore 21, godz. 19
   { kind: "plain", re: new RegExp(`(?:klockan|klokken|klo|kl|ore|godz|godzina|saat|hora)(?![a-z])\\.?:?\\s*${HM}(?!\\d)(?:${TO}(?:kl\\.?\\s*)?${HM}(?![\\d.]))?`, "y") },
   // 20 Uhr, 20-22 Uhr, 20.00 uur, 19. uri
@@ -285,7 +308,10 @@ const CLOCKS = [
   // 19.30, only when it cannot be a day and month, and is not a price
   { kind: "dot", re: new RegExp(`(\\d{1,2})\\.(00|1[3-9]|[2-5]\\d)(?![\\d.])(?:\\s*-\\s*(\\d{1,2})(?:\\.(\\d{2}))?(?![\\d.]))?${NOT_PRICE}`, "y") },
 ];
-const DOORS = /(?:doors?(?: open)?|einlass|inslapp|dorr(?:arna)?(?: oppnar)?|dorene|dore|puertas|portes?|porte|portas|ovet|vrata|zaal open|開場|otwarcie drzwi)[\s:.(|]*$/;
+const DOORS = /(?:doors?(?: open)?|einlass|inslapp|dorr(?:arna)?(?: oppnar)?|dorene|dore|puertas|portes?|porte|portas|ovet|vrata|zaal open|開場|otwarcie drzwi)(?: at| from)?[\s:.(|]*$/;
+// "Register at the bar before 13:45" and "Bar open 9 am to 4 am" tell no beginning.
+const DEADLINE = /(?<!\p{L})(?:regist(?:er|ration)|sign(?:ing)?[- ]?up|book(?:ing)?|rsvp|check[- ]?in|entry|entries|anmal(?:an|ning)?|anmeldung|inscriptions?|inscripcion(?:es)?)(?: \p{L}+){0,3} (?:by|before|closes?(?: at)?|senast(?: kl\.?)?|bis|avant|antes de)[\s:.(|]*$/u;
+const HOUSE_OPEN = /(?<!\p{L})(?:bar|pub|club|restaurant|kitchen|cafe|shop|store|gym|reception|venue)(?: is)? opens?(?: daily)?(?: from)?[\s:.(|]*$/u;
 const LENGTH = /(?:duree|duration|duracion|duracao|durata|dauer|speltid|langd|varighet|running time)[\s:.(|]*$/;
 
 function clockValue(hour, minute, half) {
@@ -323,7 +349,7 @@ function clockAt(text, at) {
     const match = re.exec(text);
     const [time, end] = match ? clockFrom(kind, match) : [];
     if (!time || kind === "dot" && /(?:€|£|\$|kr|eur|sek)\s*$/.test(before) || kind === "hours" && LENGTH.test(before)) continue;
-    return { type: "clock", time, endTime: end, doors: DOORS.test(before), length: match[0].trimEnd().length };
+    return { type: "clock", time, endTime: end, doors: DOORS.test(before) || DEADLINE.test(text.slice(Math.max(0, at - 60), at)) || Boolean(end) && HOUSE_OPEN.test(text.slice(Math.max(0, at - 60), at)), length: match[0].trimEnd().length };
   }
   return null;
 }
@@ -344,7 +370,8 @@ function numericDate(first, second, year, { dotted, strong }, context) {
 function numberToken(text, at, context) {
   const rest = text.slice(at, at + 40);
   const inNumber = /\d[.:]$/.test(text.slice(Math.max(0, at - 2), at));
-  let m = rest.match(/^(20\d\d)-(\d\d)-(\d\d)(?!\d)(?:[t ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?)?/)
+  // The hour in "2027-01-01 17:00" is printed for people; one with a zone, or midnight sharp, is a machine's.
+  let m = rest.match(/^(20\d\d)-(\d\d)-(\d\d)(?!\d)(?:t\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?| \d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)| 00:00(?::00)?(?!\d))?/)
     || rest.match(/^(20\d\d)\s?[./]\s?(\d{1,2})\s?[./]\s?(\d{1,2})(?!\d)/);
   if (m && isDayMonth(+m[3], +m[2])) return { type: "date", day: +m[3], month: +m[2], year: +m[1], length: m[0].length };
   // 2026. gada, 2026 г., and in Lithuanian 2026 m.
@@ -358,9 +385,10 @@ function numberToken(text, at, context) {
   if (m) return { type: "day", day: +m[1], length: m[0].length };
   // 15.01.2027, 15. 1. 2027, 15/01/2027, 15-01-2027, 15.01.27 (but not "15.1. 20 Uhr")
   m = rest.match(/^(\d{1,2})(\s?[./]\s?)(\d{1,2})\s?[./]\s?(20\d\d)(?!\d)/) || rest.match(/^(\d{1,2})(-)(\d{1,2})-(20\d\d)(?!\d)/)
+    || context.languages.includes("th") && rest.match(/^(\d{1,2})([./-])(\d{1,2})[./-](19\d\d)(?!\d)/)
     || rest.match(/^(\d{1,2})([./])(\d{1,2})[./]([2-3]\d)(?![\d:.]|\s?(?:uhr|h\b))/);
   if (m) {
-    const token = numericDate(+m[1], +m[3], +m[4] % 100 + 2000, { dotted: m[2].includes("."), strong: true }, context);
+    const token = numericDate(+m[1], +m[3], m[4].length === 4 ? +m[4] : +m[4] + 2000, { dotted: m[2].includes("."), strong: true }, context);
     if (token) return { ...token, length: m[0].length };
   }
   m = rest.match(/^(\d{1,2})\s?\.\s?(\d{1,2})\.(?!\d)/);
@@ -373,7 +401,7 @@ function numberToken(text, at, context) {
   // "12+" is an age.
   m = rest.match(/^\d{1,2}\+(?!\d)/);
   if (m) return { type: "word", length: m[0].length };
-  m = rest.match(/^(20\d\d)(?!\d)/);
+  m = rest.match(/^(20\d\d)(?!\d)/) || context.languages.includes("th") && rest.match(/^(19\d\d)(?!\d)/);
   if (m) return { type: "year", year: +m[1], length: 4 };
   m = rest.match(/^(\d{1,2})(?!\d)(?:(?:\s?(?:st|nd|rd|th|er|re|eme)|[eoa°])(?![\p{L}\d]))?/u);
   if (m && !inNumber && +m[1] >= 1 && +m[1] <= 31) return { type: "day", day: +m[1], length: m[0].length };

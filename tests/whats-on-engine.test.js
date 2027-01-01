@@ -757,3 +757,26 @@ test("the same room name outside the checked programme gives no location", async
     assert.deepEqual(answer.events.map(e => e.plan_id), calendar.wide ? [] : [null]);
   }
 });
+
+test("a seller for a whole country counts where it says that its event is, and only there", async () => {
+  const url = "https://tickets.example/all", told = (title, extra) => event(title, { ...extra, url: `https://tickets.example/e/${title.replace(/ /g, "-")}` });
+  const pages = { [url]: page({ events: [
+    told("Songs in the park", { venue: "Folkparken", address: "Folkparken, Ystad, Schweden" }), told("Far away", { address: "Stora Arenan, Stockholm, Sverige" }),
+    told("Over the sound", { address: "Royal Arena, Copenhagen, Denmark" }), told("Unplaced"), told("A town nobody knows", { address: "Lilla Huset, Obekantby, Sverige" }),
+    told("Winter Festival Y-stad"), told("Winter Festival Ystad"), told("Evening play", { venue: "Ystad · Lilla Teatern" }), told("Other play", { venue: "Stockholm · Stora Teatern" }),
+  ] }) };
+  const state = world({ pages, directory: { places: [], countries: [{ country: "SE", language: "sv", calendars: [{ label: "Tickets", url }] }] } });
+  const answer = await state.settled();
+  assert.deepEqual(answer.events.map(({ title, venue }) => [title, venue]).sort(), [["Evening play", "Lilla Teatern"], ["Songs in the park", "Folkparken"], ["Winter Festival Ystad", null]]);
+});
+
+test("a map pin left where the page's template put it sends nobody across the world", async () => {
+  const url = "https://town.example.org/calendar", pins = { Harbour: [55.4301, 13.8202], Template: [40.7128, -74.006] };
+  const listed = Object.keys(pins).map((title) => event(title, { venue: `${title} House`, url: `https://town.example.org/e/${title}` }));
+  const pages = { [url]: page({ events: listed }), ...Object.fromEntries(listed.map(({ url: own }) => [own, page({})])) };
+  const facts = { listed: [], days: [{ date: "2026-12-27", time: null, end_time: null }], ranges: [], over: [], clocks: [], weekly: {}, place: null, address: null, state: null, length: 900, shown: [] };
+  const state = world({ pages, directory: directory(url), readOwnPage: ({ url: own }) => ({ ...facts, names: [own.split("/").at(-1)], shown: [own.split("/").at(-1)], spot: pins[own.split("/").at(-1)] || null }) });
+  let answer = await state.settled();
+  for (let turn = 0; turn < 20 && !answer.events.some(({ lat }) => lat !== null); turn += 1) { await state.quiet(); answer = await state.settled(); }
+  assert.deepEqual(answer.events.map(({ title, lat }) => [title, lat]).sort(), [["Harbour", 55.4301], ["Template", null]]);
+});
