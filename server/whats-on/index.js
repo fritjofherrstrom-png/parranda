@@ -91,6 +91,7 @@ function asList(source) {
 const SMALL_PLACE = 20_000;
 const SAME_TOWN_KM = 10;
 const SAME_SPOT_KM = 0.3;
+const STRAY_PIN_KM = 300;
 const PERMANENT_DAYS = 550;
 const KEPT_ANSWERS = 32;
 const DIRECTORY_FILE = path.join(__dirname, "..", "..", "config", "calendar-directory.json");
@@ -349,6 +350,13 @@ function createWhatsOn({
     return { point: found };
   }
 
+  // A town's own list does not send anyone across the country: such a pin is the
+  // example that came with the page's map.
+  function withoutStrayPin(facts, source, area) {
+    if (!facts?.spot || source.wide || haversineKm({ lat: facts.spot[0], lng: facts.spot[1] }, area.point) <= STRAY_PIN_KM) return facts;
+    return { ...facts, spot: null };
+  }
+
   function lastsTooLong(event) {
     return !event.dates && event.ends_on && daysBetween(event.starts_on, event.ends_on) > PERMANENT_DAYS;
   }
@@ -453,7 +461,7 @@ function createWhatsOn({
         if (listed.ends_on && !printed.time && nameKey(said.title) === nameKey(source.label)) continue;
         if (!touches(printed, query.from, query.to) || (printed.ends_on || printed.dates?.at(-1) || printed.starts_on) < today || lastsTooLong(printed)) continue;
         const page = city.pages?.[pageOf(listed.url)];
-        const own = withOwnPage(printed, page?.facts, { category: page?.facts ? categoryOf({ ...printed, running: Boolean(printed.ends_on) }, source.shows) : null });
+        const own = withOwnPage(printed, withoutStrayPin(page?.facts, source, area), { category: page?.facts ? categoryOf({ ...printed, running: Boolean(printed.ends_on) }, source.shows) : null });
         // What one page calls off is off in every list that still has it.
         const off = !own.event || listed.cancelled || ["moved", "called_off"].includes(said.state);
         const event = own.event || printed;

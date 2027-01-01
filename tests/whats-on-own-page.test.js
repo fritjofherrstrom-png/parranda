@@ -63,6 +63,7 @@ test("directions on an event's own page lead to its door, unless they lead to se
   const placed = on(`<div><p>Mango House, Old Town</p>${link("7.5288", "99.087")}</div>`);
   assert.deepEqual([placed.lat, placed.lng, placed.venue, placed.address], [7.5288, 99.087, "Mango House", "Old Town"]);
   assert.equal(on(`<div>${link("7.5288", "99.087")}</div><div>${link("7.6011", "99.041")}</div>`).lat, null, "two houses");
+  assert.equal(on(link("0.000000", "0.000000")).lat, null, "a map that nobody has set");
   assert.equal(on(`<footer><p>The office</p>${link("7.5288", "99.087")}</footer>`).lat, null, "the site's own office");
   assert.equal(on(`<a href="https://www.google.com/maps/search/?api=1&amp;query=Mango+House">Map</a>`).lat, null);
   assert.equal(on(`<a href="https://www.google.com/maps/place/Mango/@7.5288,99.087,17z/">Map</a>`).lat, 7.5288);

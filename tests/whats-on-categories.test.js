@@ -87,3 +87,11 @@ test("Thai words tell the kind, and a bar's own night for adults stands last", (
   assert.equal(isUsable({ title: "Go-Go Swing Live", categories: ["Music"] }), true);
   assert.equal(isUsable({ title: "Your plan for the year", address: "Online Event" }), false);
 });
+
+test("what is on goes before the name of the house it is on in", () => {
+  const expected = {
+    "Killer Pool at N4STY Music Lounge": "sport", "World Darts Championship at Corner Bar": "sport", "Golf Day at Crystal Bay": "sport", "Live Reggae Saturday at Trench Town": "music",
+    "Thursday Beach BBQ at Koala Bar": "food", "New Year's Day Buffet at Duangtawan": "food", "Pub Crawl: Four Venues": "nightlife", "Late Night at the Jazz Club": "music", "Golfo di Napoli": "other", "Meet me @ Kulturhuset": "other",
+  };
+  for (const [title, category] of Object.entries(expected)) assert.equal(categoryOf({ title }), category, title);
+});

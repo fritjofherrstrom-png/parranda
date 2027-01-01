@@ -572,3 +572,9 @@ test("an age set against a name leaves it, a list's own heading is no event, and
   assert.equal(placed("12 High Street, York, England"), null);
   assert.equal(placed("Storgatan, Ystad, Sverige"), null);
 });
+
+test("the kind and the house may share a line, as long as the first is a kind", () => {
+  const card = (at, name, line) => `<article><h2><a href="/e/${at}">${name}</a></h2><p>${line}</p><p>2026-12-${28 + at} 17:30</p></article>`;
+  const { events } = read(html(card(0, "New Year Buffet", "Food &amp; drink · Hotel Nimman") + card(1, "Open Mic", "Community · Attika Studio, 63 Tha Phae Road") + card(2, "Quiet Evening", "Anna Berg · Karl Lind")));
+  assert.deepEqual(events.map(({ venue, time, categories }) => [venue, time, categories]), [["Hotel Nimman", "17:30", ["Food & drink"]], ["Attika Studio, 63 Tha Phae Road", "17:30", ["Community"]], [null, "17:30", []]]);
+});

@@ -295,7 +295,7 @@ const CLOCKS = [
   // 7-9 pm
   { kind: "shared_half", re: new RegExp(`${HM}\\s*-\\s*${HM}\\s*${HALF}`, "y") },
   // 午後7時30分, 19時半, PM7:30
-  { kind: "cjk", re: /(午前|午後|[ap]m)?\s*(\d{1,2})(?:時(?!間)(?:\s*(\d{1,2})分|(半))?|:(\d{2}))(?:\s*[-~]\s*(午前|午後|[ap]m)?\s*(\d{1,2})(?:時(?:\s*(\d{1,2})分|(半))?|:(\d{2})))?/y },
+  { kind: "cjk", re: new RegExp(`(午前|午後|[ap]m)?\\s*(\\d{1,2})(?:時(?!間)(?:\\s*(\\d{1,2})分|(半))?|:(\\d{2}))(?:${TO}(午前|午後|[ap]m)?\\s*(\\d{1,2})(?:時(?:\\s*(\\d{1,2})分|(半))?|:(\\d{2})))?`, "y") },
   // kl. 19, klo 18.30-20, ore 21, godz. 19
   { kind: "plain", re: new RegExp(`(?:klockan|klokken|klo|kl|ore|godz|godzina|saat|hora)(?![a-z])\\.?:?\\s*${HM}(?!\\d)(?:${TO}(?:kl\\.?\\s*)?${HM}(?![\\d.]))?`, "y") },
   // 20 Uhr, 20-22 Uhr, 20.00 uur, 19. uri
@@ -308,7 +308,10 @@ const CLOCKS = [
   // 19.30, only when it cannot be a day and month, and is not a price
   { kind: "dot", re: new RegExp(`(\\d{1,2})\\.(00|1[3-9]|[2-5]\\d)(?![\\d.])(?:\\s*-\\s*(\\d{1,2})(?:\\.(\\d{2}))?(?![\\d.]))?${NOT_PRICE}`, "y") },
 ];
-const DOORS = /(?:doors?(?: open)?|einlass|inslapp|dorr(?:arna)?(?: oppnar)?|dorene|dore|puertas|portes?|porte|portas|ovet|vrata|zaal open|開場|otwarcie drzwi)[\s:.(|]*$/;
+const DOORS = /(?:doors?(?: open)?|einlass|inslapp|dorr(?:arna)?(?: oppnar)?|dorene|dore|puertas|portes?|porte|portas|ovet|vrata|zaal open|開場|otwarcie drzwi)(?: at| from)?[\s:.(|]*$/;
+// "Register at the bar before 13:45" and "Bar open 9 am to 4 am" tell no beginning.
+const DEADLINE = /(?<!\p{L})(?:regist(?:er|ration)|sign(?:ing)?[- ]?up|book(?:ing)?|rsvp|check[- ]?in|entry|entries|anmal(?:an|ning)?|anmeldung|inscriptions?|inscripcion(?:es)?)(?: \p{L}+){0,3} (?:by|before|closes?(?: at)?|senast(?: kl\.?)?|bis|avant|antes de)[\s:.(|]*$/u;
+const HOUSE_OPEN = /(?<!\p{L})(?:bar|pub|club|restaurant|kitchen|cafe|shop|store|gym|reception|venue)(?: is)? opens?(?: daily)?(?: from)?[\s:.(|]*$/u;
 const LENGTH = /(?:duree|duration|duracion|duracao|durata|dauer|speltid|langd|varighet|running time)[\s:.(|]*$/;
 
 function clockValue(hour, minute, half) {
@@ -346,7 +349,7 @@ function clockAt(text, at) {
     const match = re.exec(text);
     const [time, end] = match ? clockFrom(kind, match) : [];
     if (!time || kind === "dot" && /(?:€|£|\$|kr|eur|sek)\s*$/.test(before) || kind === "hours" && LENGTH.test(before)) continue;
-    return { type: "clock", time, endTime: end, doors: DOORS.test(before), length: match[0].trimEnd().length };
+    return { type: "clock", time, endTime: end, doors: DOORS.test(before) || DEADLINE.test(text.slice(Math.max(0, at - 60), at)) || Boolean(end) && HOUSE_OPEN.test(text.slice(Math.max(0, at - 60), at)), length: match[0].trimEnd().length };
   }
   return null;
 }
@@ -367,7 +370,8 @@ function numericDate(first, second, year, { dotted, strong }, context) {
 function numberToken(text, at, context) {
   const rest = text.slice(at, at + 40);
   const inNumber = /\d[.:]$/.test(text.slice(Math.max(0, at - 2), at));
-  let m = rest.match(/^(20\d\d)-(\d\d)-(\d\d)(?!\d)(?:[t ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?)?/)
+  // The hour in "2027-01-01 17:00" is printed for people; one with a zone, or midnight sharp, is a machine's.
+  let m = rest.match(/^(20\d\d)-(\d\d)-(\d\d)(?!\d)(?:t\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?| \d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)| 00:00(?::00)?(?!\d))?/)
     || rest.match(/^(20\d\d)\s?[./]\s?(\d{1,2})\s?[./]\s?(\d{1,2})(?!\d)/);
   if (m && isDayMonth(+m[3], +m[2])) return { type: "date", day: +m[3], month: +m[2], year: +m[1], length: m[0].length };
   // 2026. gada, 2026 г., and in Lithuanian 2026 m.

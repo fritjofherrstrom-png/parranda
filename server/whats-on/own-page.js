@@ -109,7 +109,8 @@ function pointInLink(href) {
   try { text = decodeURIComponent(href); } catch { /* An address with a loose % is read as it stands. */ }
   const found = MAP_POINTS.map((pattern) => pattern.exec(text)).find(Boolean);
   const lat = Number(found?.[1]), lng = Number(found?.[2]);
-  return found && Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+  // 0.000000,0.000000 is a map that nobody has set.
+  return found && Math.abs(lat) <= 85 && Math.abs(lng) <= 180 && Math.abs(lat) + Math.abs(lng) > 0.01 ? [lat, lng] : null;
 }
 
 /** "Get directions" on the page of one event leads to its door: { at, name }, or null when the page points at several. */

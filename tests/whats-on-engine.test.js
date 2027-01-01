@@ -769,3 +769,14 @@ test("a seller for a whole country counts where it says that its event is, and o
   const answer = await state.settled();
   assert.deepEqual(answer.events.map(({ title, venue }) => [title, venue]).sort(), [["Evening play", "Lilla Teatern"], ["Songs in the park", "Folkparken"], ["Winter Festival Ystad", null]]);
 });
+
+test("a map pin left where the page's template put it sends nobody across the world", async () => {
+  const url = "https://town.example.org/calendar", pins = { Harbour: [55.4301, 13.8202], Template: [40.7128, -74.006] };
+  const listed = Object.keys(pins).map((title) => event(title, { venue: `${title} House`, url: `https://town.example.org/e/${title}` }));
+  const pages = { [url]: page({ events: listed }), ...Object.fromEntries(listed.map(({ url: own }) => [own, page({})])) };
+  const facts = { listed: [], days: [{ date: "2026-12-27", time: null, end_time: null }], ranges: [], over: [], clocks: [], weekly: {}, place: null, address: null, state: null, length: 900, shown: [] };
+  const state = world({ pages, directory: directory(url), readOwnPage: ({ url: own }) => ({ ...facts, names: [own.split("/").at(-1)], shown: [own.split("/").at(-1)], spot: pins[own.split("/").at(-1)] || null }) });
+  let answer = await state.settled();
+  for (let turn = 0; turn < 20 && !answer.events.some(({ lat }) => lat !== null); turn += 1) { await state.quiet(); answer = await state.settled(); }
+  assert.deepEqual(answer.events.map(({ title, lat }) => [title, lat]).sort(), [["Harbour", 55.4301], ["Template", null]]);
+});

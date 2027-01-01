@@ -290,3 +290,23 @@ test("a borrowed month name does not turn a German page into a Slovak one", () =
   assert.equal(context.languages[0], "de");
   assert.equal(short(readDateText("So 14. Februar 2027", context)), "2027-02-14");
 });
+
+test("the hour printed after a year-first date counts, a machine's stamp does not", () => {
+  const context = dateContext({ language: "en", timezone: "Asia/Bangkok", today: "2026-12-26", text: "" });
+  const said = (text) => { const { starts_on: day, dates, time } = readDateText(text, context); return [day, dates, time]; };
+  assert.deepEqual(said("2027-01-01 17:00"), ["2027-01-01", null, "17:00"]);
+  assert.deepEqual(said("2027-01-01 17:30:00"), ["2027-01-01", null, "17:30"]);
+  assert.deepEqual(said("2026-12-27 13:30; 2027-01-01 13:30"), ["2026-12-27", ["2026-12-27", "2027-01-01"], "13:30"]);
+  for (const stamp of ["2027-01-01 00:00", "2027-01-01 00:00:00", "2027-01-01T17:00:00Z", "2027-01-01 17:00+00:00"]) assert.deepEqual(said(stamp), ["2027-01-01", null, null], stamp);
+});
+
+test("the last hour to sign up and the hours of the bar are no beginning", () => {
+  const context = dateContext({ language: "en", timezone: "Asia/Bangkok", today: "2026-12-26", text: "" });
+  const begins = (text) => findClocks(text, context).filter(({ doors }) => !doors).map(({ time }) => time);
+  for (const text of ["Register by 13:45", "300 baht a player. Register at the bar before 13:45.", "Bar open 9 am to 4 am", "The kitchen is open daily from 11:00 to 22:00", "Doors open at 7 pm", "Free entry before 23:00", "Anmälan senast kl. 18:00"]) assert.deepEqual(begins(text), [], text);
+  for (const span of ["16:00 to 22:30", "16:00 until 22:30", "16:00 bis 22:30", "16:00 à 22:30", "16:00 – 22:30"]) assert.deepEqual(findClocks(span, context).map(({ time, endTime }) => [time, endTime]), [["16:00", "22:30"]], span);
+  assert.deepEqual(begins("Register at 13:30"), ["13:30"]);
+  assert.deepEqual(begins("Open bar 20:00 to 23:00"), ["20:00"]);
+  assert.deepEqual(begins("The market is open 10:00 to 16:00"), ["10:00"]);
+  assert.deepEqual(begins("Doors open at 7 pm, show 8 pm"), ["20:00"]);
+});

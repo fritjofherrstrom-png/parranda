@@ -1041,6 +1041,10 @@ const PERSON_PATH = /\/(?:acts?|kuenstler(?:innen)?|kunstler(?:innen)?|artists?|
 const isPerson = path => PERSON_PATH.test(fold(path));
 const isNews = path => (NEWS_PATH.test(path) || /\/20\d\d\/\d\d(?:\/\d\d)?\//.test(path)) && !EVENT_PATH.test(path);
 
+const KIND_THEN_HOUSE = /^(\p{L}[\p{L}&/, ]{2,28}?)\s+·\s+(.{3,120})$/u;
+const KINDS = /^(?:arts?|culture|community|workshops?|wellness|outdoors|heritage|gallery|bars|kultur|cultura|culture et loisirs|comunidad)$/;
+const isKind = text => KINDS.test(fold(text)) || categoryOf({ title: text }) !== "other";
+
 function cardFacts(page, member, context) {
   const { card, element } = member;
   const blocks = blocksOf(page, card.from, member.stop || card.to, card).filter(block => block.at < element.from || block.at >= element.to);
@@ -1061,11 +1065,14 @@ function cardFacts(page, member, context) {
     const at = blocks.findIndex(block => { const label = fold(block.text).match(VENUE_LABEL); return label && (/[::]\s*$/.test(label[0]) || label[0].trim().length === block.text.length && blocks[blocks.indexOf(block) + 1]?.text.length < 100); });
     if (at >= 0) venue = blocks[at].text.slice(fold(blocks[at].text).match(VENUE_LABEL)[0].length) || blocks[at + 1]?.text;
   } else venue = venue.slice(fold(venue).match(VENUE_LABEL)?.[0].match(/[::]\s*$/) ? fold(venue).match(VENUE_LABEL)[0].length : 0);
+  const category = named(CATEGORY_CLASS, 60, NOT_CATEGORY_CLASS);
+  // "Food & drink · Novotel Nimman": the kind and the house on one line.
+  const line = !venue && !category && blocks.map(block => KIND_THEN_HOUSE.exec(block.text)).find(found => found && (isKind(found[1]) && notDate(found[2])));
+  if (line) venue = line[2].replace(/\s+·\s+/g, ", ");
   const isPrice = text => text && !findDates(text, context).length && (PRICE_TEXT.test(fold(text)) || FREE_TEXT.test(fold(text)) || /^[\d\s.,–-]+$/.test(text)) ? text : null;
   const price = isPrice(named(PRICE_CLASS, 60)) || blocks.map(block => block.text).find(text => text.length <= 60 && !/^[\d\s.,–-]+$/.test(text) && isPrice(text));
-  const category = named(CATEGORY_CLASS, 60, NOT_CATEGORY_CLASS);
   return { venue: notDate(venue), address: notDate(named(ADDRESS_CLASS, 200)), price,
-    categories: category && notDate(category) && !isPrice(category) ? category.split(/\s*[,/|•·]\s*/) : [], cancelled: blocks.some(block => block.text.length <= 40 && (isCancelled(block.text) || postponement(block.text, context)?.cancelled)) };
+    categories: category && notDate(category) && !isPrice(category) ? category.split(/\s*[,/|•·]\s*/) : line ? [line[1]] : [], cancelled: blocks.some(block => block.text.length <= 40 && (isCancelled(block.text) || postponement(block.text, context)?.cancelled)) };
 }
 
 // A calendar's square says "Tue 29" and its link fairfly-20270629-2000: the link
