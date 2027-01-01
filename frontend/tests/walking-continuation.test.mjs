@@ -30,6 +30,12 @@ test('every later station including a woven event survives a mobile-safe split i
   assert.ok(sequence(plan).includes(key(stops[6])), 'woven event is not a discarded detour');
 });
 
+test('with a known town every later station opens by name and the reader stays a point', () => {
+  const position = fix(2, { lat: stops[2].lat + .0001 });
+  assert.deepEqual(sequence(build({ position, placeContext: 'Testville' })),
+    [key(position), ...stops.slice(2).map(stop => `${stop.label}, Testville`)]);
+});
+
 test('a published finish is retained, not replaced by current GPS', () => {
   const destination = { lat: 50.02, lng: 10.1, label: 'Published finish' };
   assert.deepEqual(sequence(build({ destination })), [...stops.slice(2).map(key), key(destination)]);

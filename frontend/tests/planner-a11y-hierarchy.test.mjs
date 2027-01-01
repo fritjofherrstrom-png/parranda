@@ -120,7 +120,12 @@ test("Maps, Save and Share follow the stops", async (t) => {
   const actions = h.container.querySelector('section[aria-label="Take the day with you"]');
   assert.ok(route && actions, "both sections render");
   assert.ok(route.compareDocumentPosition(actions) & h.window.Node.DOCUMENT_POSITION_FOLLOWING, "actions come after the route");
-  assert.ok(actions.querySelector('a[href*="google.com/maps/dir/"]'), "the Maps link is with the actions");
+  const mapsLink = actions.querySelector('a[href*="google.com/maps/dir/"]');
+  assert.ok(mapsLink, "the Maps link is with the actions");
+  const directions = new URL(mapsLink.href).searchParams;
+  assert.match(directions.get("origin"), /^Place a, Testville/);
+  assert.match(directions.get("waypoints"), /^Place b, Testville/);
+  assert.match(directions.get("destination"), /^Place c, Testville/);
   assert.ok(actions.querySelector('button[aria-label="Save this day"]'), "Save is with the actions");
   assert.equal(h.container.querySelector("header").querySelector('a[href*="google.com/maps/dir/"]'), null, "the title block carries no Maps link");
   assert.match(actions.textContent, /Google Maps works out the walking path/);

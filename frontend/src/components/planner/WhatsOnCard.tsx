@@ -67,7 +67,7 @@ export function WhatsOnRow({ t, lang, event, dayIso, compact = false, planning =
         </a>
         {until && <p className={dataLine}>{until}</p>}
         {(place || distance || tickets) && <p className={dataLine}>
-          {place}{place && distance ? " · " : ""}{distance && <span className="font-semibold text-parranda-live">{distance}</span>}
+          {place}{place && distance ? " · " : ""}{distance && <span className="whitespace-nowrap font-semibold text-parranda-live">{distance}</span>}
           {tickets && <>{place || distance ? " · " : ""}<span className="font-semibold text-parranda-ink">{tickets}</span></>}
         </p>}
         {facts.some(Boolean) && <p className={dataLine}>{facts.filter(Boolean).join(" · ")}</p>}

@@ -73,10 +73,10 @@ test('at a middle station the reader can explicitly continue in published order 
   assert.match(continuation.textContent, /Maps/, 'the action names its external Maps destination before a tap');
   const url = new URL(continuation.href);
   assert.equal(url.searchParams.get('travelmode'), 'walking');
-  assert.equal(url.searchParams.get('origin'), `${points[1].lat},${points[1].lng}`);
-  assert.equal(url.searchParams.get('destination'), `${points[3].lat},${points[3].lng}`);
-  assert.equal(url.searchParams.get('waypoints'), `${points[2].lat},${points[2].lng}`);
-  assert.ok(!continuation.href.includes('50%2C10%7C'), 'the earlier station is not reintroduced');
+  assert.equal(url.searchParams.get('origin'), 'Published stop 2, Testville');
+  assert.equal(url.searchParams.get('destination'), 'Published stop 4, Testville');
+  assert.equal(url.searchParams.get('waypoints'), 'Published stop 3, Testville');
+  assert.ok(!continuation.href.includes('Published+stop+1'), 'the earlier station is not reintroduced');
   assert.match(h.text(), /From Published stop 2 onward/);
   assert.deepEqual(h.readStorage(LAST_KEY), saved, 'the accepted saved day stays exact');
   assert.equal(h.fetchMock.calls.length, calls, 'continuation acquires and composes nothing');
@@ -183,8 +183,8 @@ test('two fresh fixes in one watch update the continuation without composing', a
   const link = h.container.querySelector('[data-walking-continuation] a');
   assert.ok(link);
   const url = new URL(link.href);
-  assert.equal(url.searchParams.get('origin'), `${points[2].lat},${points[2].lng}`);
-  assert.equal(url.searchParams.get('destination'), `${points[3].lat},${points[3].lng}`);
+  assert.equal(url.searchParams.get('origin'), 'Published stop 3, Testville');
+  assert.equal(url.searchParams.get('destination'), 'Published stop 4, Testville');
   assert.equal(url.searchParams.get('waypoints'), null);
   assert.equal(watches.length, 1);
   assert.equal(h.fetchMock.calls.length, calls);

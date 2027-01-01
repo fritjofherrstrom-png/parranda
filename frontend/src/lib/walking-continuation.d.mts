@@ -16,5 +16,6 @@ export function buildWalkingContinuation(input?: {
   position?: ContinuationPosition | null;
   enabled?: boolean;
   destination?: RoutePoint | null;
+  placeContext?: string | null;
   now?: number;
 }): WalkingContinuationPlan | null;

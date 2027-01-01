@@ -511,7 +511,7 @@ export default function DayHeader({
               </summary>
               <div className="px-3 pb-3 text-15">
                 <p className="mb-2 text-13 text-parranda-ink-muted">
-                  {t("Gångtid per sträcka. Besök och pauser tillkommer.", "Walking time for each leg, excluding visits and breaks.")}
+                  {t("Så länge tar promenaderna. Besök och pauser tillkommer.", "Estimated walking times. Allow extra time for visits and breaks.")}
                 </p>
                 <dl className="space-y-2">
                   {overviewWalk.first && (

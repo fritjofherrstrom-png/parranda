@@ -205,7 +205,7 @@ function AboutDayAndMap({ t, lang, stops, assemblyNotes = [], routeLineIsSketch,
           <Eyebrow>{t("Så gjordes dagen", "How this day was made")}</Eyebrow>
           <ul className="flex flex-col gap-1.5">
             {assemblyNotes.map((note) => <li key={note}>{note}</li>)}
-            {routeLineIsSketch && <li>{t("Nålarna visar stoppen. Ingen gångväg har bekräftats på kartan.", "The pins show the stops. A walking path has not been confirmed on the map.")}</li>}
+            {routeLineIsSketch && <li>{t("Kartan visar stoppen. Gångvägen är ännu inte bekräftad.", "The map shows the stops. The walking path is unconfirmed.")}</li>}
             <li>{t("Avstånd och gångtider är uppskattningar.", "Distances and walking times are estimates.")}</li>
             {dayContextNote && <li>{dayContextNote}</li>}
           </ul>
@@ -488,7 +488,7 @@ export default function StopLine({
                 : null;
 
   // On the way: the sentence itself is the walk there, from where the phone is.
-  const nextWalk = progress?.state === "toward" ? mapsWalkToUrl(split.core[progress.next]) : null;
+  const nextWalk = progress?.state === "toward" ? mapsWalkToUrl(split.core[progress.next], mapsPlaceContext) : null;
   const timesFromNow = street.today && !stale && split.woven.length === 0 && street.placeNow() !== null;
 
   const headingRow = opensWithDaypart || canFollow;
@@ -692,7 +692,7 @@ export default function StopLine({
             </p>
           )}
           <WalkingContinuation t={t} stops={routeStops.filter((stop: any) => !isSkipped(stop))} follow={follow}
-            enabled={continuationAllowed && canFollowToday && following && !stale} destination={walkingDestination} />
+            enabled={continuationAllowed && canFollowToday && following && !stale} destination={walkingDestination} placeContext={mapsPlaceContext} />
           {timesFromNow && (
             <TimesFromNow t={t} street={street} line={line} stops={split.core} dayDate={dayDate} retimed={lineFrom}
               at={currentIndex === null ? null : { index: currentIndex, there: progress?.state === "at" }} />
@@ -737,7 +737,7 @@ export default function StopLine({
           const leg = line.legs[i];
           const prevName = coreName(line.active.filter((index) => index < i).at(-1) ?? -1);
           const pin = mapsPlaceUrl(stop, mapsPlaceContext);
-          const walkTo = mapsWalkToUrl(stop);
+          const walkTo = mapsWalkToUrl(stop, mapsPlaceContext);
           const daypart = dayparts[i];
           const previousDaypart = i > 0 ? dayparts[i - 1] : "";
           const daypartHeading = daypart && daypart !== previousDaypart ? label(DAYPART_LABELS, daypart, lang) : null;

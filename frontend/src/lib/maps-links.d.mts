@@ -20,15 +20,16 @@ export declare function mapsPlaceUrl(
   placeContext?: string | null,
 ): string | null;
 
-export declare function mapsWalkToUrl(stop: { lat?: number; lng?: number } | null | undefined): string | null;
+export declare function mapsWalkToUrl(stop: RoutePoint | null | undefined, placeContext?: string | null): string | null;
 export declare function mapsDirectionsToUrl(destination: { lat?: number; lng?: number } | string | null | undefined): string | null;
 export declare function mapsNearbyUrl(query: string): string;
 
 export declare function mapsWalkingRouteUrl(
-  stops: Array<{ lat?: number; lng?: number }> | null | undefined,
+  stops: RoutePoint[] | null | undefined,
   options?: {
     origin?: { lat?: number; lng?: number } | null;
     destination?: { lat?: number; lng?: number } | null;
+    placeContext?: string | null;
   },
 ): string | null;
 
@@ -37,6 +38,9 @@ export interface RoutePoint {
   lng?: number;
   label?: string | null;
   name?: string | null;
+  address?: string | null;
+  area?: string | null;
+  chosen_event?: { venue?: string | null } | null;
 }
 
 export type RouteEnd =
@@ -56,14 +60,16 @@ export declare function mapsWalkingRouteParts(
   options?: {
     origin?: RoutePoint | null;
     destination?: RoutePoint | null;
+    placeContext?: string | null;
   },
 ): WalkingRoutePart[];
 
 export declare function mapsWalkingRouteUrls(
-  stops: Array<{ lat?: number; lng?: number }> | null | undefined,
+  stops: RoutePoint[] | null | undefined,
   options?: {
     origin?: { lat?: number; lng?: number } | null;
     destination?: { lat?: number; lng?: number } | null;
+    placeContext?: string | null;
   },
 ): string[];
 

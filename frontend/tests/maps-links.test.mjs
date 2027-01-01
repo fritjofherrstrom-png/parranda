@@ -99,6 +99,58 @@ test("mapsWalkingRouteUrl builds an ordered walking route; needs >= 2 coord stop
   assert.equal(u.searchParams.get("travelmode"), "walking");
 });
 
+test("the Maps handoff opens real place names, including an event's actual venue", () => {
+  const stops = [
+    { label: "National Museum", area: "Cinnamon Gardens", lat: 6.91, lng: 79.86 },
+    { label: "Evening concert", chosen_event: { venue: "Nelum Pokuna Theatre" }, lat: 6.91, lng: 79.87 },
+    { label: "Galle Face Green", lat: 6.92, lng: 79.84 },
+  ];
+  const context = "Colombo, Sri Lanka";
+  const link = mapsWalkingRouteUrl(stops, { placeContext: context });
+  assert.deepEqual(coordinatesInLink(link), [
+    "National Museum, Cinnamon Gardens, Colombo, Sri Lanka",
+    "Nelum Pokuna Theatre, Colombo, Sri Lanka",
+    "Galle Face Green, Colombo, Sri Lanka",
+  ]);
+  assert.equal(new URL(maps.mapsWalkToUrl(stops[1], context)).searchParams.get("destination"), "Nelum Pokuna Theatre, Colombo, Sri Lanka");
+  assert.deepEqual(coordinatesInLink(mapsWalkingRouteUrl(stops, {
+    placeContext: context, origin: { lat: 6.90, lng: 79.86 }, destination: { lat: 6.90, lng: 79.86 },
+  })), ["6.9,79.86", ...coordinatesInLink(link), "6.9,79.86"]);
+});
+
+test("ambiguous repeated names and unnamed stops keep their own coordinates", () => {
+  const stops = [
+    { label: "Central Café", lat: 13.7, lng: 100.5 },
+    { label: "Central Café", lat: 13.71, lng: 100.51 },
+    { lat: 13.72, lng: 100.52 },
+    { name: "Gallery | Museum", lat: 13.73, lng: 100.53 },
+  ];
+  const points = coordinatesInLink(mapsWalkingRouteUrl(stops, { placeContext: "Bangkok, Thailand" }));
+  assert.deepEqual(points, ["13.7,100.5", "13.71,100.51", "13.72,100.52", "Gallery, Museum, Bangkok, Thailand"]);
+});
+
+test("a name without a town, an area or an address is never searched for on its own", () => {
+  const stops = [
+    { label: "Central Café", lat: 13.7, lng: 100.5 },
+    { label: "City Museum", area: "Dusit", lat: 13.71, lng: 100.51 },
+    { label: "Night Market", address: "Road 4", lat: 13.72, lng: 100.52 },
+  ];
+  assert.deepEqual(coordinatesInLink(mapsWalkingRouteUrl(stops)), ["13.7,100.5", "City Museum, Dusit", "Night Market, Road 4"]);
+  assert.equal(new URL(maps.mapsWalkToUrl(stops[0])).searchParams.get("destination"), "13.7,100.5");
+  assert.equal(new URL(maps.mapsWalkToUrl(stops[0], "Bangkok")).searchParams.get("destination"), "Central Café, Bangkok");
+});
+
+test("very long names cannot break a mobile Maps link or silently drop a stop", () => {
+  const stops = Array.from({ length: 6 }, (_, index) => ({
+    label: ("ก".repeat(220)) + index, lat: 7.6 + index / 100, lng: 99,
+  }));
+  const parts = maps.mapsWalkingRouteParts(stops, { placeContext: "Ko Lanta, Thailand" });
+  assert.equal(parts.length, 2);
+  assert.ok(parts.every(part => part.url.length <= 2048));
+  assert.deepEqual(parts.flatMap((part, index) => coordinatesInLink(part.url).slice(index ? 1 : 0)),
+    stops.map(stop => `${stop.lat},${stop.lng}`));
+});
+
 test("a trusted near-me anchor frames the route without changing stop order", () => {
   const anchor = { lat: 59.3293, lng: 18.0686 };
   const u = new URL(
