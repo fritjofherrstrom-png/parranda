@@ -159,6 +159,13 @@ function buildSameRoleReserveStops() {
   return toComposeStops(Array.isArray(reserve) ? reserve : []);
 }
 
+// Admitted cafés the reservoir left out (mapCafeReserve). Offered by
+// selectBalancedDay alone, and only to a day that had to give up a table.
+function buildCafeReserveStops() {
+  const reserve = getActiveCityConfig().__cafeReserve;
+  return toComposeStops(Array.isArray(reserve) ? reserve : []);
+}
+
 function toComposeStops(candidates) {
   const activeConfig = getActiveCityConfig();
   const previewFit = activeConfig.visibility === "preview" ? activeConfig.__previewPreferenceFit : null;
@@ -5591,6 +5598,8 @@ function buildRouteFromTemplate(
     selectedStops = selectBalancedDay({
       rankedCandidates: tripSights.length ? [...visitablePool, ...tripSights] : visitablePool, tripSightIds,
       selected: constrained.selected, preferences,
+      cafeReserve: buildCafeReserveStops().filter((item) => !poolIds.has(String(item.id)) && withinFocus(item) &&
+        reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null })),
       preferencePriority: options.preferencePriority || getActiveCityConfig().__preferencePriority || [],
       preferFirstChoice: getActiveCityConfig().__preferFirstChoice === true,
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,

@@ -5,6 +5,13 @@ The source cut must let the existing engine consider enough matching factual
 places to apply Calm, Balanced and Full. It does not promise a full day when
 trustworthy, available and walkable supply is insufficient.
 
+Food is the exception since January 2027: more rhythm is more places, never more
+meals. A day of food alone is at most a coffee, a lunch and a dinner in every
+rhythm (`docs/PLACE_SIGNIFICANCE.md`, "No more meals than a person eats"). The
+4/5/6 figures below hold for the other interests and for mixed days. In a centre
+dense enough for tables to fill the map cut, the nearest café keeps its last
+place when Food is the only interest.
+
 The original category-balanced Overpass cut retained only two or three matching
 records from a bounded mixed response containing eight independently supported
 places per interest. The engine consequently received a thin pool for both

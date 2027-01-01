@@ -55,9 +55,20 @@ A day that stays under 3 km may take all of the 0.6 km. When two tables cannot b
 more place is tried. With a street router each alternative is measured on the streets, only when two meals ended up side by
 side, and the first day stands if neither holds. When only dinner is left of today, one table is enough and the second gives
 way to another place.
+
+**No more meals than a person eats** (`mealBudget` in `server/planner/day-composition-policy.js`). The rhythm sets the
+number of stops before anyone knows what the places are, so where little but restaurants was found it used to become a row
+of them. A day now holds at most two tables (one when only dinner is left) and one café, two when coffee was asked for. A
+café may stand in for a missing table. When the rhythm's number of stops cannot be had within that, the same choice is made
+again among the days that fit, one stop shorter at a time, never below two. This holds when Food is the only interest too:
+the day is a coffee, a lunch and a dinner in every rhythm, and the coffee may be a café nobody asked for. An evening with
+nothing but tables may name two. A day of coffee alone is left as it is, and a place the reader kept or picked always
+counts as wanted. Two tables are a lunch and a dinner by their own known hours where the supply allows it.
+
 A day that starts today is ordered so that its table falls at lunch (11:15–14:30) or dinner (17:30–21:15) and museums
 with unknown hours before evening, when the walk is no longer for it (`server/planner/mealtimes.js`). Known hours, source
-windows and the order of an edited day come first. An everyday format never carries the day's meal role past another
+windows and the order of an edited day come first. In an evening a museum with unknown hours comes before the dinner rather
+than after seven, also when Food is ranked first. An everyday format never carries the day's meal role past another
 kitchen, whatever hours it states.
 
 From 18:00 today is an evening, not the rest of a day: about one stop per 40 minutes until 22:45, never fewer than three

@@ -92,6 +92,7 @@ const {
   buildAgnosticEngineCityConfig,
   mapPlannerReservoirToSourceCandidates,
   mapSameRoleReserve,
+  mapCafeReserve,
   buildWalkingFitReservoirs,
   shorterSwapCandidates,
 } = require("./agnostic-engine-compose");
@@ -2128,6 +2129,7 @@ async function composeAgnosticRouteViaEngine({
       orderOnStopChain: normalizeAnchorMode(anchorMode) === "place",
       nearOrigin: normalizeAnchorMode(anchorMode) === "coordinates",
       // Bounded together with the candidates this run was given.
+      cafeReserve: mapCafeReserve({ sourceCandidates: candidates, plannerRoles, city: agnosticContext.key, dayRhythm }),
       sameRoleReserve: mapSameRoleReserve({
         sourceCandidates: candidates,
         plannerRoles,

@@ -35,11 +35,12 @@ const { EVERYDAY_RANK } = require("../place-candidates/table-character");
 const { isIndividuallyAdmitted, explicitAdmissionByIdentity } = require("./explicit-selection-admission");
 const { resolveAgnosticWalkingTargetBand } = require("./agnostic-walking-target");
 
-const { normalizeUserIntents } = require("../candidates/intent-vocabulary");
+const { matchCandidateToIntent, normalizeUserIntents } = require("../candidates/intent-vocabulary");
 const { matchesPreferenceFocus, preferenceFit } = require("./preference-focus");
 const { candidateTrustRank } = require("./agnostic-candidate-set");
 const { distanceKm } = require("./candidate-reach-policy");
 const { usualStayOf } = require("../../shared/usual-stays.mjs");
+const { isCafe } = require("./mealtimes");
 
 const AGNOSTIC_ENGINE_CITY_KEY = "agnostic-engine-area";
 const MAX_CAPACITY_FRONTIER_CANDIDATES = 2;
@@ -115,6 +116,8 @@ function buildAgnosticEngineCityConfig({
   nearOrigin = false,
   // Reserve material for the same-role rescue only (mapSameRoleReserve).
   sameRoleReserve = [],
+  // Cafés for a day that has to give up a table only (mapCafeReserve).
+  cafeReserve = [],
 } = {}) {
   if (!anchor || !Number.isFinite(anchor.lat) || !Number.isFinite(anchor.lng)) {
     throw new Error("buildAgnosticEngineCityConfig requires a finite anchor lat/lng");
@@ -172,6 +175,11 @@ function buildAgnosticEngineCityConfig({
     // Never part of the pool the engine selects from: only the same-role
     // rescue in orderBalancedDay may swap one in for a later opening.
     __sameRoleReserve: (Array.isArray(sameRoleReserve) ? sameRoleReserve : []).filter(
+      (candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng),
+    ),
+    // Never part of that pool either: selectBalancedDay may offer one to a day
+    // that would otherwise hold more meals than a person eats.
+    __cafeReserve: (Array.isArray(cafeReserve) ? cafeReserve : []).filter(
       (candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng),
     ),
     // One source-eligible explicit evening occurrence belongs inside the day.
@@ -740,6 +748,49 @@ function mapSameRoleReserve({
   return reserve;
 }
 
+/**
+ * Cafés the reservoir left out, for a day that has to give up a table.
+ *
+ * A café nobody asked for is no filler, so the reservoir leaves it out when only
+ * places to eat were found. Such a day holds a lunch and a dinner at most
+ * (mealBudget in day-composition-policy.js), and a breakfast or a coffee is part
+ * of what a person eats. The best few are offered there and nowhere else:
+ * individually admitted, as a pin must be, in the role's own order, under the
+ * same preference focus and with the same labelled trust. No source call.
+ */
+const CAFE_RESERVE = 3;
+function mapCafeReserve({ sourceCandidates = [], plannerRoles = null, city = AGNOSTIC_ENGINE_CITY_KEY, dayRhythm = null } = {}) {
+  const requestedIntents = Array.isArray(plannerRoles?.requested_preferences) ? plannerRoles.requested_preferences : null;
+  if (!dayRhythm || !normalizeUserIntents(requestedIntents || []).intents.includes("food")) return [];
+  const seen = new Set((Array.isArray(sourceCandidates) ? sourceCandidates : []).filter(Boolean).map((candidate) => String(candidate.id)));
+  const richIndex = buildRichCandidateIndex(plannerRoles);
+  const reserve = [];
+  for (const roleEntry of Array.isArray(plannerRoles?.roles) ? plannerRoles.roles : []) {
+    for (const rich of Array.isArray(roleEntry?.candidates) ? roleEntry.candidates : []) {
+      if (reserve.length >= CAFE_RESERVE) return reserve;
+      const id = rich?.candidate_id;
+      const coords = finiteCoords(rich?.coordinates);
+      if (!id || !coords || seen.has(String(id)) || !isCafe(rich) || !isIndividuallyAdmitted(rich)) continue;
+      const mapped = toSourceCandidate({
+        plannerRoles,
+        pick: { role: roleEntry.role, candidate_id: id, coordinates: coords },
+        rich: richIndex.get(`${roleEntry.role}::${id}`) || rich,
+        coords, city, role: roleEntry.role, requestedIntents,
+      });
+      // Its own role judged it as a coffee. What it is to this request is read
+      // from the same vocabulary: part of Food, never a table.
+      const partial = [...new Set([...mapped.partial_preferences, ...requestedIntents.filter((intent) =>
+        !mapped.covered_preferences.includes(intent) && matchCandidateToIntent(rich, intent).level === "weak")])];
+      const cafe = { ...mapped, partial_preferences: partial, reservoir_reserve: true,
+        missing_preferences: mapped.missing_preferences.filter((intent) => !partial.includes(intent)) };
+      if (!matchesPreferenceFocus(cafe, requestedIntents)) continue;
+      seen.add(String(id));
+      reserve.push(cafe);
+    }
+  }
+  return reserve;
+}
+
 // Interests whose places are a short pause in a day (a coffee, a drink), not
 // a visit that carries part of it. The classification follows each place's
 // own source-mapped type through preferenceFit; it says nothing about quality.
@@ -997,6 +1048,7 @@ module.exports = {
   AGNOSTIC_ENGINE_CITY_KEY,
   buildAgnosticEngineCityConfig,
   mapSameRoleReserve,
+  mapCafeReserve,
   buildAgnosticNoopServices,
   mapAdmittedSelectionToSourceCandidates,
   mapPlannerReservoirToSourceCandidates,

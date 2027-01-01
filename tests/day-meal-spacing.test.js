@@ -52,9 +52,9 @@ test('meals that can be apart keep both, with another stop between them', async 
   }
 });
 
-test('a food-only day keeps its restaurants, side by side if that is where they are', async () => {
+test('a food-only day keeps its lunch and its dinner, side by side if that is where they are', async () => {
   const day = await compose(clustered(), ['food']);
-  assert.ok(meals(day.stops).length >= 2, order(day.stops));
+  assert.equal(meals(day.stops).length, 2, order(day.stops));
 });
 
 test('when every candidate day must hold two meals together, the day keeps its stops', async () => {
