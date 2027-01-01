@@ -432,7 +432,7 @@ function createPlaceSignificanceSource({
  * then asked for again.
  */
 function createCachedPlaceSignificanceSource({ source, cache, attest = rows => rows, prepare = null, waitMs = 6000, pauseMs = 20000,
-  partialMs = 10 * 60_000, now = Date.now } = {}) {
+  partialMs = 3 * 60_000, now = Date.now } = {}) {
   if (typeof source !== 'function' || typeof cache?.get !== 'function') return null;
   const keyFor = ({ lat, lng }) => `${lat.toFixed(3)},${lng.toFixed(3)}`;
   const located = anchor => Number.isFinite(anchor?.lat) && Number.isFinite(anchor?.lng);

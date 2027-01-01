@@ -779,7 +779,7 @@ function createOpenDataLoader({
     for (const targetEndpoint of localPayload ? [null] : resolvedEndpoints) {
       const attempt = localPayload ? { ok: true, payload: localPayload } : await attemptOverpass(targetEndpoint, query);
       if (attempt.ok) {
-        const mapped = mapOsmPayload(attempt.payload);
+        const mapped = mapOsmPayload(attempt.payload, { lat, lng });
         const records = balanceMappedRecords(mapped, boundedLimit, { lat, lng }, {
           requestedIntents,
           walkingTargetBand,
