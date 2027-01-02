@@ -166,6 +166,13 @@ function buildCafeReserveStops() {
   return toComposeStops(Array.isArray(reserve) ? reserve : []);
 }
 
+// Night markets open that evening (mapEveningMarketReserve), for the dinner of
+// a day that is already chosen.
+function buildEveningMarketStops() {
+  const reserve = getActiveCityConfig().__eveningMarkets;
+  return toComposeStops(Array.isArray(reserve) ? reserve : []);
+}
+
 function toComposeStops(candidates) {
   const activeConfig = getActiveCityConfig();
   const previewFit = activeConfig.visibility === "preview" ? activeConfig.__previewPreferenceFit : null;
@@ -236,6 +243,7 @@ const AGNOSTIC_COMPOSE_TEMPLATE_ID = "__agnostic_compose__";
 // The template carries no stops of its own; every real stop comes from the
 // active catalog.
 const { applyPinnedSelection } = require("./planner/pinned-candidates");
+const { isNightMarket } = require("./place-candidates/night-market");
 
 function buildAgnosticComposeTemplate(targetKm) {
   return {
@@ -4542,7 +4550,7 @@ function refineStopOrder(selectedStops, start, geometryFor, preferNearbyStart = 
 function composeStopDaypartSlot(stop, roleById = null) {
   // A meal's proposed place in this day is not source availability or open-now
   // evidence. Only the trusted, geometry-checked ordering pass sets this field.
-  const mealSlot = SLOT_DAYPART.indexOf(stop?.plannedMealDaypart);
+  const mealSlot = SLOT_DAYPART.indexOf(isNightMarket(stop) ? "evening" : stop?.plannedMealDaypart);
   if (mealSlot >= 0) return mealSlot;
   // Only the trusted any-place reservoir sets this after checking selected
   // intent and source availability. Use the same band for ordering and labels;
@@ -5600,6 +5608,9 @@ function buildRouteFromTemplate(
       selected: constrained.selected, preferences,
       cafeReserve: buildCafeReserveStops().filter((item) => !poolIds.has(String(item.id)) && withinFocus(item) &&
         reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null })),
+      eveningMarkets: buildEveningMarketStops().filter((item) => !poolIds.has(String(item.id)) &&
+        reachableInDay(item, { start, mealContext: getActiveCityConfig().__mealContext || null })),
+      roomForEvening: getActiveCityConfig().__agnosticDayProfile !== "light",
       preferencePriority: options.preferencePriority || getActiveCityConfig().__preferencePriority || [],
       preferFirstChoice: getActiveCityConfig().__preferFirstChoice === true,
       pinnedIds: options.pinnedStopIds || [], start, end, shape, targetKm: selectionTargetKm,

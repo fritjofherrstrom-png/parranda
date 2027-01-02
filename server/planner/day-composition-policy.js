@@ -11,6 +11,8 @@ const { createSourceWindowOrderPolicy } = require('./source-window-ordering');
 const { createArrivalHoursPolicy } = require('./arrival-estimate');
 const { createMealtimePolicy, endsBeforeDinner, eveningStopCap, isBar, isCafe, isHotFood, isTable, lunchAndDinner, onlyDinnerLeft, createLateSightCount } = require('./mealtimes');
 const { planningWindows } = require('../place-candidates/opening-hours');
+const { isNightMarket } = require('../place-candidates/night-market');
+const { marketComesLast, withEveningMarket } = require('./evening-market');
 
 const UI_BY_INTENT = Object.freeze({ food: 'food', museums: 'culture', scenic: 'views',
   coffee: 'fika', bars: 'nightlife', green: 'green', second_hand: 'second_hand' });
@@ -131,8 +133,18 @@ function mealBudget({ preferences = [], preferencePriority = [], pinnedIds = [],
  * day that already fits is returned as it was chosen.
  * `cafeReserve`: admitted cafés nobody asked for. They are offered only here, as
  * the breakfast or the coffee of a day that had to give up a table.
+ * `eveningMarkets`: night markets open that evening, for the dinner (evening-market.js).
  */
-function selectBalancedDay({ cafeReserve = [], ...request } = {}) {
+function selectBalancedDay({ eveningMarkets = [], roomForEvening = true, ...request } = {}) {
+  const day = selectMeals(request);
+  const { rankedCandidates = [], selected = [], preferences = [], preferencePriority, mealSpacing, preferFirstChoice, tripSightIds, pinnedIds, mealContext, ...context } = request;
+  const withinBudget = stops => selectAgnosticCandidateSet({ ...context, rankedCandidates: stops.map(item => ({ item, score: 0 })),
+    desiredCount: stops.length, requestedPreferences: preferences, allowExpansion: false }).diagnostics.within_budget;
+  return withEveningMarket(day, { markets: eveningMarkets, mayAdd: roomForEvening, mealContext, preferences: normalizeUserIntents(preferences).intents,
+    pinnedIds, legKm, keepsDistance: stops => !(context.targetKm > 0) || withinBudget(stops) });
+}
+
+function selectMeals({ cafeReserve = [], ...request } = {}) {
   const chosen = chooseBalancedDay(request);
   const budget = mealBudget(request);
   if (budget.fits(chosen)) return chosen;
@@ -233,7 +245,7 @@ function chooseBalancedDay({ rankedCandidates = [], selected = [], preferences =
   const oneTable = onlyDinnerLeft(mealContext, { lunchStands: Boolean(meals) && mealContext?.fullDay === true });
   const lateSights = createLateSightCount(mealContext);
   // Bars belong to the evening, so a day with them has its dinner too.
-  const oneLunch = !requested.includes('bars') && endsBeforeDinner(mealContext, count);
+  const endsEarly = !requested.includes('bars') && endsBeforeDinner(mealContext, count);
   const tableAhead = requested.includes('food') && pool.some(({ item }) => isTable(item));
   const overfed = selected.filter(isMeal).length > 2;
   const evaluate = entries => {
@@ -257,10 +269,11 @@ function chooseBalancedDay({ rankedCandidates = [], selected = [], preferences =
       (mealSpacing && !mealsSeparable(entries.map(({ item }) => item)))) ? 1 : 0;
     // A day that is over by the afternoon has one lunch. Asked for food, it has a
     // table when there is one: a bakery is a snack. A third café is one too many.
-    const tables = entries.filter(({ item }) => isTable(item)).length;
+    const tables = entries.filter(({ item }) => isTable(item) || (oneTable && isNightMarket(item))).length;
     // A bar that opens at five would leave it empty until then.
     const bars = entries.filter(({ item }) => isBar(item)).length;
-    const lunches = entries.filter(({ item }) => isHotFood(item)).length;
+    const lunches = entries.filter(({ item }) => isHotFood(item) && !isNightMarket(item)).length;
+    const oneLunch = endsEarly && !entries.some(({ item }) => isNightMarket(item));
     const misfed = requested.length > 1 ? (oneLunch ? Math.max(0, lunches - 1) + bars : 0) + (tableAhead && !tables && meals ? 1 : 0) +
       Math.max(0, entries.filter(({ item }) => isPause(item)).length - 2) : 0;
     // An internal approximate loop target must not trade exact requested
@@ -363,6 +376,8 @@ function acceptMealSpacing({ baseRoute, spacedRoute, preferences = [], pins = []
   const spaced = Array.isArray(spacedRoute?.main_stops) ? spacedRoute.main_stops : [];
   if (!routeNeedsMealSpacing(baseRoute, preferences) || !spaced.length || spaced.length !== base.length ||
       hasAdjacentMeals(routeMeals(spacedRoute))) return false;
+  // A night market waits for the evening by itself. A free afternoon before it is no reason to lose it.
+  if (base.some(isNightMarket) && !spaced.some(isNightMarket)) return false;
   if (!Number.isFinite(baseRoute.estimated_km) || !Number.isFinite(spacedRoute.estimated_km) ||
       spacedRoute.estimated_km - baseRoute.estimated_km > (spacedRoute.estimated_km <= EASY_WALK_KM ? MEAL_SPACING_EXTRA_KM
         : Math.min(MEAL_SPACING_EXTRA_KM, baseRoute.estimated_km * 0.25)) + 1e-9) return false;
@@ -413,6 +428,13 @@ function orderBalancedDay(request) {
     start = null, pinnedIds = [], alternatives = [] } = request;
   const unchanged = { stops, geometry, changed: false };
   if (stops.length > 6) return unchanged;
+  // Once it is evening, dinner is when one gets there.
+  const mayFollow = dayEdit || onlyDinnerLeft(mealContext) ? () => true : marketComesLast;
+  if (!mayFollow(stops)) {
+    // The guards below measure from the given order, so it must be one the day may have.
+    const [last] = Array.from(orders(stops)).filter(mayFollow).sort((a, b) => chainKm(a) - chainKm(b));
+    return { ...orderBalancedDay({ ...request, stops: last, geometry: geometryFor(last) }), changed: true };
+  }
   const strictEdit = dayEdit && (dayEdit.action === 'replace' || dayEdit.preserve_retained !== false);
   const meals = !strictEdit && canonicalPriority(preferencePriority, preferences)[0] === 'food'
     ? createMealOrderPolicy(stops, mealContext) : null;
@@ -482,8 +504,9 @@ function orderBalancedDay(request) {
       -chainKm(candidate),
     ];
   };
+  const allOrders = Array.from(orders(stops)).filter(mayFollow);
   let best = { ...unchanged, score: score(stops) };
-  for (const candidate of orders(stops)) {
+  for (const candidate of allOrders) {
     const km = chainKm(candidate);
     if (!withinOrderGuard(km, baseKm)) continue;
     // When only a short or a late visit started this, an order has to mend it.
@@ -515,12 +538,12 @@ function orderBalancedDay(request) {
     // Orders with as few conflicts can differ in which place is left in one;
     // the allowance is the largest of theirs, whichever of them was best.
     let allowanceKm = accessKm(best.stops);
-    for (const candidate of orders(stops)) {
+    for (const candidate of allOrders) {
       if (withinOrderGuard(chainKm(candidate), baseKm) && compare(arrivals.score(candidate), arrivals.score(best.stops)) === 0) {
         allowanceKm = Math.max(allowanceKm, accessKm(candidate));
       }
     }
-    for (const candidate of orders(stops)) {
+    for (const candidate of allOrders) {
       const km = chainKm(candidate);
       if (withinOrderGuard(km, baseKm) || !withinOrderGuard(km - allowanceKm, baseKm)) continue;
       if (compare(conflictScore(candidate), before) <= 0) continue;

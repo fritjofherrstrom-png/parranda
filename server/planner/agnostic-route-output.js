@@ -93,6 +93,7 @@ const {
   mapPlannerReservoirToSourceCandidates,
   mapSameRoleReserve,
   mapCafeReserve,
+  mapEveningMarketReserve,
   buildWalkingFitReservoirs,
   shorterSwapCandidates,
 } = require("./agnostic-engine-compose");
@@ -2130,6 +2131,9 @@ async function composeAgnosticRouteViaEngine({
       nearOrigin: normalizeAnchorMode(anchorMode) === "coordinates",
       // Bounded together with the candidates this run was given.
       cafeReserve: mapCafeReserve({ sourceCandidates: candidates, plannerRoles, city: agnosticContext.key, dayRhythm }),
+      // A day being edited, or one that stands, gets no dinner nobody put there.
+      eveningMarkets: dayEdit || dayStands ? []
+        : mapEveningMarketReserve({ sourceCandidates: candidates, plannerRoles, city: agnosticContext.key, dayRhythm }),
       sameRoleReserve: mapSameRoleReserve({
         sourceCandidates: candidates,
         plannerRoles,
