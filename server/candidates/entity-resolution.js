@@ -34,6 +34,7 @@ const { normalizeSignificance } = require("../place-candidates/place-significanc
 const { normalizeTable } = require("../place-candidates/table-character");
 const { normalizeVisitFacts, mergeVisitFacts } = require("../place-candidates/visit-facts");
 const { evaluateOperationalViability } = require("../place-candidates/operational-viability");
+const { validSiteVisitStatus } = require("../place-candidates/site-visit-status");
 const { normalizePlaceDetails, normalizeSourcePriceLevel, sourcePlaceDetails } = require("../place-candidates/place-details");
 
 // Thresholds — intentionally tight. Tune up (looser) only with evidence.
@@ -451,7 +452,12 @@ function reconcileFields(canonical, duplicate, museumKindDisputed) {
 
   // Corroboration cannot launder a source's explicit closure/lifecycle veto.
   const duplicateOperational = evaluateOperationalViability({ candidate: duplicate });
-  if (duplicate.operator_visit_evidence?.status === 'non_shopping_visit') {
+  if (['non_visitable', 'visit_location_unresolved'].includes(duplicateOperational.status) && validSiteVisitStatus(duplicate.operator_visit_evidence, duplicate)) {
+    // Keep temporary physical-site evidence, never turn it into permanent
+    // institution inactivity. The final gate rechecks the surviving site key.
+    patch.operator_visit_evidence = duplicate.operator_visit_evidence;
+    filled.push('operator_visit_evidence');
+  } else if (duplicate.operator_visit_evidence?.status === 'non_shopping_visit') {
     patch.operator_visit_evidence = duplicate.operator_visit_evidence;
     filled.push('operator_visit_evidence');
   } else if (duplicate.operator_visit_evidence?.status === 'closed_weekdays' && canonical.operator_visit_evidence?.status !== 'non_shopping_visit') {

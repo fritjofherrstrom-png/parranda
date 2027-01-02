@@ -1,0 +1,16 @@
+{
+  "file": "operator.html.gz",
+  "encoding": "gzip; decompressed bytes unchanged",
+  "sha256": "9d9ee0f6ed8174908383048b7747a0698189599f73c16ca5167a19858d67514f",
+  "bytes": 320211,
+  "url": "https://www.gotlandsmuseum.se/besoksmal/konstmuseet/",
+  "retrieved_at": "2026-12-16T22:42:21.108246+00:00",
+  "entry_url": "https://www.gotlandsmuseum.se/konstmuseet/",
+  "redirect": {
+    "status": 301,
+    "location": "https://www.gotlandsmuseum.se/besoksmal/konstmuseet/",
+    "observed_at": "2026-12-17T05:04:37.641783+00:00",
+    "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "scope": "Public official HTML and separately observed manual redirect, local deterministic replay only. Trusted mapped row reconstructed from original published identity/address; missing historical raw internal metadata. No historical internal-chain or deployment claim. HTML inspected for secrets: no api-key/access-token/password/secret markers; public contact information only."
+}
