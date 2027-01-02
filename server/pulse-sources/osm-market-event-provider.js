@@ -6,6 +6,7 @@ const { coordinateTimezone } = require("./coordinate-timezone");
 const { buildSelectedDayHoursFact, normalizeOpeningHours } = require("../place-candidates/opening-hours");
 const { addCalendarDays } = require("../place-candidates/event-calendar-date");
 const { haversineKm } = require("../candidates/area-intelligence");
+const { isNightMarket } = require("../place-candidates/night-market");
 
 const LICENSE = "ODbL";
 const CREDIT = "© OpenStreetMap contributors — ODbL";
@@ -71,7 +72,7 @@ function createOsmMarketEventProvider({ anchor, loader, radiusM = 3000, timeoutM
 function mapOsmMarketSchedule(place, { reference, anchor, radiusM = 3000,
   timezoneResolver = coordinateTimezone } = {}) {
   if (!coordinates(place) || !coordinates(anchor) || !normalizeSourceEventDate(reference)
-    || place.osm_marketplace !== true || place.osm_market_hall === true || place.type !== "market"
+    || place.osm_marketplace !== true || place.osm_market_hall === true || (place.type !== "market" && !isNightMarket(place))
     || place.operational_status === "closed" || place.operational_status === "inactive"
     || haversineKm(anchor, place) > Math.min(40, Math.max(0.1, Number(radiusM) / 1000 || 3))) return [];
   const identity = /^osm-(node|way|relation)-(\d+)$/.exec(place.id || "");
@@ -80,26 +81,31 @@ function mapOsmMarketSchedule(place, { reference, anchor, radiusM = 3000,
   const url = `https://www.openstreetmap.org/${identity[1]}/${identity[2]}`;
   if (!place.sources?.some(source => source.provider === "osm" && source.url === url)) return [];
   const rule = normalizeOpeningHours(place.opening_hours);
-  // A bare clock range and 24/7 are permanent opening hours. Holiday, comment,
-  // overlapping and overnight grammar remains unsupported.
+  // A bare clock range and 24/7 are permanent opening hours. Holiday, comment
+  // and overlapping grammar remains unsupported, and so does overnight trade,
+  // except at a night market, which may close after midnight.
   if (!rule || !/\b(?:Mo|Tu|We|Th|Fr|Sa|Su)\b/.test(rule) || /\bPH\b/.test(rule)) return [];
   const clockPairs = [...rule.matchAll(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/g)];
-  if (clockPairs.some(([, start, end]) => end === "24:00" || minutes(end) <= minutes(start))) return [];
+  const pastMidnight = isNightMarket(place);
+  if (!pastMidnight && clockPairs.some(([, start, end]) => end === "24:00" || minutes(end) <= minutes(start))) return [];
   // Pad for venue local dates; the existing selected-date gates choose the
   // real requested day. Hours may hold for part of the year, so each date is
   // read by itself, and one the source does not settle has no market.
+  const factOn = day => buildSelectedDayHoursFact(rule, { weekday: new Date(`${day}T12:00:00Z`).getUTCDay(), date: day });
   const days = Array.from({ length: 10 }, (_, index) => addCalendarDays(reference, index - 1))
-    .map(day => ({ day, fact: buildSelectedDayHoursFact(rule, { weekday: new Date(`${day}T12:00:00Z`).getUTCDay(), date: day }) }))
-    .filter(({ fact }) => fact);
+    .map(day => ({ day, fact: factOn(day) })).filter(({ fact }) => fact);
   if (days.some(({ fact }) => fact.all_day) || days.every(({ fact }) => fact.status === "known")) return [];
   const timezone = normalizeIanaTimezone(timezoneResolver(place.lat, place.lng));
   if (!timezone) return [];
   const groups = new Map();
   // Project only explicitly stated days and clocks.
   for (const { day, fact } of days) {
-    for (const window of fact.windows) {
+    for (const stated of fact.windows) {
+      const window = pastMidnight ? wholeEvening(factOn, day, stated) : stated;
+      if (!window) continue;
+      const closingDay = window.closes <= window.opens ? addCalendarDays(day, 1) : day;
       if (!normalizeSourceEventDateTime(`${day}T${window.opens}`, { timezone })
-        || !normalizeSourceEventDateTime(`${day}T${window.closes}`, { timezone })) continue;
+        || !normalizeSourceEventDateTime(`${closingDay}T${window.closes}`, { timezone })) continue;
       const key = `${window.opens}-${window.closes}`;
       if (!groups.has(key)) groups.set(key, { window, dates: [] });
       groups.get(key).dates.push(day);
@@ -142,6 +148,14 @@ function loaderFailureReason(places) {
 function coordinates(value) {
   return value && typeof value.lat === "number" && Number.isFinite(value.lat) && Math.abs(value.lat) <= 90
     && typeof value.lng === "number" && Number.isFinite(value.lng) && Math.abs(value.lng) <= 180;
+}
+// The hours reader cuts an evening at midnight. Here it is one again, held on
+// the day it began; the cut-off rest of the night before is no market of its own.
+function wholeEvening(factOn, day, window) {
+  const [before, after] = [-1, 1].map(step => factOn(addCalendarDays(day, step))?.windows || []);
+  if (window.opens === "00:00" && before.some(({ closes }) => closes === "24:00")) return null;
+  if (window.closes !== "24:00") return window;
+  return { opens: window.opens, closes: after.find(({ opens }) => opens === "00:00")?.closes || "00:00" };
 }
 function minutes(clock) { const [hour, minute] = clock.split(":").map(Number); return hour * 60 + minute; }
 function result(rows, status, reason = null) {

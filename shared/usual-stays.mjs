@@ -9,7 +9,7 @@ const STAY = {
   church: 25, mosque: 25, synagogue: 25, temple: 25, "town-hall": 15, library: 25,
   park: 40, garden: 40, beach: 60, promenade: 30,
   viewpoint: 15, bridge: 15, square: 15, monument: 15, tower: 25, fountain: 10, lighthouse: 20, landmark: 20, cemetery: 25,
-  market: 40, event_market: 40, shop: 25, bookshop: 25, "vintage-shop": 30,
+  market: 40, event_market: 40, "night-market": 60, shop: 25, bookshop: 25, "vintage-shop": 30,
 };
 const DEFAULT_STAY = 30;
 export const usualStayOf = (type) => STAY[String(type || "")] ?? DEFAULT_STAY;
@@ -42,7 +42,9 @@ export function eventClosesOf(stop) {
   return from === null ? null : to === null ? from + LATE_IN : (to > from ? to : to + 1440) - WORTH_IT;
 }
 
-export const MEAL_TYPES = new Set(["restaurant", "taverna", "pizza"]);
+/** A night market is a dinner, whatever the day ate before it. */
+export const NIGHT_MARKET_TYPE = "night-market";
+export const MEAL_TYPES = new Set(["restaurant", "taverna", "pizza", NIGHT_MARKET_TYPE]);
 export const BAR_TYPES = new Set(["bar", "wine-bar", "cocktail-bar", "rooftop-bar"]);
 export const BARS_OPEN_FROM = 17 * 60;
 export const DINNER_FROM = 18 * 60;
@@ -53,9 +55,10 @@ export const DINNER_FROM = 18 * 60;
  */
 export const EARLY_DINNER = 17 * 60;
 export const beforeTheShow = (waits, latest) => (waits === DINNER_FROM && latest < waits ? Math.max(EARLY_DINNER, latest) : waits);
-/** The minute a stop waits for: bars for the evening, a second table for dinner. 0 when it does not wait. */
+/** The minute a stop waits for: bars for the evening, a second table and a night market for dinner. 0 when it does not wait. */
 export const waitsForEvening = (type, dined) =>
-  BAR_TYPES.has(String(type || "")) ? BARS_OPEN_FROM : MEAL_TYPES.has(String(type || "")) && dined ? DINNER_FROM : 0;
+  BAR_TYPES.has(String(type || "")) ? BARS_OPEN_FROM
+    : type === NIGHT_MARKET_TYPE || (MEAL_TYPES.has(String(type || "")) && dined) ? DINNER_FROM : 0;
 
 /** As long as a day may stand before a door that is about to open, in minutes. */
 export const DOOR_WAIT = 90;

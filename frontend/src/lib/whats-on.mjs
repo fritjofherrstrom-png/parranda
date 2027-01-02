@@ -42,7 +42,7 @@ const INTEREST_CATEGORIES = {
   food: ["food", "market"], fika: ["food"], restaurants: ["food"], brunch: ["food"], cafes: ["food"], bakeries: ["food"], cheap_eats: ["food", "market"],
   culture: ["exhibition", "stage", "talk", "music", "film"], art_museums: ["exhibition"], art_galleries: ["exhibition"],
   history_museums: ["exhibition", "tour", "talk"], historic_sites: ["tour", "exhibition"],
-  marketplaces: ["market", "food"], flea_markets: ["market"], second_hand: ["market"], antique_shops: ["market"],
+  marketplaces: ["market", "food"], flea_markets: ["market"], night_markets: ["market", "food"], second_hand: ["market"], antique_shops: ["market"],
   nightlife: ["nightlife", "music"], live_music: ["music"], wine_bars: ["nightlife", "food"], cocktail_bars: ["nightlife"], beer_places: ["nightlife", "food"],
 };
 

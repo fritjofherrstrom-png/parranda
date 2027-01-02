@@ -33,7 +33,7 @@ export function writeFoodNeeds(value) {
   }
 }
 
-const isMeal = (stop) => ["restaurant", "street-food"].includes(stop?.type) ||
+const isMeal = (stop) => ["restaurant", "street-food", "night-market"].includes(stop?.type) ||
   (Array.isArray(stop?.covered_preferences) && stop.covered_preferences.includes("food"));
 
 /**

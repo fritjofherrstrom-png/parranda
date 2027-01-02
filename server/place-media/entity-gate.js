@@ -129,7 +129,7 @@ const VENUE_CLASSES = readOnlyMap(VENUE_ENTRIES);
 const VENUE_STOP_TYPES = new Set([
   'cafe', 'cafe-bar', 'coffee', 'coffee_shop', 'tea_room', 'bakery', 'restaurant', 'taverna', 'street-food',
   'bar', 'pub', 'rooftop-bar', 'wine-bar', 'cocktail-bar', 'brewery', 'shop', 'vintage-shop', 'second-hand',
-  'second_hand', 'bookshop', 'market', 'food-hall', 'ice-cream',
+  'second_hand', 'bookshop', 'market', 'night-market', 'food-hall', 'ice-cream',
 ]);
 const VENUE_TYPE_PATTERN = /(?:^|[-_])(?:cafe|café|coffee|bakery|restaurant|bistro|taverna|tavern|trattoria|pizzeria|izakaya|food|bar|pub|brewery|wine|shop|store|market|deli)(?:$|[-_])/;
 // Large outdoor stops whose Wikidata coordinate can sit far from the gate.
