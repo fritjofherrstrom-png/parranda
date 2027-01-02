@@ -40,6 +40,7 @@ const { mapRecordToCandidate } = require('./external-open-provider');
 const { overtureTable } = require("./table-character");
 const { overtureVisitFacts } = require("./visit-facts");
 const { normalizePlaceDetails, OVERTURE_KINDS } = require('./place-details');
+const { asNightMarket } = require('./night-market');
 const { evaluateOperationalViability } = require('./operational-viability');
 const { hasGreenspaceCareFacilityConflict } = require('./overture-greenspace-consistency');
 const { resolveCandidateIdentity, matchIdentity, mayMatch, createWikidataCache } = require('../candidates/entity-resolution');
@@ -339,7 +340,7 @@ function mapOvertureRow(row, { minConfidence = DEFAULT_MIN_CONFIDENCE } = {}) {
     ...(overtureVisitFacts(row.category) ? { visit_facts: overtureVisitFacts(row.category) } : {}),
     ...(["restaurant", "street-food"].includes(mapping.type) && overtureTable(row.category) ? { table: overtureTable(row.category) } : {}),
   };
-  return hasGreenspaceCareFacilityConflict(record) ? null : record;
+  return hasGreenspaceCareFacilityConflict(record) ? null : asNightMarket(record, { marked: row.category === "night_market" });
 }
 
 function longitudeClause(lng, delta) {

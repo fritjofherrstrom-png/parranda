@@ -28,6 +28,7 @@ const DAYPART_SLOT = {
   swimming_coast_option: 1,
   vintage_second_hand_option: 1,
   food_anchor: 2, // the day's main meal (lunch / dinner)
+  evening_market_option: 3, // a night market: the evening's dinner
   evening_bar_option: 3, // evening
 };
 const DEFAULT_SLOT = 2;
@@ -68,6 +69,7 @@ const ROLE_LAST_DAYPART = {
   swimming_coast_option: "afternoon",
   vintage_second_hand_option: "afternoon",
   food_anchor: "evening",
+  evening_market_option: "evening",
   evening_bar_option: "evening",
 };
 

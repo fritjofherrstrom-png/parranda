@@ -30,6 +30,7 @@
 
 const { normalizeReadableNames } = require("../../shared/readable-name.mjs");
 const { attestWikidataRecords } = require('./source-url-evidence');
+const { asNightMarket } = require('./night-market');
 
 const DEFAULT_WIKIDATA_ENDPOINT = "https://query.wikidata.org/sparql";
 const DEFAULT_USER_AGENT = "Parranda/1.0 (+https://github.com/fritjofherrstrom-png/parranda)";
@@ -173,7 +174,7 @@ function mapWikidataBinding(binding) {
     binding.ceased.datatype === "http://www.w3.org/2001/XMLSchema#boolean" &&
     (binding.ceased.value === "true" || binding.ceased.value === "1");
 
-  return {
+  return asNightMarket({
     id: `wikidata-${qid}`,
     name,
     type,
@@ -197,7 +198,7 @@ function mapWikidataBinding(binding) {
     ...(website ? { website } : {}),
     ...(readableName ? { readable_name: readableName } : {}),
     ...(ceased ? { operational_status: "inactive", operational_reasons: ["wikidata_dissolved"] } : {}),
-  };
+  }, { names: [binding.nameEn?.value] });
 }
 
 function normalizePublicWebsite(value) {

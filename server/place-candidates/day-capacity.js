@@ -36,7 +36,7 @@ const TYPE_CATEGORY = Object.freeze({
   restaurant: "food", "street-food": "food",
   cafe: "coffee",
   bar: "bars",
-  market: "market",
+  market: "market", "night-market": "market",
   museum: "culture", gallery: "culture",
   beach: "swimming",
   "vintage-shop": "vintage",

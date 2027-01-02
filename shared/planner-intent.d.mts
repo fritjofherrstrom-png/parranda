@@ -3,7 +3,7 @@ export type PlannerPreferenceKey =
   | "restaurants" | "brunch" | "cafes" | "bakeries" | "cheap_eats"
   | "art_museums" | "history_museums" | "art_galleries" | "historic_sites"
   | "viewpoint_places" | "parks_gardens" | "waterside" | "bathing_places"
-  | "marketplaces" | "flea_markets" | "antique_shops"
+  | "marketplaces" | "flea_markets" | "night_markets" | "antique_shops"
   | "wine_bars" | "cocktail_bars" | "beer_places" | "live_music";
 export declare const MAX_PLANNER_PREFERENCES: 7;
 export declare const PLANNER_INTEREST_GROUPS: readonly {

@@ -50,6 +50,7 @@ const { normalizeUserIntents, matchCandidateToIntent, STABLE_PLACE_INTEREST_ROLE
   exactInterestRepresentatives } = require("../candidates/intent-vocabulary");
 const { isCafe } = require('../planner/mealtimes');
 const { normalizePlaceDetails } = require("./place-details");
+const { NIGHT_MARKET_TYPE, bestNightMarkets, isNightMarket, nightMarketKind } = require("./night-market");
 const { createOsmExtractStore } = require("./osm-extract-store");
 const {
   sanitizeTrustedSpatialScope,
@@ -262,6 +263,20 @@ const OSM_TAG_MAP = [
   { key: "tourism", value: "gallery", type: "gallery", tags: ["kultur"] },
   { key: "amenity", value: "arts_centre", type: "gallery", tags: ["kultur"] },
 ];
+
+// Night markets (night-market.js) are found among the map's marketplaces. Where
+// one eats in the evening is part of food, so a day with food asks for them too,
+// with room of their own: they take none from the other kinds.
+const MARKETPLACE = OSM_TAG_MAP.find(({ value }) => value === "marketplace");
+const NIGHT_MARKET_INTERESTS = new Set(["food", "markets", "marketplaces", "night_markets"]);
+const MARKETPLACES_READ = 80;
+const NIGHT_MARKETS_KEPT = 3;
+const NIGHT_MARKETS_ASKED_FOR = 12;
+const wantsNightMarkets = (intents = []) => intents.some(intent => NIGHT_MARKET_INTERESTS.has(intent));
+// A market by day stays out of a day that asked for none.
+const asksForMarkets = intents => intents.some(intent => ["markets", "marketplaces", "flea_markets"].includes(intent));
+const withoutUnaskedMarkets = (records, intents = []) => (!intents.length || !wantsNightMarkets(intents) || asksForMarkets(intents) ? records
+  : records.filter(({ type }) => type !== MARKETPLACE.type));
 
 // These refinements of already admitted categories get their own bounded
 // output only when requested. They do not change the underlying mapping.
@@ -575,13 +590,13 @@ function createOpenDataLoader({
   function answerLocally(question) {
     if (!localSource || typeof localSource.answer !== "function") return null;
     try {
-      const { groups, perCategory, named } = planOverpassGroups(question);
+      const { groups, perCategory, named, limitOf } = planOverpassGroups(question);
       const categories = [...groups.keys()];
       const answered = localSource.answer({
         anchors: question.anchors,
         radiusM: question.radiusM,
         perCategory,
-        groups: [...groups].map(([category, selectors]) => ({ selectors, named: named(category) })),
+        groups: [...groups].map(([category, selectors]) => ({ selectors, named: named(category), limit: limitOf(category) })),
       });
       if (!answered || !Array.isArray(answered.payload?.elements)) return null;
       // The store counts each group as it prints it. Under the whole-disc plan
@@ -777,7 +792,7 @@ function createOpenDataLoader({
     for (const targetEndpoint of localPayload ? [null] : resolvedEndpoints) {
       const attempt = localPayload ? { ok: true, payload: localPayload } : await attemptOverpass(targetEndpoint, query);
       if (attempt.ok) {
-        const mapped = mapOsmPayload(attempt.payload);
+        const mapped = withoutUnaskedMarkets(mapOsmPayload(attempt.payload), queryIntents);
         const records = balanceMappedRecords(mapped, boundedLimit, { lat, lng }, {
           requestedIntents,
           walkingTargetBand,
@@ -1449,10 +1464,12 @@ function planOverpassGroups({ limit, mappings = OSM_TAG_MAP, focusedIntents = []
     });
     if (selectors.length) groups.set(intent, selectors);
   }
-  if (wholeDisc) return { groups, perCategory: OSM_GROUP_ELEMENT_CEILING, named: () => true };
   const perCategory = groups.size === broadGroupCount ? Math.max(6, Math.ceil(limit / groups.size))
     : Math.max(1, Math.floor(limit / groups.size));
-  return { groups, perCategory, named: (category) => OSM_OUTDOOR_INTERESTS.has(category) };
+  if (wantsNightMarkets(focusedIntents)) groups.set(NIGHT_MARKET_TYPE, [MARKETPLACE]);
+  if (wholeDisc) return { groups, perCategory: OSM_GROUP_ELEMENT_CEILING, named: () => true, limitOf: () => OSM_GROUP_ELEMENT_CEILING };
+  return { groups, perCategory, named: (category) => category === NIGHT_MARKET_TYPE || OSM_OUTDOOR_INTERESTS.has(category),
+    limitOf: (category) => (category === NIGHT_MARKET_TYPE ? MARKETPLACES_READ : perCategory) };
 }
 
 // One `source_cut` for the day from the passes that reached the ceiling, or
@@ -1480,7 +1497,7 @@ function overpassRuntimeError(payload) {
 }
 
 function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_TAG_MAP, focusedIntents = [], wholeDisc = false }) {
-  const { groups, perCategory, named } = planOverpassGroups({ limit, mappings, focusedIntents, wholeDisc });
+  const { groups, named, limitOf } = planOverpassGroups({ limit, mappings, focusedIntents, wholeDisc });
   const blocks = [];
   let i = 0;
   for (const [category, entries] of groups) {
@@ -1496,7 +1513,7 @@ function buildOverpassQueryForAnchors({ anchors, radiusM, limit, mappings = OSM_
           .map(kind => `${kind}${selector}${nameFilter}(around:${radiusM},${lat},${lng});`));
       })
       .join("");
-    blocks.push(`(${filters})->.${setName};.${setName} out center ${perCategory};`);
+    blocks.push(`(${filters})->.${setName};.${setName} out center ${limitOf(category)};`);
     i += 1;
   }
   return `[out:json][timeout:${OVERPASS_QUERY_TIMEOUT_SECONDS}];${blocks.join("")}`;
@@ -1523,6 +1540,15 @@ function mapOsmPayload(payload) {
 }
 
 function balanceMappedRecords(mapped, limit, origin, { requestedIntents = [], walkingTargetBand = null, availabilityWindow = null } = {}) {
+  // Night markets stand beside the cut: a town with many must not lose its
+  // museums to them, nor a dense one its only night market to restaurants.
+  const markets = mapped.filter(isNightMarket);
+  if (markets.length) {
+    return [...balanceMappedRecords(mapped.filter(record => !markets.includes(record)), limit, origin,
+      { requestedIntents, walkingTargetBand, availabilityWindow }),
+    ...bestNightMarkets(markets, requestedIntents.includes("night_markets") || asksForMarkets(requestedIntents) ? NIGHT_MARKETS_ASKED_FOR : NIGHT_MARKETS_KEPT,
+      { weekday: normalizeAvailabilityWindow(availabilityWindow)?.weekday, distanceOf: record => distanceKm(origin, record) })];
+  }
   const ranked = rankMappedRecords(mapped, origin, availabilityWindow);
   if (mapped.length <= limit) return ranked;
 
@@ -1608,7 +1634,7 @@ function mappingsForRequestedIntents(requestedIntents = []) {
   if (!requestedIntents.length) return OSM_TAG_MAP;
   const requested = new Set(requestedIntents);
   const mappings = OSM_TAG_MAP.filter((mapping) =>
-    [...requested].some(
+    (mapping === MARKETPLACE && requested.has("night_markets")) || [...requested].some(
       (intent) => matchCandidateToIntent({ type: mapping.type, tags: mapping.tags }, intent).level === "strong",
     ),
   );
@@ -1982,14 +2008,16 @@ function mapOsmElement(element, given = null) {
       .flatMap((value) => value.split(";")),
   ).filter((value) => value !== name);
   const operational = extractOsmOperationalMetadata(tags, { website, openingHours });
-  const details = osmPlaceDetails(tags, mapping.type);
+  const nightMarket = mapping.type === MARKETPLACE.type && tags.amenity === MARKETPLACE.value ? nightMarketKind({ names: [tags.name, tags["name:en"], tags.alt_name],
+    openingHours, marked: tags.marketplace === "night_market" }) : null;
+  const details = nightMarket ? normalizePlaceDetails({ kind: nightMarket }, NIGHT_MARKET_TYPE) : osmPlaceDetails(tags, mapping.type);
   const readableName = osmReadableNames(tags);
   const visitFacts = osmVisitFacts(tags);
 
   return {
     id: `osm-${elementType}-${osmId}`,
     name,
-    type: mapping.type,
+    type: nightMarket ? NIGHT_MARKET_TYPE : mapping.type,
     lat: coords.lat,
     lng: coords.lng,
     tags: details?.kind === 'swimming_prohibited' ? mapping.tags.filter(tag => tag !== 'bathing') : mapping.tags.slice(),
@@ -2290,8 +2318,10 @@ function createMapGraphSource({ cache = null, fetcher, now = () => Date.now(), t
   return createOsmGraphSource({
     ...(fetcher ? { fetcher } : {}), ...(timeoutMs ? { timeoutMs } : {}), cache,
     gate: createOverpassGate({ now, maxWaitMs: timeoutMs || 9000 }),
-    selectorsFor: intent => OSM_TAG_MAP.filter(({ type, tags }) => matchCandidateToIntent({ type, tags }, intent).level !== "none"),
-    toRecords: (elements, { origin, intents }) => balanceMappedRecords(mapOsmPayload({ elements }), DEFAULT_LIMIT, origin, { requestedIntents: intents }),
+    selectorsFor: intent => intent === "night_markets" ? [MARKETPLACE]
+      : OSM_TAG_MAP.filter(({ type, tags }) => matchCandidateToIntent({ type, tags }, intent).level !== "none"),
+    toRecords: (elements, { origin, intents }) => balanceMappedRecords(withoutUnaskedMarkets(mapOsmPayload({ elements }), intents),
+      DEFAULT_LIMIT, origin, { requestedIntents: intents }),
     attest: rows => attestPublicPlaceRecords(rows, "osm"),
   });
 }
@@ -2463,7 +2493,10 @@ function composeOpenDataLoaders(
         const near = [...rows, ...found].filter(row => distanceKm(primaryAnchor, row) <= radiusKm);
         const intents = supplyProfile(near, wanted).requested_intents_missing;
         if (!intents.length) break;
-        const read = await mapGraphSource.load(primaryAnchor, { intents, radiusKm }).catch(failedSourceValue);
+        // Dinner at a night market rides along with the first question, and asks none of its own.
+        const evening = radiusKm === MISSING_KIND_RADII_KM[0] && wantsNightMarkets(wanted) && !intents.includes("night_markets") &&
+          !rows.some(isNightMarket) ? ["night_markets"] : [];
+        const read = await mapGraphSource.load(primaryAnchor, { intents: [...intents, ...evening], radiusKm }).catch(failedSourceValue);
         found.push(...read);
         if (read.source_error) break;
       }
