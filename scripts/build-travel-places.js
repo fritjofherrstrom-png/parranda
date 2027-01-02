@@ -5,6 +5,8 @@
 // Parranda offers when a reader names an area too wide to walk, and
 // config/travel-areas.json, the names of such areas ("Bali", "Kreta",
 // "Italien"), so that a search finds the island and not a farm called the same.
+// config/travel-sights.json holds what there is to see at those towns
+// (scripts/travel-sights.js).
 //
 //   node scripts/build-travel-places.js <geonames-cities1000.v1.json>
 //
@@ -19,6 +21,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { fold } = require('../server/place-candidates/place-gazetteer');
+const { NEAR_KM, readSources, sightsNear, drawFinder } = require('./travel-sights');
 
 const ENDPOINT = 'https://qlever.dev/api/wikidata';
 const MAP_ENDPOINT = 'https://nominatim.openstreetmap.org/';
@@ -234,7 +237,8 @@ function townFinder(register) {
   };
 }
 
-function townsOf(items, register) {
+/** `drawsOf(town)` says what the map has much of there, in a few words. */
+function townsOf(items, register, drawsOf = () => []) {
   const find = townFinder(register), found = new Map();
   for (const item of items) {
     const row = find(item);
@@ -252,11 +256,14 @@ function townsOf(items, register) {
     const name = en || register.names[row];
     // A Swedish name only where Swedish has one of its own: Florens, Köpenhamn.
     const own = sv && words(sv) !== words(name) && !` ${words(sv)} `.includes(` ${words(name)} `) ? sv : null;
-    (byCountry[register.countries[register.country[row]]] ||= []).push([name, Number(register.lat[row].toFixed(4)), Number(register.lng[row].toFixed(4)), guides, ...(own ? [own] : [])]);
+    const lat = Number(register.lat[row].toFixed(4)), lng = Number(register.lng[row].toFixed(4));
+    const draws = drawsOf({ lat, lng, population: register.population[row] }).join(' ');
+    (byCountry[register.countries[register.country[row]]] ||= []).push([name, lat, lng, guides, ...(own || draws ? [own] : []), ...(draws ? [draws] : [])]);
   }
   return Object.fromEntries(Object.entries(byCountry).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
+const sightRow = ({ en, lat, lng, weight, sv }) => [en, Number(lat.toFixed(4)), Number(lng.toFixed(4)), Math.round(weight), ...(sv ? [sv] : [])];
 const areaRow = ({ en, kind, country, lat, lng, guides, relation, sv }) => [en, kind, country, lat, lng, guides, relation, ...(sv ? [sv] : [])];
 
 function write(name, body) {
@@ -274,20 +281,26 @@ async function readSource() {
 
 async function main() {
   const register = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-  const items = readItems(await readSource()), named = areasOf(items, register), towns = townsOf(items, register);
-  const areas = await onTheMap(named, mapReader());
-  console.log(save(towns, areas, register));
+  const items = readItems(await readSource()), named = areasOf(items, register);
+  const [areas, sources] = await Promise.all([onTheMap(named, mapReader()), readSources()]);
+  const towns = townsOf(items, register, drawFinder(sources.points, sources.bySea));
+  const sights = sightsNear(Object.values(towns).flat().map(([name, lat, lng, , sv]) => ({ lat, lng, names: [name, sv].filter(Boolean) })), sources.sights);
+  console.log(save({ towns, areas, sights }, register));
 }
 
-function save(towns, areas, register) {
-  const count = Object.values(towns).flat().length;
-  if (count < 10000 || areas.length < 500) throw new Error(`Only ${count} towns and ${areas.length} areas; refusing to replace the files.`);
+function save({ towns, areas, sights }, register) {
+  const rows = Object.values(towns).flat(), count = rows.length, drawn = rows.filter(([, , , , , draws]) => draws).length;
+  if (count < 10000 || areas.length < 500 || sights.length < 10000 || drawn < 1000) {
+    throw new Error(`Only ${count} towns (${drawn} with something the map has much of), ${areas.length} areas and ${sights.length} sights; refusing to replace the files.`);
+  }
   const wikidata = { name: 'Wikidata', license: 'CC0-1.0', url: 'https://www.wikidata.org/', built_at: new Date().toISOString().slice(0, 10) };
   const geonames = { name: 'GeoNames', license: 'CC-BY-4.0', url: 'https://www.geonames.org/', built_at: register.source.built_at.slice(0, 10) };
+  const map = { name: 'OpenStreetMap', license: 'ODbL-1.0', url: 'https://www.openstreetmap.org/copyright', built_at: wikidata.built_at };
   const lines = Object.entries(towns).map(([country, rows]) => `    ${JSON.stringify(country)}: ${JSON.stringify(rows)}`);
-  const townSize = write('travel-towns.json', `{\n  "source": ${JSON.stringify({ places: geonames, guides: wikidata })},\n  "known_everywhere": ${KNOWN_EVERYWHERE},\n  "columns": ["name", "lat", "lng", "guides", "name_sv"],\n  "towns": {\n${lines.join(',\n')}\n  }\n}\n`);
+  const townSize = write('travel-towns.json', `{\n  "source": ${JSON.stringify({ places: geonames, guides: wikidata, draws: map })},\n  "known_everywhere": ${KNOWN_EVERYWHERE},\n  "columns": ["name", "lat", "lng", "guides", "name_sv", "draws"],\n  "towns": {\n${lines.join(',\n')}\n  }\n}\n`);
   const areaSize = write('travel-areas.json', `{\n  "source": ${JSON.stringify({ areas: wikidata })},\n  "columns": ["name", "kind", "country", "lat", "lng", "guides", "osm_relation", "name_sv"],\n  "areas": [\n${areas.map((area) => `    ${JSON.stringify(areaRow(area))}`).join(',\n')}\n  ]\n}\n`);
-  return `${count} towns in ${Object.keys(towns).length} countries (${townSize}), ${areas.length} areas (${areaSize})`;
+  const sightSize = write('travel-sights.json', `{\n  "source": ${JSON.stringify({ sights: wikidata, to_visit: map })},\n  "near_km": ${NEAR_KM},\n  "columns": ["name", "lat", "lng", "weight", "name_sv"],\n  "sights": [\n${sights.map((sight) => `    ${JSON.stringify(sightRow(sight))}`).join(',\n')}\n  ]\n}\n`);
+  return `${count} towns in ${Object.keys(towns).length} countries (${townSize}), ${areas.length} areas (${areaSize}), ${sights.length} sights (${sightSize})`;
 }
 
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exit(1); });

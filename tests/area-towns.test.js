@@ -84,6 +84,7 @@ test('every town offered is a signed choice, named in the language of the page',
   assert.equal(intake.candidates_considered, intake.candidates.length);
   const ubud = intake.candidates.find(({ title }) => title === 'Ubud');
   assert.equal(ubud.query, 'Ubud, Bali, Indonesien');
+  assert.ok(ubud.sights.includes('Goa Gajah') && Array.isArray(ubud.draws), 'with what there is');
   const receipt = placeSelectionStore.read(ubud.selection_id);
   assert.deepEqual([receipt.label, receipt.lat, receipt.lng], [ubud.query, ubud.lat, ubud.lng]);
 

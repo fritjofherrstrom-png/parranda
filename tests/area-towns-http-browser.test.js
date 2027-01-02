@@ -46,6 +46,9 @@ test('a reader who picks Bali is asked for a town, and the town they pick is pla
   const rows = choice.getByRole('listitem').getByRole('button');
   const first = await rows.count();
   assert.equal(first, 8);
+  assert.match(await rows.filter({ hasText: 'Ubud' }).innerText(), /Goa Gajah/, 'each town says what there is');
+  assert.match(await rows.filter({ hasText: 'Kuta' }).innerText(), /Strand, surf, nattliv/);
+  assert.ok(await choice.getByRole('link', { name: 'Wikidata' }).isVisible(), 'and where that comes from');
   const layout = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   assert.ok(layout[0] <= layout[1], 'nothing runs out of the phone');
   await choice.getByRole('button', { name: /^Visa \d+ orter till$/ }).click();

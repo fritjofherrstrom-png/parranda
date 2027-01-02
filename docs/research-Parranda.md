@@ -111,7 +111,11 @@ utifrån beslutad last och budget; inget nytt avtal eller byte beslutas här.
   - Raden har ingen OSM-identitet och inga gränser.
 - **En brytare.** Efter två fel i rad frågas Photon inte på 30 s. Därefter skickas en provfråga i bakgrunden.
 
-**Stora områden.** `config/travel-areas.json` håller namnen på öar, regioner och länder som resenärer skriver om, med numret på deras kontur på OpenStreetMap. Photon listar inga öar och kan inte svenska områdesnamn. `config/travel-towns.json` håller orterna som erbjuds när ett sådant område väljs. Båda skrivs av `node scripts/build-travel-places.js <geonames-cities1000.v1.json>` från Wikidata (CC0) och GeoNames (CC BY 4.0), och behöver bara skrivas om när listan ska förnyas.
+**Stora områden.** `config/travel-areas.json` håller namnen på öar, regioner och länder som resenärer skriver om, med numret på deras kontur på OpenStreetMap. Photon listar inga öar och kan inte svenska områdesnamn. `config/travel-towns.json` håller orterna som erbjuds när ett sådant område väljs. `config/travel-sights.json` håller namngivna platser inom 15 km från orterna, så att listan kan säga vad som finns där. Filerna skrivs av `node scripts/build-travel-places.js <geonames-cities1000.v1.json>` från Wikidata (CC0), GeoNames (CC BY 4.0) och OpenStreetMap (ODbL), och behöver bara skrivas om när listorna ska förnyas.
+
+- Platserna ordnas efter hur många wikier som skriver om dem. En plats som kartan inte märker som besöksmål räknas till hälften. Det är ett mått på hur känd platsen är, inte på hur bra den är.
+- Orden strand, surf, nattliv, dykning, skidåkning, varma källor och vingårdar kommer från hur mycket kartan har av det nära orten. Det räknas mot ortens folkmängd, annars vore varje huvudstad en dykort. Undantaget är en namngiven strand vid havet.
+- En ort utan uppgifter visas med bara sitt namn.
 
 Ett tomt svar från en frisk Photon ersätts aldrig. Nominatim används inte för förslag. Om en egen Photon behövs pekar `PARRANDA_PLACE_SUGGESTIONS_ENDPOINT` ut den, och registret stängs av med `PARRANDA_PLACE_GAZETTEER=disabled`.
 

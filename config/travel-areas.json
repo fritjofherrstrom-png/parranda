@@ -1,5 +1,5 @@
 {
-  "source": {"areas":{"name":"Wikidata","license":"CC0-1.0","url":"https://www.wikidata.org/","built_at":"2027-01-01"}},
+  "source": {"areas":{"name":"Wikidata","license":"CC0-1.0","url":"https://www.wikidata.org/","built_at":"2027-01-02"}},
   "columns": ["name", "kind", "country", "lat", "lng", "guides", "osm_relation", "name_sv"],
   "areas": [
     ["China","country","CN",35.845,103.452,27,270056,"Kina"],
@@ -179,7 +179,6 @@
     ["Seychelles","country","SC",-7.1,52.767,22,536765,"Seychellerna"],
     ["Sierra Leone","country","SL",8.5,-12.1,22,192777],
     ["Kosovo","country","XK",42.55,20.833,22,2088990],
-    ["Gibraltar","country","GI",36.14,-5.35,22,1278736],
     ["England","nation","GB",53,-1,21,58447],
     ["California","region","US",37,-120,21,165475,"Kalifornien"],
     ["Barbados","country","BB",13.17,-59.553,21,547511],
@@ -230,7 +229,7 @@
     ["North Rhine-Westphalia","region","DE",51.467,7.55,18,62761,"Nordrhein-Westfalen"],
     ["Tuscany","region","IT",43.45,11.2,18,41977,"Toscana"],
     ["Sicily","region","IT",37.6,14.017,18,39152,"Sicilien"],
-    ["Mallorca","island","ES",39.617,2.983,18,2178883],
+    ["Mallorca","island","ES",39.617,2.983,18,6803636],
     ["American Samoa","region","US",-14.296,-170.708,18,2177187,"Amerikanska Samoa"],
     ["Cook Islands","country","CK",-21.2,-159.8,18,2184233,"Cooköarna"],
     ["French Polynesia","region","FR",-17.7,-149.4,18,3412620,"Franska Polynesien"],

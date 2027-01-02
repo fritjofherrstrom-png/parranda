@@ -24,7 +24,7 @@ const SAME_TOWN_KM = 10;
 const AROUND_ANCHOR_KINDS = new Set(["settlement", "district"]);
 
 const towns = Object.entries(register.towns).flatMap(([country, rows]) =>
-  rows.map(([name, lat, lng, guides, nameSv]) => ({ name, nameSv: nameSv || null, lat, lng, guides, country: country.toLowerCase() })));
+  rows.map(([name, lat, lng, guides, nameSv, draws]) => ({ name, nameSv: nameSv || null, lat, lng, guides, country: country.toLowerCase(), draws: draws ? draws.split(" ") : [] })));
 
 const townsOfCountry = Map.groupBy(towns, ({ country }) => country);
 
