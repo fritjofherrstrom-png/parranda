@@ -76,7 +76,7 @@ const TYPE_DAYPART_HINTS = {
   restaurant: "midday", food: "midday", taverna: "midday", "street-food": "midday", "fast_food": "midday", lunch: "midday",
   museum: "midday", gallery: "midday", "arts_centre": "midday", castle: "midday", monument: "midday", church: "midday", history: "midday",
   viewpoint: "afternoon", scenic: "afternoon", park: "afternoon", garden: "afternoon", "nature_reserve": "afternoon", beach: "afternoon", promenade: "afternoon", waterfront: "afternoon",
-  bar: "evening", pub: "evening", nightclub: "evening", "wine-bar": "evening", cocktail: "evening",
+  "night-market": "evening", bar: "evening", pub: "evening", nightclub: "evening", "wine-bar": "evening", cocktail: "evening",
 };
 const DAYPART_EXPLICIT_WEIGHT = 2;
 const DAYPART_INFERRED_WEIGHT = 1;

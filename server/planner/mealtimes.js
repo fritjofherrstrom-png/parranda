@@ -7,7 +7,8 @@
 // (frontend/src/lib/day-clock.mjs), coarser here because only the hour matters.
 const { dayStartMinute, legMinutes } = require('./arrival-estimate');
 const { planningWindows } = require('../place-candidates/opening-hours');
-const { BARS_OPEN_FROM, DOOR_WAIT, usualStayOf, waitsForEvening } = require('../../shared/usual-stays.mjs');
+const { isNightMarket } = require('../place-candidates/night-market');
+const { BARS_OPEN_FROM, DINNER_FROM, DOOR_WAIT, usualStayOf, waitsForEvening } = require('../../shared/usual-stays.mjs');
 
 const TABLES = new Set(['restaurant', 'taverna', 'pizza']);
 const INDOOR = new Set(['museum', 'gallery', 'castle', 'palace', 'church', 'mosque', 'synagogue', 'temple', 'library']);
@@ -34,7 +35,7 @@ const EVENING_ENDS = 22 * 60 + 45;
 const PER_EVENING_STOP = 40;
 const PER_DAY_STOP = 50;
 const SHORTEST_EVENING = 3;
-const stay = type => TABLES.has(type) ? 60 : type === 'museum' ? 75 : INDOOR.has(type) ? 35 : 25;
+const stay = type => TABLES.has(type) || isNightMarket({ type }) ? 60 : type === 'museum' ? 75 : INDOOR.has(type) ? 35 : 25;
 // The engine's own stops carry `kind`; the published ones `type`.
 const typeOf = stop => String(stop?.kind || stop?.type || '');
 const hoursKnown = stop => (stop?.selectedDayHours ?? stop?.selected_day_hours)?.status === 'known';
@@ -62,20 +63,21 @@ const mustEnd = mealContext => (Number.isFinite(mealContext?.endMinute) ? mealCo
 const startOf = mealContext => dayStartMinute(mealContext) ?? (mealContext?.laterDay !== true ? null
   : mustEnd(mealContext) === null ? USUAL_START : Math.max(EARLIEST_START, Math.min(USUAL_START, mustEnd(mealContext) - 180)));
 /** A day with an end is planned against it, also when its start is only the usual one. */
-/** A bar, which waits for the evening, in a day that ends before it could be visited. */
-const opensAfterDay = (stop, endMinute) => Number.isFinite(endMinute) && BARS.has(typeOf(stop)) &&
-  BARS_OPEN_FROM + usualStayOf(typeOf(stop)) > endMinute;
+/** A bar or a night market, which wait for the evening, in a day that ends before they could be visited. */
+const opensAfterDay = (stop, endMinute) => Number.isFinite(endMinute) && (BARS.has(typeOf(stop)) || isNightMarket(stop)) &&
+  (isNightMarket(stop) ? DINNER_FROM : BARS_OPEN_FROM) + usualStayOf(typeOf(stop)) > endMinute;
 const plannedStart = mealContext => (mustEnd(mealContext) === null ? dayStartMinute(mealContext) : startOf(mealContext));
 
 function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) {
   const startMinute = startOf(mealContext);
   const endMinute = mustEnd(mealContext);
-  if (startMinute === null || !(endMinute !== null || stops.some(stop => TABLES.has(typeOf(stop)) || typeOf(stop) === 'street-food' || BARS.has(typeOf(stop)) ||
+  if (startMinute === null || !(endMinute !== null || stops.some(stop => TABLES.has(typeOf(stop)) || typeOf(stop) === 'street-food' || BARS.has(typeOf(stop)) || isNightMarket(stop) ||
       planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours) || unproven(stop)))) return null;
   const without = (candidate, hasRoom) => {
     let at = startMinute, previous = start;
     return candidate.filter(stop => {
       at += (previous && legMinutes(previous, stop)) || 0;
+      if (isNightMarket(stop)) at = Math.max(at, DINNER_FROM);
       const room = hasRoom(stop, at);
       at += stay(typeOf(stop));
       previous = stop;
@@ -105,7 +107,7 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
           const windows = planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
           // No bar at ten in the morning either, unless its own hours say so.
           if (index || (known && !windows?.length)) at = Math.max(at, waitsForEvening(typeOf(stop), dined));
-          dined ||= TABLES.has(typeOf(stop));
+          dined ||= TABLES.has(typeOf(stop)) || isNightMarket(stop);
           if (windows?.length && windows.every(({ opens }) => clockMinute(opens) > at)) {
             const wait = Math.min(...windows.map(({ opens }) => clockMinute(opens))) - at;
             // A start the reader gave stands, and a door about to open is waited for.
@@ -133,7 +135,11 @@ function createMealtimePolicy(stops, { start = null, mealContext = null } = {}) 
       for (const stop of candidate) {
         at += (previous && legMinutes(previous, stop)) || 0;
         const type = typeOf(stop);
-        if (TABLES.has(type)) {
+        if (isNightMarket(stop)) {
+          at = Math.max(at, DINNER_FROM);
+          if (taken.has(1)) awkward += 1;
+          taken.add(1);
+        } else if (TABLES.has(type)) {
           // A full day has time to spare between its lunch and its dinner.
           if (mealContext.fullDay === true && taken.has(0) && at < MEALTIMES[1][0]) at = MEALTIMES[1][0];
           const meal = MEALTIMES.findIndex(([from, to]) => at >= from && at <= to);
@@ -195,12 +201,13 @@ function createLateSightCount(mealContext) {
 }
 
 const isTable = stop => TABLES.has(typeOf(stop));
-/** A kebab beside a restaurant lunch is a second lunch. */
-const isHotFood = stop => isTable(stop) || typeOf(stop) === 'street-food';
+/** A kebab beside a restaurant lunch is a second lunch, and a night market is a dinner. */
+const isHotFood = stop => isTable(stop) || typeOf(stop) === 'street-food' || isNightMarket(stop);
 /** false when two places to eat cannot be a lunch and a dinner by their own known hours: a second lunch is no dinner. */
 function lunchAndDinner(stops) {
   const eaten = stops.filter(isHotFood);
   const serves = (stop, [from, to]) => {
+    if (isNightMarket(stop) && to < DINNER_FROM) return false;
     const windows = planningWindows(stop?.selectedDayHours ?? stop?.selected_day_hours);
     return !windows || windows.some(({ opens, closes }) => Math.min(clockMinute(closes), to) - Math.max(clockMinute(opens), from) >= 45);
   };

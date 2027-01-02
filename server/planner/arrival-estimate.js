@@ -50,13 +50,15 @@
 //   Two explicit placements resolve it, and only these:
 //   - 'planned_later': the meal plan has placed the stop in a later daypart
 //     (plannedMealDaypart, e.g. dinner in the evening) and a window fits a
-//     minimum visit inside that daypart.
+//     minimum visit inside that daypart. A night market is always the
+//     evening's: the visit never starts before it, whatever its hours say.
 //   - 'wait': it opens at most MAX_MARKED_WAIT_MINUTES after the planned
 //     arrival. The wait is published with the opening time, never implied.
 //   Anything longer stays 'opens_later' and is published as such. It is not
 //   a placement: the line never waits for it, and it stays a conflict.
 const { normalizeSelectedDayHoursFact, planningWindows } = require('../place-candidates/opening-hours');
 const { preferenceFit } = require('./preference-focus');
+const { isNightMarket } = require('../place-candidates/night-market');
 
 const WALK_DETOUR = 1.22;
 const WALK_MINUTES_PER_KM = 12;
@@ -172,9 +174,14 @@ function placeAtArrival(stop, arrival) {
   const { verdict, known, ahead, planned } = assessArrival(stop, arrival);
   const at = Number.isFinite(arrival) ? arrival : arrival?.earliest;
   if (verdict === 'closed_on_arrival') return { status: 'ended', opens: null, visit: at };
+  const [evening] = DAYPART_MINUTES.evening;
+  if (verdict === 'unproven' && isNightMarket(stop) && at < evening) {
+    const { status, visit } = placeAtArrival(stop, evening);
+    return status === 'ended' ? { status, opens: null, visit: at } : { status: known ? 'covers' : 'unknown', opens: null, visit };
+  }
   if (verdict === 'unproven') return { status: known ? 'covers' : 'unknown', opens: null, visit: at };
   const next = Math.min(...ahead.map(([opens]) => opens));
-  const band = DAYPART_MINUTES[stop?.plannedMealDaypart];
+  const band = DAYPART_MINUTES[isNightMarket(stop) ? 'evening' : stop?.plannedMealDaypart];
   const stay = minimumStayMinutes(stop);
   const slots = band ? ahead.map(([opens, closes]) => [Math.max(opens, band[0], planned), Math.min(closes, band[1])])
     .filter(([from, until]) => from + stay <= until) : [];

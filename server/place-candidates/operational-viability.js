@@ -14,6 +14,7 @@ const OPERATIONAL_PLACE_TYPES = new Set([
   "cafe",
   "bar",
   "market",
+  "night-market",
   "vintage-shop",
   "museum",
   "gallery",

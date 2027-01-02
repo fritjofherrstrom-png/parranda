@@ -30,6 +30,9 @@ const {
   sanitizeCandidateReachPolicy,
 } = require("./candidate-reach-policy");
 const { areaFirst } = require("./named-area");
+const { NIGHT_MARKET_TYPE, heldThatEvening, isNightMarket } = require("../place-candidates/night-market");
+
+const EVENING_MARKET_ROLE = "evening_market_option";
 
 const ROLE_SPEC = Object.freeze({
   scenic_anchor: { intents: ["scenic"], slot: "anchor", gate: "may_anchor_route", primaryTypes: ["viewpoint", "lookout", "overlook"] },
@@ -50,12 +53,18 @@ const EXPERIMENT_ROLE_SPEC = Object.freeze({
   culture_stop: { intents: ["museums"], slot: "stop", gate: "may_influence_routes", primaryTypes: ["museum", "gallery"] },
   market_stop: { intents: ["markets"], slot: "stop", gate: "may_influence_routes", primaryTypes: ["market", "event_market"] },
   green_walk_stop: { intents: ["green"], slot: "stop", gate: "may_influence_routes", primaryTypes: ["park", "garden", "promenade"] },
+  // A night market is an evening of its own. It never competes with the
+  // restaurants for the day's tables, nor with a market by day; the evening
+  // makes room for it (planner/evening-market.js). The role exists only where
+  // there is one, or when one was asked for.
+  [EVENING_MARKET_ROLE]: { intents: ["night_markets", "marketplaces", "markets"], serves: ["food", "bars"], slot: "option", gate: "may_influence_routes",
+    primaryTypes: [NIGHT_MARKET_TYPE] },
 });
 
 // Roles where a place people travel to see is the better answer. Food, coffee,
 // bars and second hand stay local: a much-written-about restaurant is not a
 // reason to eat there. One carrying sight, the rest of the day from around it.
-const SIGHT_ROLES = new Set(["scenic_anchor", "culture_stop", "market_stop", "green_walk_stop"]);
+const SIGHT_ROLES = new Set(["scenic_anchor", "culture_stop", "market_stop", "green_walk_stop", EVENING_MARKET_ROLE]);
 
 // #272 — generic local-feel preference (agnostic experiment only). Within a
 // status bucket, external candidates order by: non-chain primary-type (0),
@@ -234,6 +243,9 @@ function selectPlannerRoleCandidates(cityConfig, payload = {}, helpers = {}) {
   // Experiment-only roles (#277) join the set ONLY on the agnostic experiment
   // path; every other caller sees exactly the shared ROLE_SPEC.
   const activeRoleSpec = localFeelActive ? { ...ROLE_SPEC, ...EXPERIMENT_ROLE_SPEC } : ROLE_SPEC;
+  if (localFeelActive && !requestedIntents.has("night_markets") && !roleCandidatePool.pool.some(({ candidate }) => isNightMarket(candidate))) {
+    delete activeRoleSpec[EVENING_MARKET_ROLE];
+  }
   if (localFeelActive) {
     for (const [role, spec] of Object.entries(activeRoleSpec)) {
       const exact = [...requestedIntents].filter(intent => STABLE_PLACE_INTEREST_ROLES[intent] === role);
@@ -644,11 +656,19 @@ function buildRankedEntriesForRole(role, spec, candidatePool, localFeelActive = 
   const needs = table ? foodNeeds : [];
   const origin = candidatePool.context.origin;
   const inReach = candidate => !validCoordinates(origin) || distanceKm(origin, candidate) <= FOOD_NEED_REACH_KM;
+  const day = candidatePool.context.date || null;
+  const evening = { date: day, weekday: day ? new Date(`${day}T12:00:00Z`).getUTCDay() : null };
+  // Closed that evening by its own hours or its name, or with hours nobody can
+  // read for the date (many are seasonal): not a place to send anybody.
+  const mayServe = candidate => (isNightMarket(candidate)
+    ? role === EVENING_MARKET_ROLE && heldThatEvening({ names: [candidate.label], openingHours: candidate.opening_hours }, evening)
+    : role !== EVENING_MARKET_ROLE);
   const entries = candidatePool.pool
+    .filter(({ candidate }) => mayServe(candidate))
     .map(({ candidate, derived, gates, evidence, availability, operational, experimental_admission }) => {
       const fit = scoreCandidateFit({
         candidate,
-        userIntents: spec.intents,
+        userIntents: spec.serves ? [...spec.intents, ...spec.serves] : spec.intents,
         userModifiers: candidatePool.normalized.modifiers,
         context: candidatePool.context,
       });

@@ -6,6 +6,7 @@ const { normalizeSelectedDayHoursFact, planningWindows } = require('../place-can
 const { resolveTimeBandFromHour } = require('../candidates/candidate-pool');
 const { preferenceFit } = require('./preference-focus');
 const { isHotFood } = require('./mealtimes');
+const { isNightMarket } = require('../place-candidates/night-market');
 const minute = value => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
 
 function createMealOrderPolicy(stops, context) {
@@ -33,7 +34,8 @@ function createMealOrderPolicy(stops, context) {
   // Two tables and nothing else are a lunch and a dinner too (mealBudget).
   const holdsDinner = day => day.length >= 3 || (day.length === 2 && day.every(isHotFood));
   const dinnerWanted = context.fullDay === true && band === 'midday' && holdsDinner(stops);
-  const fitsNow = stop => at(stop, current, current + 1);
+  // A night market without known hours is still no lunch.
+  const fitsNow = stop => !(band === 'midday' && isNightMarket(stop)) && at(stop, current, current + 1);
   return {
     scoreSet(candidate) {
       const firstMeals = candidate.filter(fitsNow);

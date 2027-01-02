@@ -12,6 +12,7 @@ const KINDS = Object.freeze({
   botanical_garden: 'garden', nature_reserve: 'park',
   bathing_place: 'beach', swimming_prohibited: 'beach',
   marketplace: 'market', farmers_market: 'market', flea_market: 'market',
+  night_market: 'night-market', evening_market: 'night-market',
   wine_bar: 'bar', cocktail_bar: 'bar', beer_place: 'bar',
 });
 const OVERTURE_KINDS = Object.freeze({

@@ -64,8 +64,8 @@ test("multiple explicit weekly sessions keep separate stable identities and avoi
   assert.deepEqual(rows.find(row => row.time_window.local_start === "08:00").time_window.dates, ["2026-07-23"]);
 });
 
-test("daily/hall, seasonal, exception, overlapping and unsupported overnight schedules do not become weekly events", () => {
-  for (const opening_hours of ["24/7", "09:00-13:00", "Mo-Su 09:00-13:00", "Mo 22:00-02:00",
+test("daily/hall, seasonal, exception, overlapping and a day market's overnight schedules do not become weekly events", () => {
+  for (const opening_hours of ["24/7", "09:00-13:00", "Mo-Su 09:00-13:00", "Mo 09:00-02:00",
     "Mo 09:00-24:00", "Mo 09:00-13:00; PH off", "Jun-Aug Mo 09:00-13:00", "Mo 09:00-13:00; Mo 14:00-16:00",
     'Mo 09:00-13:00 "only in summer"', "Mo 25:00-26:00", "closed"]) {
     assert.deepEqual(map(place({ opening_hours })), [], opening_hours);

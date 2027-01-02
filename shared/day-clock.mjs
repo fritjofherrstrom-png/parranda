@@ -8,7 +8,7 @@
  * indoor sights in the daytime, and keeps every opening hour a source states.
  * When no start does, there are no times at all rather than wrong ones.
  */
-import { BARS_OPEN_FROM as BARS_FROM, BAR_TYPES as BARS, beforeTheShow, DINNER_FROM, DOOR_WAIT, EARLY_DINNER, eventClosesOf, eventStartOf, eventStayOf, isOpenHouse, MEAL_TYPES as MEALS, usualStayOf, waitsForEvening } from "./usual-stays.mjs";
+import { BARS_OPEN_FROM as BARS_FROM, BAR_TYPES as BARS, beforeTheShow, DINNER_FROM, DOOR_WAIT, EARLY_DINNER, eventClosesOf, eventStartOf, eventStayOf, isOpenHouse, MEAL_TYPES as MEALS, NIGHT_MARKET_TYPE, usualStayOf, waitsForEvening } from "./usual-stays.mjs";
 import { EARLIEST_START } from "./day-window.mjs";
 
 const INDOOR_SIGHTS = new Set(["museum", "gallery", "castle", "palace", "church", "mosque", "synagogue", "temple", "library"]);
@@ -78,7 +78,13 @@ function beforeShow(waits, stops, walks, index) {
   const next = stops[index + 1], show = next?.chosen_event && !isOpenHouse(next) ? eventStartOf(next) : null;
   return show === null || !Number.isFinite(walks[index + 1]) ? waits : beforeTheShow(waits, show - walks[index + 1] - usualStay(stops[index]));
 }
-const waitsUntil = (stop, dined) => eventStartOf(stop) ?? waitsForEvening(stop?.type, dined || stop?.daypart === "evening");
+const waitsUntil = (stop, dined) => eventStartOf(stop) ?? Math.max(stallsOpen(stop), waitsForEvening(stop?.type, dined || stop?.daypart === "evening"));
+/** A night market whose own hours begin later than dinner is come to when it opens. */
+function stallsOpen(stop) {
+  if (stop?.type !== NIGHT_MARKET_TYPE || hoursAllow(stop, DINNER_FROM)) return 0;
+  const later = (statedSpans(stop) || []).map(([opens]) => opens).filter((opens) => opens > DINNER_FROM);
+  return later.length ? Math.min(...later) : 0;
+}
 
 /**
  * `given`: the reader set the start, so a bar that comes first and states no
@@ -109,7 +115,7 @@ function sensible(stops, times, parts = Object.keys(BANDS)) {
     const at = times[index];
     const type = String(stop?.type || "");
     if (MEALS.has(type)) {
-      const meal = within(at, LUNCH) ? "lunch" : within(at, [stops[index + 1]?.chosen_event ? EARLY_DINNER : DINNER[0], stops[index - 1]?.chosen_event ? LATE_DINNER : DINNER[1]]) ? "dinner" : null;
+      const meal = within(at, LUNCH) ? "lunch" : within(at, [stops[index + 1]?.chosen_event ? EARLY_DINNER : DINNER[0], stops[index - 1]?.chosen_event || type === NIGHT_MARKET_TYPE ? LATE_DINNER : DINNER[1]]) ? "dinner" : null;
       if (!meal || meals.includes(meal)) return false;
       meals.push(meal);
     }

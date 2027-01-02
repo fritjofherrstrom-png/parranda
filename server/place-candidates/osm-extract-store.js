@@ -224,7 +224,7 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
 
   // plan: { anchors: [{lat,lng}], radiusM, groups: [{ selectors, named }], perCategory }
   // Returns an Overpass-shaped payload plus the snapshot it came from, or null.
-  // `perCategory` is honoured exactly as Overpass's `out center N` would be.
+  // `perCategory` (or a group's own `limit`) is honoured exactly as Overpass's `out center N` would be.
   // Under the loader's whole-disc plan it is a fixed safety ceiling, so a disc
   // is answered whole. A missing or non-finite bound is not "unbounded": it
   // returns null. `reached` lists the groups that printed the whole bound.
@@ -247,15 +247,16 @@ function createOsmExtractStore({ dir = null, now = () => Date.now(), maxAgeMs = 
     const reached = [];
     plan.groups.forEach((group, index) => {
       const selectors = Array.isArray(group?.selectors) ? group.selectors : [];
+      const most = Math.floor(Number(group?.limit)) || perCategory;
       let taken = 0;
       for (const element of ordered) {
-        if (taken >= perCategory) break;
+        if (taken >= most) break;
         if (group.named && !element.tags.name) continue;
         if (!selectors.some(selector => matchesSelector(element.tags, selector))) continue;
         elements.push(element);
         taken += 1;
       }
-      if (taken >= perCategory) reached.push(index);
+      if (taken >= most) reached.push(index);
     });
     return {
       payload: { elements },
