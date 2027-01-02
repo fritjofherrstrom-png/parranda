@@ -191,14 +191,16 @@ async function validateAgnosticWalkingOrder({ stops, walkingRouter, walkingConfi
   };
 
   // 5. Budget gates (total + per-leg).
+  // The measured legs go with a refusal, so the day can be cut where the walk
+  // breaks (walkable-part.js).
   // Check the unrounded distance with a scale-dependent floating-point bound,
   // not a fixed allowance in kilometres. Display rounding never grants budget.
   const budgetPrecisionKm = Number.EPSILON * totalBudgetKm * 8;
   if (!Number.isFinite(rawTotalKm) || rawTotalKm > totalBudgetKm + budgetPrecisionKm) {
-    return { valid: false, blockers: ["walking_budget_exceeded"], checks: fullChecks, result: null };
+    return { valid: false, blockers: ["walking_budget_exceeded"], checks: fullChecks, result: null, legs_km: legDistances };
   }
   if (maxLegKm > maxLegBudgetKm) {
-    return { valid: false, blockers: ["walking_leg_budget_exceeded"], checks: fullChecks, result: null };
+    return { valid: false, blockers: ["walking_leg_budget_exceeded"], checks: fullChecks, result: null, legs_km: legDistances };
   }
 
   return {

@@ -82,6 +82,7 @@ const { MUSIC_ROUTE_ALTERNATIVES } = require("../candidates/evening-event-weave"
 const { generateAgnosticRecommendations, buildLegMetrics } = require("../route-engine");
 const { projectRouteToSelectedStopChain } = require("./route-public-geometry");
 const { replacementKeepsOtherStops } = require("./walking-fit-selection");
+const { candidatesOfWalkablePart, isWalkTooLong } = require("./walkable-part");
 const {
   canonicalPriority, dayEditOutcome, isComparableWalk, normalizeDayEdit,
   routeNeedsMealSpacing, acceptMealSpacedFinal,
@@ -2322,6 +2323,41 @@ async function composeAgnosticRouteViaEngine({
     }
   }
 
+  // A day whose measured walk is too long is made again from the places on the
+  // side of the break where the traveller is, and measured again. Each round
+  // leaves places out, so the rounds are few. What is refused here stays
+  // refused: a measured walk never gives way to an estimate, and a place the
+  // traveller holds on to is never left out. A distance the traveller asked for
+  // is its own answer and is not reinterpreted here.
+  async function chooseWalkableFinal(original, refused) {
+    if (dayEdit || distanceMode !== 'no_limit' || chosenEvents.length || activeLiveKeeps.length ||
+        !original.held || !isWalkTooLong(refused)) return original;
+    const { pins } = original.held;
+    let { route } = original;
+    let { candidates } = original.held;
+    let walking = refused;
+    try {
+      for (let round = 0; round < 3; round += 1) {
+        candidates = candidatesOfWalkablePart({ points: route.map_route_points, walking, candidates, pins, origin,
+          startsAtOrigin: normalizeAnchorMode(anchorMode) !== 'place' });
+        if (!candidates) return original;
+        const day = await runEngine(candidates, pins, { preferFirstChoice: original.held.preferFirstChoice });
+        if (!day?.primary_route || !repairKeepsEveryHonouredPin(original.route, day.primary_route, pins)) return original;
+        const woven = await applyEveningEventWeave({ day, route: day.primary_route });
+        const trial = { ...original, day: woven.day, route: woven.route, weave: woven.outcome,
+          held: { ...original.held, candidates } };
+        walking = await finalWalkingOf(trial, { waitForRateSlot: true });
+        if (walking?.checks?.walking_source !== refused.checks.walking_source ||
+            walking.checks.fallback_used !== refused.checks.fallback_used) return original;
+        if (walking.valid) return { ...trial, walking };
+        route = trial.route;
+      }
+      return original;
+    } catch (_error) {
+      return original;
+    }
+  }
+
   /**
    * Apply the evening-event weave to a candidate day, fail-soft.
    *
@@ -2445,6 +2481,11 @@ async function composeAgnosticRouteViaEngine({
     }
   }
   if (dayEdit?.walk_limit_minutes !== undefined) finalized = await shorterSwap(finalized);
+  if (!dayEdit && finalized.route) {
+    checkedWalking ??= await finalWalkingOf(finalized);
+    finalized = await chooseWalkableFinal(finalized, checkedWalking);
+    if (finalized.walking) checkedWalking = finalized.walking;
+  }
   finalized = await chooseMealSpacedFinal(finalized, checkedWalking);
   if (finalized.walking) checkedWalking = finalized.walking;
   const comparedRoute = finalized.route;
