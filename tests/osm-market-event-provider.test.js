@@ -64,14 +64,32 @@ test("multiple explicit weekly sessions keep separate stable identities and avoi
   assert.deepEqual(rows.find(row => row.time_window.local_start === "08:00").time_window.dates, ["2026-07-23"]);
 });
 
-test("daily/hall, seasonal, exception, overlapping and a day market's overnight schedules do not become weekly events", () => {
+test("daily/hall, holiday, comment, overlapping and a day market's overnight schedules do not become weekly events", () => {
   for (const opening_hours of ["24/7", "09:00-13:00", "Mo-Su 09:00-13:00", "Mo 09:00-02:00",
-    "Mo 09:00-24:00", "Mo 09:00-13:00; PH off", "Jun-Aug Mo 09:00-13:00", "Mo 09:00-13:00; Mo 14:00-16:00",
+    "Mo 09:00-24:00", "Mo 09:00-13:00; PH off", "Jun-Aug Mo-Su 09:00-13:00", "Mo 09:00-13:00; Mo 14:00-16:00",
     'Mo 09:00-13:00 "only in summer"', "Mo 25:00-26:00", "closed"]) {
     assert.deepEqual(map(place({ opening_hours })), [], opening_hours);
   }
   assert.deepEqual(map(place({ indoor: "yes" })), []);
   assert.deepEqual(map(place({ building: "marketplace" })), []);
+});
+
+test("a market held part of the year is listed on its dates in the season, and on no other", () => {
+  const dates = (opening_hours, reference) => map(place({ opening_hours }), { reference }).map(row => [`${row.time_window.local_start}-${row.time_window.local_end}`, ...row.time_window.dates]);
+  assert.deepEqual(dates("Jun-Aug Mo 09:00-13:00", "2026-07-20"), [["09:00-13:00", "2026-07-20", "2026-07-27"]]);
+  assert.deepEqual(dates("Jun-Aug Mo 09:00-13:00", "2026-08-31"), [["09:00-13:00", "2026-08-31"]], "the last Monday in August");
+  for (const closed of ["", "; Sep-May off"]) assert.deepEqual(dates(`Jun-Aug Mo 09:00-13:00${closed}`, "2026-01-12"), []);
+  assert.deepEqual(dates("Apr-Sep Sa 07:00-13:00; Oct-Mar Sa 08:00-13:00", "2026-09-26"),
+    [["07:00-13:00", "2026-09-26"], ["08:00-13:00", "2026-10-03"]], "summer hours, then winter hours");
+  assert.deepEqual(dates("Mo 09:00-13:00; Jul 27 off", "2026-07-20"), [["09:00-13:00", "2026-07-20"]], "not on a date it names as closed");
+});
+
+test("a summer night market is in Live on its evenings, past midnight too, and in no winter", () => {
+  const evenings = reference => map(place({ name: "Harbour Night Market", opening_hours: "Apr 24-Sep 20: Fr-Sa 19:00-01:00" }), { reference })
+    .map(row => [`${row.time_window.local_start}-${row.time_window.local_end}`, ...row.time_window.dates]);
+  assert.deepEqual(evenings("2026-07-20"), [["19:00-01:00", "2026-07-24", "2026-07-25"]]);
+  assert.deepEqual(evenings("2026-09-14"), [["19:00-01:00", "2026-09-18", "2026-09-19"]]);
+  assert.deepEqual(evenings("2027-01-11"), []);
 });
 
 test("actual source identity, active geometry and offline venue timezone are required", () => {

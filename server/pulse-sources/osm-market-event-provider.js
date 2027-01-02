@@ -81,25 +81,27 @@ function mapOsmMarketSchedule(place, { reference, anchor, radiusM = 3000,
   const url = `https://www.openstreetmap.org/${identity[1]}/${identity[2]}`;
   if (!place.sources?.some(source => source.provider === "osm" && source.url === url)) return [];
   const rule = normalizeOpeningHours(place.opening_hours);
-  // A bare clock range and 24/7 are permanent opening hours. Seasonal,
-  // holiday, comment and overlapping grammar remains unsupported, and so does
-  // overnight trade, except at a night market, which may close after midnight.
-  if (!rule || !/\b(?:Mo|Tu|We|Th|Fr|Sa|Su)\b/.test(rule)) return [];
+  // A bare clock range and 24/7 are permanent opening hours. Holiday, comment
+  // and overlapping grammar remains unsupported, and so does overnight trade,
+  // except at a night market, which may close after midnight.
+  if (!rule || !/\b(?:Mo|Tu|We|Th|Fr|Sa|Su)\b/.test(rule) || /\bPH\b/.test(rule)) return [];
   const clockPairs = [...rule.matchAll(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/g)];
   const pastMidnight = isNightMarket(place);
   if (!pastMidnight && clockPairs.some(([, start, end]) => end === "24:00" || minutes(end) <= minutes(start))) return [];
-  const week = Array.from({ length: 7 }, (_, weekday) => buildSelectedDayHoursFact(rule, { weekday }));
-  if (week.some(fact => !fact || fact.all_day) || week.every(fact => fact.status === "known")) return [];
+  // Pad for venue local dates; the existing selected-date gates choose the
+  // real requested day. Hours may hold for part of the year, so each date is
+  // read by itself, and one the source does not settle has no market.
+  const factOn = day => buildSelectedDayHoursFact(rule, { weekday: new Date(`${day}T12:00:00Z`).getUTCDay(), date: day });
+  const days = Array.from({ length: 10 }, (_, index) => addCalendarDays(reference, index - 1))
+    .map(day => ({ day, fact: factOn(day) })).filter(({ fact }) => fact);
+  if (days.some(({ fact }) => fact.all_day) || days.every(({ fact }) => fact.status === "known")) return [];
   const timezone = normalizeIanaTimezone(timezoneResolver(place.lat, place.lng));
   if (!timezone) return [];
   const groups = new Map();
-  // Pad for venue local dates; the existing selected-date gates choose the
-  // real requested day. Project only explicitly stated weekdays and clocks.
-  for (let offset = -1; offset <= 8; offset++) {
-    const day = addCalendarDays(reference, offset);
-    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
-    for (const stated of week[weekday].windows) {
-      const window = pastMidnight ? wholeEvening(week, weekday, stated) : stated;
+  // Project only explicitly stated days and clocks.
+  for (const { day, fact } of days) {
+    for (const stated of fact.windows) {
+      const window = pastMidnight ? wholeEvening(factOn, day, stated) : stated;
       if (!window) continue;
       const closingDay = window.closes <= window.opens ? addCalendarDays(day, 1) : day;
       if (!normalizeSourceEventDateTime(`${day}T${window.opens}`, { timezone })
@@ -149,8 +151,8 @@ function coordinates(value) {
 }
 // The hours reader cuts an evening at midnight. Here it is one again, held on
 // the day it began; the cut-off rest of the night before is no market of its own.
-function wholeEvening(week, weekday, window) {
-  const before = week[(weekday + 6) % 7].windows, after = week[(weekday + 1) % 7].windows;
+function wholeEvening(factOn, day, window) {
+  const [before, after] = [-1, 1].map(step => factOn(addCalendarDays(day, step))?.windows || []);
   if (window.opens === "00:00" && before.some(({ closes }) => closes === "24:00")) return null;
   if (window.closes !== "24:00") return window;
   return { opens: window.opens, closes: after.find(({ opens }) => opens === "00:00")?.closes || "00:00" };

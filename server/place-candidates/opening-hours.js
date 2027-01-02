@@ -273,9 +273,15 @@ function parseExceptionRule(rule) {
   const isClosed = /^(?:off|closed)$/i.test(match[2]);
   if (match[1] === "PH") return isClosed ? { closed: true, ranges: [] } : null;
   if (!isClosed && !parseIntervals(match[2])) return null;
+  const ranges = parseDateRanges(match[1]);
+  return ranges && { closed: isClosed, ranges };
+}
+
+// "Jan 01,06", "Dec 24-26", "Nov-Mar" or "Apr 24-Sep 20" as [from, through] in MM-DD.
+function parseDateRanges(value) {
   const ranges = [];
   let month = null;
-  for (const part of match[1].split(",")) {
+  for (const part of value.split(",")) {
     const range = part.trim().match(/^(?:([A-Z][a-z]{2})(?:\s+(\d{1,2}))?|(\d{1,2}))(?:\s*-\s*(?:([A-Z][a-z]{2})(?:\s+(\d{1,2}))?|(\d{1,2})))?$/);
     if (!range) return null;
     const [, fromMonth, fromDay, bareDay, toMonth, toDay, bareToDay] = range;
@@ -292,7 +298,7 @@ function parseExceptionRule(rule) {
     ranges.push([from, through]);
     month = lastMonth;
   }
-  return { closed: isClosed, ranges };
+  return ranges;
 }
 
 function monthDay(month, day) {
@@ -305,28 +311,133 @@ function monthDay(month, day) {
  */
 function intervalsOnDay(openingHours, { weekday, date }) {
   const parsed = parseOpeningHours(openingHours);
-  if (!parsed) return null;
-  const { schedule, exceptions } = parsed;
-  if (!exceptions.length) return intervalsForLocalDay(schedule, weekday);
+  const { schedule, exceptions } = parsed || {};
+  if (parsed && !exceptions.length) return intervalsForLocalDay(schedule, weekday);
   if (typeof date !== "string" || !ISO_DATE.test(date) || !isValidIsoDate(date) || weekdayForIsoDate(date) !== weekday) return null;
+  if (!parsed) return seasonalIntervalsOnDay(openingHours, date);
 
   const named = iso => {
-    const day = iso.slice(5);
-    const hits = exceptions.filter(({ ranges }) => ranges.some(([from, through]) =>
-      from <= through ? day >= from && day <= through : day >= from || day <= through));
+    const hits = exceptions.filter(({ ranges }) => rangeOn(ranges, iso));
     return !hits.length ? "week" : hits.every(hit => hit.closed) ? "closed" : "unsettled";
   };
-  const before = new Date(`${date}T12:00:00Z`);
-  before.setUTCDate(before.getUTCDate() - 1);
   const today = named(date);
-  const yesterday = named(before.toISOString().slice(0, 10));
+  const yesterday = named(dayBefore(date));
   const previous = (weekday + 6) % 7;
   const runsOver = schedule[previous].intervals.some(([, end]) => end > 1440);
-  if (today === "unsettled" || (yesterday === "unsettled" && runsOver)) return null;
+  if (today === "unsettled" || (yesterday === "unsettled" && runsOver)) return seasonalIntervalsOnDay(openingHours, date);
   const own = schedule.slice();
   if (today === "closed") own[weekday] = { seen: true, intervals: [] };
   if (yesterday === "closed") own[previous] = { seen: true, intervals: [] };
   return intervalsForLocalDay(own, weekday);
+}
+
+function dayBefore(date) {
+  const before = new Date(`${date}T12:00:00Z`);
+  before.setUTCDate(before.getUTCDate() - 1);
+  return before.toISOString().slice(0, 10);
+}
+
+const rangeOn = (ranges, iso) => ranges.find(([from, through]) => {
+  const day = iso.slice(5);
+  return from <= through ? day >= from && day <= through : day >= from || day <= through;
+});
+
+// --- Hours that hold for part of the year ---
+
+const WHOLE_YEAR = 366;
+// A week written after "Apr-Sep" may still be about that season. One written
+// after "Dec 24" is not about Christmas Eve.
+const SHORTEST_SEASON = 7;
+const WEEKDAY_OR_HOLIDAY = /\b(?:Su|Mo|Tu|We|Th|Fr|Sa|PH)\b/;
+const STARTS_RULE = new RegExp(`^\\s*(?:${[...MONTHS, ...Object.keys(DAY_INDEX), "PH"].join("|")})\\b`);
+
+/**
+ * "May-Sep Mo-Su 10:00-20:00; Oct-Apr Sa-Su 11:00-16:00": rules in the order they
+ * are written, each for some dates (or all), some weekdays (or all) and some
+ * hours. Null when one of them is not understood, or when no hours belong to a
+ * part of the year: an ordinary week is read above, and only there.
+ */
+function parseSeasonalHours(value) {
+  const rules = [];
+  let season = null;
+  for (const semicolonRule of value.split(";")) {
+    let text = "", added = false;
+    for (const part of semicolonRule.split(",")) {
+      if (text && hasRuleBody(text) && STARTS_RULE.test(part)) {
+        rules.push({ text, added });
+        [text, added] = [part, true];
+      } else text = text ? `${text},${part}` : part;
+    }
+    if (text.trim()) rules.push({ text, added });
+  }
+  for (const rule of rules) {
+    const text = rule.text.trim();
+    const at = text.search(/\b(?:off|closed|\d{1,2}:\d{2})\b/i);
+    if (at < 0 || /['"|]/.test(text)) return null;
+    const selector = text.slice(0, at).trim();
+    const split = selector.search(WEEKDAY_OR_HOLIDAY);
+    const dates = (split < 0 ? selector : selector.slice(0, split)).replace(/\s*:?\s*$/, "");
+    const days = (split < 0 ? "" : selector.slice(split)).split(",").map(day => day.trim());
+    const weekdays = days.filter(day => day && day !== "PH").join(",");
+    rule.ranges = dates ? parseDateRanges(dates) : null;
+    rule.named = split >= 0;
+    rule.holiday = days.includes("PH");
+    rule.days = weekdays ? parseDaySelector(weekdays) : rule.named ? [] : Object.values(DAY_INDEX);
+    rule.intervals = /^(?:off|closed)$/i.test(text.slice(at)) ? [] : parseIntervals(text.slice(at));
+    if ((dates && !rule.ranges) || !rule.days || !rule.intervals) return null;
+    rule.season = rule.ranges || season;
+    if (rule.ranges) season = rule.ranges.some(range => daysIn(range) >= SHORTEST_SEASON) ? rule.ranges : null;
+  }
+  return rules.some(rule => rule.ranges && rule.intervals.length) ? rules : null;
+}
+
+function daysIn([from, through]) {
+  // A whole month is written as its 31st; 2024 has every date there is.
+  const dayOfYear = ([month, day]) => Math.min(Date.UTC(2024, month - 1, day), Date.UTC(2024, month, 0)) / 864e5;
+  const days = dayOfYear(through.split("-").map(Number)) - dayOfYear(from.split("-").map(Number)) + 1;
+  return days > 0 ? days : days + WHOLE_YEAR;
+}
+
+/**
+ * One date by these rules: its hours, [] when closed, null when they do not
+ * settle it, undefined when none of them speaks of that time of the year. The
+ * later rule wins, as the map defines it, except where it was hardly meant to:
+ * when it undoes one for a shorter part of the year, or names no weekday and
+ * undoes a weekday's closure. `continued`: a rule without dates belongs to the
+ * season written before it.
+ */
+function hoursByRules(rules, date, continued) {
+  const weekday = weekdayForIsoDate(date);
+  let stated = false, last = null, unsettled = false, holiday = false;
+  for (const rule of rules) {
+    const ranges = continued ? rule.season : rule.ranges;
+    const range = ranges && rangeOn(ranges, date);
+    if (ranges && !range) continue;
+    const closes = !rule.intervals.length;
+    stated ||= !closes;
+    holiday ||= rule.holiday && !closes;
+    if (!rule.days.includes(weekday)) continue;
+    const span = range ? daysIn(range) : WHOLE_YEAR;
+    unsettled = Boolean(last) && String(last.rule.intervals) !== String(rule.intervals) && (closes ? span > last.span && !rule.named
+      : rule.added || span > last.span || (!last.rule.intervals.length && last.rule.named && !rule.named));
+    last = { rule, span };
+  }
+  if (!last && !stated) return undefined;
+  const hours = last ? last.rule.intervals : [];
+  return unsettled || (!hours.length && holiday) ? null : hours;
+}
+
+function seasonalIntervalsOnDay(value, date) {
+  const rules = parseSeasonalHours(value);
+  if (!rules) return null;
+  const readings = [false, true].map(continued => {
+    const [own, before] = [date, dayBefore(date)].map(day => hoursByRules(rules, day, continued));
+    if (!own || (before === null && rules.some(({ intervals }) => intervals.some(([, end]) => end > 1440)))) return null;
+    const weekday = weekdayForIsoDate(date);
+    const schedule = Array.from({ length: 7 }, (_, day) => ({ intervals: day === weekday ? own : day === (weekday + 6) % 7 ? before || [] : [] }));
+    return intervalsForLocalDay(schedule, weekday);
+  });
+  return String(readings[0]) === String(readings[1]) && readings.every(Boolean) ? readings[0] : null;
 }
 
 // OSM schedules commonly separate complete day rules with either semicolons
