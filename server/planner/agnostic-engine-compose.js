@@ -401,6 +401,8 @@ function toSourceCandidate({
  */
 // The rhythm reservoir's bounds: places in all, and places of one role.
 const RHYTHM_RESERVOIR_LIMIT = 12;
+// One for the day, and one to change it for.
+const NIGHT_MARKETS_OFFERED = 2;
 const RHYTHM_DEPTH_PER_ROLE = 6;
 
 function mapPlannerReservoirToSourceCandidates({
@@ -529,6 +531,9 @@ function mapPlannerReservoirToSourceCandidates({
     .map(roleEntry => ({
       role: roleEntry.role,
       count: 1,
+      // A day has one evening: more night markets than it can use would only
+      // take the room of its sights and tables.
+      most: variedActivities && roleEntry.role === "evening_market_option" ? Math.min(boundedPerRole, NIGHT_MARKETS_OFFERED) : boundedPerRole,
       options: (rhythmDepth && roleEntry.requested
         ? requestedRhythmDepthOptions(roleEntry)
         : plannerUsableOptionsForRole(roleEntry).filter(rich => !isExperimentallyAdmitted(rich)))
@@ -538,7 +543,7 @@ function mapPlannerReservoirToSourceCandidates({
   // the entire reservoir before the chooser even sees the other requested depth.
   for (let round = 1; round < boundedPerRole && out.length < boundedLimit; round += 1) {
     for (const state of depthStates) {
-      while (state.options.length && state.count < boundedPerRole && out.length < boundedLimit) {
+      while (state.options.length && state.count < state.most && out.length < boundedLimit) {
         const variedIndex = variedActivities
           ? state.options.findIndex(rich => sameActivityDepthTier(rich, state.options[0]) &&
             rich.type && !out.some(candidate => candidate.type === rich.type)) : -1;

@@ -9,6 +9,7 @@ const { nightMarketKind, weekdaysInName, heldThatEvening } = require('../server/
 const { createOpenDataLoader, mapOsmElement } = require('../server/place-candidates/open-data-loader');
 const { mapOsmMarketSchedule } = require('../server/pulse-sources/osm-market-event-provider');
 const { isHotFood } = require('../server/planner/mealtimes');
+const { mapPlannerReservoirToSourceCandidates } = require('../server/planner/agnostic-engine-compose');
 
 const EVERY_EVENING = 'Mo-Su 17:00-23:00';
 const DEFAULT = ['food', 'culture', 'views'];
@@ -181,6 +182,23 @@ test('asked for, one without stated hours is in the day, still last', async () =
   assert.equal(held(day).length, 1, show(day.stops));
   assert.equal(day.stops.at(-1).type, 'night-market', show(day.stops));
   assert.ok(held(day)[0].covered_preferences.includes('night_markets'));
+});
+
+test('asked for where there are many, they leave the sights and the tables their room', () => {
+  // Twelve places are weighed for a day, and it has one evening. Six markets in
+  // turn with the rest left four sights, and the near ones were not among them.
+  const row = (type, east, interest) => Array.from({ length: 6 }, (_, i) => ({ candidate_id: `${type}-${i}`, label: `${type} ${i}`, type,
+    coordinates: at(i * 40, east), candidate_status: 'filled', confidence: 'high', planner_usable: true, covered_preferences: [interest],
+    provenance: { source_tier: 'inferred', attribution: [{ label: 'Source', url: `https://source.example/${type}-${i}` }] } }));
+  const offered = requestedIntents => {
+    const roles = [['culture_stop', 'stop', row('museum', 0, 'museums')], ['food_anchor', 'anchor', row('restaurant', 60, 'food')],
+      ['evening_market_option', 'option', row('night-market', 120, 'night_markets')]]
+      .map(([role, slot, candidates]) => ({ role, slot, requested: true, candidates }));
+    const selected = roles.map(({ role, candidates: [first] }) => ({ role, candidate_id: first.candidate_id, coordinates: first.coordinates }));
+    const list = mapPlannerReservoirToSourceCandidates({ selected, plannerRoles: { requested_preferences: requestedIntents, roles }, requestedIntents, dayRhythm: 'full' });
+    return ['museum', 'restaurant', 'night-market'].map(type => list.filter(({ id }) => id.startsWith(type)).length);
+  };
+  assert.deepEqual(offered(['night_markets', 'food', 'museums']), [5, 5, 2], 'one market for the day, and one to change it for');
 });
 
 test('asked for, one that is closed that evening is still not in the day', async () => {
