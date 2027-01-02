@@ -73,7 +73,7 @@ const CATEGORY_BUCKETS = {
   restaurant: "food", pizza: "food", "street-food": "food", bakery: "food",
   trattoria: "food", cafe: "food", "café": "food",
   bar: "bars", "wine-bar": "bars", "cocktail-bar": "bars",
-  market: "market", event_market: "market",
+  market: "market", event_market: "market", "night-market": "market",
   museum: "culture", church: "culture", gallery: "culture", library: "culture",
   beach: "swimming",
   shop: "shopping", "vintage-shop": "shopping",

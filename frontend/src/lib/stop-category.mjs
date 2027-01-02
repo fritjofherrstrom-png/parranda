@@ -6,7 +6,7 @@
  * Unknown kinds have no family and get no symbol — never a guessed one.
  */
 const FAMILY_BY_TYPE = {
-  restaurant: "food", cafe: "food", bakery: "food", "street-food": "food", pizza: "food", taverna: "food",
+  restaurant: "food", cafe: "food", bakery: "food", "street-food": "food", pizza: "food", taverna: "food", "night-market": "food",
   bar: "drink", "wine-bar": "drink", "cocktail-bar": "drink", "rooftop-bar": "drink", "cafe-bar": "drink",
   museum: "culture", gallery: "culture", theatre: "culture", cinema: "culture", library: "culture",
   music: "culture", "cultural-venue": "culture",

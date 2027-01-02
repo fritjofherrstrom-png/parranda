@@ -32,6 +32,7 @@ export const PLANNER_INTEREST_GROUPS = Object.freeze([
     { key: "cocktail_bars", sv: "Cocktailbarer", en: "Cocktail bars" },
     { key: "beer_places", sv: "Bryggerier & öl", en: "Breweries & beer" },
     { key: "live_music", sv: "Livemusik", en: "Live music" },
+    { key: "night_markets", sv: "Nattmarknader", en: "Night markets" },
   ] },
 ]);
 

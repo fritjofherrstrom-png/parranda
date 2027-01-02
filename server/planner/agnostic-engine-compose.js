@@ -41,6 +41,7 @@ const { candidateTrustRank } = require("./agnostic-candidate-set");
 const { distanceKm } = require("./candidate-reach-policy");
 const { usualStayOf } = require("../../shared/usual-stays.mjs");
 const { isCafe } = require("./mealtimes");
+const { isNightMarket, weekdaysInName } = require("../place-candidates/night-market");
 
 const AGNOSTIC_ENGINE_CITY_KEY = "agnostic-engine-area";
 const MAX_CAPACITY_FRONTIER_CANDIDATES = 2;
@@ -118,6 +119,8 @@ function buildAgnosticEngineCityConfig({
   sameRoleReserve = [],
   // Cafés for a day that has to give up a table only (mapCafeReserve).
   cafeReserve = [],
+  // Night markets open that evening, for the dinner only (mapEveningMarketReserve).
+  eveningMarkets = [],
 } = {}) {
   if (!anchor || !Number.isFinite(anchor.lat) || !Number.isFinite(anchor.lng)) {
     throw new Error("buildAgnosticEngineCityConfig requires a finite anchor lat/lng");
@@ -180,6 +183,10 @@ function buildAgnosticEngineCityConfig({
     // Never part of that pool either: selectBalancedDay may offer one to a day
     // that would otherwise hold more meals than a person eats.
     __cafeReserve: (Array.isArray(cafeReserve) ? cafeReserve : []).filter(
+      (candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng),
+    ),
+    // Nor these: only the dinner of a finished choice may be had at one.
+    __eveningMarkets: (Array.isArray(eveningMarkets) ? eveningMarkets : []).filter(
       (candidate) => candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng),
     ),
     // One source-eligible explicit evening occurrence belongs inside the day.
@@ -791,6 +798,26 @@ function mapCafeReserve({ sourceCandidates = [], plannerRoles = null, city = AGN
   return reserve;
 }
 
+/**
+ * Night markets for the dinner of a day that asked for food (evening-market.js):
+ * individually admitted, as a pin must be, and known to be open that evening, by
+ * their own hours or by the weekday in their name. A day that asked for markets
+ * has them among its ordinary candidates, and so has one that already holds one.
+ */
+function mapEveningMarketReserve({ sourceCandidates = [], plannerRoles = null, city = AGNOSTIC_ENGINE_CITY_KEY, dayRhythm = null } = {}) {
+  const requestedIntents = Array.isArray(plannerRoles?.requested_preferences) ? plannerRoles.requested_preferences : [];
+  const entry = (Array.isArray(plannerRoles?.roles) ? plannerRoles.roles : []).find(({ role }) => role === "evening_market_option");
+  if (!dayRhythm || !entry || entry.requested || !normalizeUserIntents(requestedIntents).intents.includes("food") ||
+      (Array.isArray(sourceCandidates) ? sourceCandidates : []).some(isNightMarket)) return [];
+  return entry.candidates.filter((rich) => isIndividuallyAdmitted(rich) && finiteCoords(rich.coordinates) &&
+    (rich.availability?.status === "available_in_window" || (!rich.availability && weekdaysInName([rich.label]))))
+    .map((rich) => toSourceCandidate({
+      plannerRoles,
+      pick: { role: entry.role, candidate_id: rich.candidate_id, coordinates: rich.coordinates },
+      rich, coords: finiteCoords(rich.coordinates), city, role: entry.role, requestedIntents,
+    }));
+}
+
 // Interests whose places are a short pause in a day (a coffee, a drink), not
 // a visit that carries part of it. The classification follows each place's
 // own source-mapped type through preferenceFit; it says nothing about quality.
@@ -1049,6 +1076,7 @@ module.exports = {
   buildAgnosticEngineCityConfig,
   mapSameRoleReserve,
   mapCafeReserve,
+  mapEveningMarketReserve,
   buildAgnosticNoopServices,
   mapAdmittedSelectionToSourceCandidates,
   mapPlannerReservoirToSourceCandidates,

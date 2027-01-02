@@ -37,8 +37,9 @@ const STABLE_PLACE_INTERESTS = {
   parks_gardens: { role: "green_walk_stop", types: ["park", "garden"], excludedKinds: ["nature_reserve"] },
   waterside: { role: "green_walk_stop", types: ["beach", "bathing_spot", "swimming_area", "marina", "pier"], taggedTypes: { promenade: ["waterfront"] } },
   bathing_places: { role: "swimming_coast_option", types: ["bathing_spot", "swimming_area"], kinds: ["bathing_place"] },
-  marketplaces: { role: "market_stop", kinds: ["marketplace", "farmers_market", "flea_market"], curatedTypes: ["market"] },
+  marketplaces: { role: "market_stop", kinds: ["marketplace", "farmers_market", "flea_market", "night_market", "evening_market"], curatedTypes: ["market"] },
   flea_markets: { role: "market_stop", kinds: ["flea_market"] },
+  night_markets: { role: "evening_market_option", types: ["night_market"] },
   antique_shops: { role: "vintage_second_hand_option", types: ["antiques_shop"], kinds: ["antiques"] },
   wine_bars: { role: "evening_bar_option", types: ["wine_bar"], kinds: ["wine_bar"] },
   cocktail_bars: { role: "evening_bar_option", types: ["cocktail_bar"], kinds: ["cocktail_bar"] },
@@ -107,7 +108,8 @@ const CANONICAL_INTENTS = {
     category_types: ["restaurant"],
     // taverna/tavern/osteria/bistro are taverna-style eateries (Greek/Italian)
     // → food, not generic. (English "pub" stays under bars.)
-    strong_types: ["restaurant", "pizza", "street-food", "trattoria", "taverna", "tavern", "osteria", "bistro", "fast-food"],
+    // One eats at a night market: it is a dinner, never a lunch (mealtimes.js).
+    strong_types: ["restaurant", "pizza", "street-food", "trattoria", "taverna", "tavern", "osteria", "bistro", "fast-food", "night-market"],
     strong_tags: ["mat", "pizza", "tapas", "meze"],
     weak_types: ["bakery", "cafe", "café"],
     weak_tags: ["aperitivo"],
@@ -129,14 +131,14 @@ const CANONICAL_INTENTS = {
     category_types: ["bar"],
     strong_types: ["bar", "wine-bar", "cocktail-bar", "rooftop-bar", "pub", "biergarten", "taproom"],
     strong_tags: ["öl", "vin", "cocktail", "aperitivo", "vermut", "nattliv", "party"],
-    weak_types: [],
+    weak_types: ["night-market"],
     weak_tags: ["tapas", "kväll"],
     aliases: ["bar", "bars", "drinks", "drink", "cocktail", "cocktails", "wine", "beer", "öl", "vin", "nightlife", "nattliv", "kväll", "party", "aperitivo", "vermut", "pub", "biergarten", "taproom", "evening"],
   },
   markets: {
     label: "markets",
     category_types: ["market"],
-    strong_types: ["market", "event_market"],
+    strong_types: ["market", "event_market", "night-market"],
     strong_tags: ["market", "event_market"],
     weak_types: [],
     weak_tags: [],
