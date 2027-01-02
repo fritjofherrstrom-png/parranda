@@ -111,6 +111,8 @@ utifrån beslutad last och budget; inget nytt avtal eller byte beslutas här.
   - Raden har ingen OSM-identitet och inga gränser.
 - **En brytare.** Efter två fel i rad frågas Photon inte på 30 s. Därefter skickas en provfråga i bakgrunden.
 
+**Stora områden.** `config/travel-areas.json` håller namnen på öar, regioner och länder som resenärer skriver om, med numret på deras kontur på OpenStreetMap. Photon listar inga öar och kan inte svenska områdesnamn. `config/travel-towns.json` håller orterna som erbjuds när ett sådant område väljs. Båda skrivs av `node scripts/build-travel-places.js <geonames-cities1000.v1.json>` från Wikidata (CC0) och GeoNames (CC BY 4.0), och behöver bara skrivas om när listan ska förnyas.
+
 Ett tomt svar från en frisk Photon ersätts aldrig. Nominatim används inte för förslag. Om en egen Photon behövs pekar `PARRANDA_PLACE_SUGGESTIONS_ENDPOINT` ut den, och registret stängs av med `PARRANDA_PLACE_GAZETTEER=disabled`.
 
 Den valfria citerande eventläsaren skickar begränsad offentlig dokumenttext

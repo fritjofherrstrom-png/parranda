@@ -1,0 +1,507 @@
+{
+ "provenance": "https://photon.komoot.io/api/?q=Ayutthaya&limit=20, captured 2027-01-01: the native page and lang=en, first eight rows of each.",
+ "attribution": "© OpenStreetMap contributors",
+ "license": "ODbL",
+ "native": {
+  "features": [
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 1908806,
+     "osm_key": "place",
+     "osm_value": "province",
+     "type": "state",
+     "name": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "countrycode": "TH",
+     "extra": {
+      "admin_level": "4"
+     },
+     "extent": [
+      100.2126196,
+      14.6785056,
+      100.8232715,
+      14.1074492
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5111681,
+      14.3189468
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 10839539,
+     "osm_key": "place",
+     "osm_value": "city",
+     "type": "city",
+     "name": "พระนครศรีอยุธยา",
+     "county": "อำเภอพระนครศรีอยุธยา",
+     "state": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extra": {
+      "admin_level": "7"
+     },
+     "extent": [
+      100.5430696,
+      14.3782033,
+      100.5885023,
+      14.3320045
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5645684,
+      14.3535427
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 7151463,
+     "osm_key": "landuse",
+     "osm_value": "industrial",
+     "type": "locality",
+     "name": "สวนอุตสาหกรรมโรจนะ (อยุธยา)",
+     "district": "บ้านยายกะตา",
+     "city": "อุทัย",
+     "county": "อำเภออุทัย",
+     "state": "Ayutthaya",
+     "country": "ประเทศไทย",
+     "postcode": "13210",
+     "countrycode": "TH",
+     "extent": [
+      100.6210382,
+      14.3521379,
+      100.6790679,
+      14.3146733
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6676286,
+      14.3293216
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 616919597,
+     "osm_key": "landuse",
+     "osm_value": "industrial",
+     "type": "locality",
+     "name": "บริษัท อยุธยากล๊าส อินดัสทรี จำกัด",
+     "district": "บ้านกลาง",
+     "city": "ตำบลสามบัณฑิต",
+     "county": "อำเภออุทัย",
+     "state": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "postcode": "13210",
+     "countrycode": "TH",
+     "extent": [
+      100.6914811,
+      14.3439273,
+      100.6964915,
+      14.3393226
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6940184,
+      14.3418744
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 960141246,
+     "osm_key": "landuse",
+     "osm_value": "industrial",
+     "type": "locality",
+     "name": "ส่วนอุตสาหกรรมไม้อยุธยา",
+     "district": "หมู่ที่ 4",
+     "city": "ตำบลคลองสวนพลู",
+     "county": "อำเภอพระนครศรีอยุธยา",
+     "state": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extent": [
+      100.5773831,
+      14.3379984,
+      100.5786317,
+      14.3368654
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5780085,
+      14.3376523
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 1102215143,
+     "osm_key": "landuse",
+     "osm_value": "residential",
+     "type": "locality",
+     "name": "Amber Apartment Ayutthaya",
+     "district": "ตำบลบ้านกรด",
+     "city": "บ้านกรด",
+     "county": "อำเภอบางปะอิน",
+     "state": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "postcode": "13160",
+     "countrycode": "TH",
+     "extent": [
+      100.6043952,
+      14.3184939,
+      100.6048485,
+      14.3180235
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6046346,
+      14.3183035
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 1102383253,
+     "osm_key": "landuse",
+     "osm_value": "residential",
+     "type": "locality",
+     "name": "Indy Ayutthaya",
+     "district": "ตำบลบ้านกรด",
+     "city": "บ้านกรด",
+     "county": "อำเภอบางปะอิน",
+     "state": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "postcode": "13160",
+     "countrycode": "TH",
+     "extent": [
+      100.5997278,
+      14.3065083,
+      100.6044012,
+      14.3047821
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6027116,
+      14.3055977
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 10847506,
+     "osm_key": "boundary",
+     "osm_value": "administrative",
+     "type": "county",
+     "name": "อำเภอพระนครศรีอยุธยา",
+     "state": "จังหวัดพระนครศรีอยุธยา",
+     "country": "ประเทศไทย",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extra": {
+      "admin_level": "6"
+     },
+     "extent": [
+      100.4985717,
+      14.4107507,
+      100.6255881,
+      14.2759843
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5572886,
+      14.3433744
+     ]
+    }
+   }
+  ]
+ },
+ "en": {
+  "features": [
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 1908806,
+     "osm_key": "place",
+     "osm_value": "province",
+     "type": "state",
+     "name": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "countrycode": "TH",
+     "extra": {
+      "admin_level": "4"
+     },
+     "extent": [
+      100.2126196,
+      14.6785056,
+      100.8232715,
+      14.1074492
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5111681,
+      14.3189468
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 616919597,
+     "osm_key": "landuse",
+     "osm_value": "industrial",
+     "type": "locality",
+     "name": "Ayutthaya Glass Industry Company Limited",
+     "district": "Ban Klang",
+     "city": "Sam Bandit Subdistrict",
+     "county": "Uthai District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13210",
+     "countrycode": "TH",
+     "extent": [
+      100.6914811,
+      14.3439273,
+      100.6964915,
+      14.3393226
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6940184,
+      14.3418744
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 960141246,
+     "osm_key": "landuse",
+     "osm_value": "industrial",
+     "type": "locality",
+     "name": "Ayutthaya Sawmill",
+     "district": "Mu 4",
+     "city": "Khlong Suan Phlu Subdistrict",
+     "county": "Phra Nakhon Si Ayutthaya District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extent": [
+      100.5773831,
+      14.3379984,
+      100.5786317,
+      14.3368654
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5780085,
+      14.3376523
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 10839539,
+     "osm_key": "place",
+     "osm_value": "city",
+     "type": "city",
+     "name": "Phra Nakhon Si Ayutthaya",
+     "county": "Phra Nakhon Si Ayutthaya District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extra": {
+      "admin_level": "7"
+     },
+     "extent": [
+      100.5430696,
+      14.3782033,
+      100.5885023,
+      14.3320045
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5645684,
+      14.3535427
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 10847506,
+     "osm_key": "boundary",
+     "osm_value": "administrative",
+     "type": "county",
+     "name": "Phra Nakhon Si Ayutthaya District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extra": {
+      "admin_level": "6"
+     },
+     "extent": [
+      100.4985717,
+      14.4107507,
+      100.6255881,
+      14.2759843
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5572886,
+      14.3433744
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "R",
+     "osm_id": 7151463,
+     "osm_key": "landuse",
+     "osm_value": "industrial",
+     "type": "locality",
+     "name": "Rojana Industrial Park (Ayutthaya)",
+     "district": "Ban Yai Ka Ta",
+     "city": "Uthai",
+     "county": "Uthai District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13210",
+     "countrycode": "TH",
+     "extent": [
+      100.6210382,
+      14.3521379,
+      100.6790679,
+      14.3146733
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6676286,
+      14.3293216
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 1306388202,
+     "osm_key": "landuse",
+     "osm_value": "residential",
+     "type": "locality",
+     "name": "Anasiri Ayutthaya 2",
+     "district": "Mu 5",
+     "city": "Ko Rian Subdistrict",
+     "county": "Phra Nakhon Si Ayutthaya District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13000",
+     "countrycode": "TH",
+     "extent": [
+      100.5740887,
+      14.31913,
+      100.5806601,
+      14.3167981
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.5769519,
+      14.3180428
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "osm_type": "W",
+     "osm_id": 1445676620,
+     "osm_key": "landuse",
+     "osm_value": "residential",
+     "type": "locality",
+     "name": "Groove Ville Ayutthaya 4-Rojana",
+     "district": "Ban Taling Chan",
+     "city": "Taling Chan Subdistrict",
+     "county": "Bang Pa-in District",
+     "state": "Phra Nakhon Si Ayutthaya Province",
+     "country": "Thailand",
+     "postcode": "13160",
+     "countrycode": "TH",
+     "extent": [
+      100.6248656,
+      14.2816562,
+      100.6259572,
+      14.2762132
+     ]
+    },
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      100.6254442,
+      14.2789399
+     ]
+    }
+   }
+  ]
+ }
+}

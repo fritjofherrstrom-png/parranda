@@ -275,9 +275,10 @@ export default function PlaceSearchField({ value, lang, selected, inputRef, onCh
           </li>)}
         </ul>
         {choices.some(choice => choice.attribution) && <div className="border-t-line border-parranda-line-faint px-5 py-2 text-11 text-parranda-ink-meta">
-          {[...new Set(choices.map(choice => choice.attribution === "GeoNames" ? "geonames" : choice.attribution ? "osm" : null).filter(Boolean))].map((source, index) =>
-            <span key={source}>{index > 0 && " · "}{source === "geonames"
+          {[...new Set(choices.map(choice => choice.attribution).filter((source): source is string => Boolean(source)))].map((source, index) =>
+            <span key={source}>{index > 0 && " · "}{source === "GeoNames"
               ? <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames (CC BY 4.0)</a>
+              : source === "Wikidata" ? <a href="https://www.wikidata.org/" target="_blank" rel="noreferrer">Wikidata</a>
               : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>}</span>)}
         </div>}
       </div>}

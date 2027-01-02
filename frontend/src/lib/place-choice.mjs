@@ -19,7 +19,8 @@ export function consumePlaceChoice(place) {
 }
 /** A region and its city can share a name and country; settlements stay unmarked. */
 export function placeKindLabel(kind, t) {
-  return kind === 'region' ? t('Region', 'Region') : kind === 'district' ? t('Stadsdel', 'District') : '';
+  return kind === 'country' ? t('Land', 'Country') : kind === 'island' ? t('Ö', 'Island')
+    : kind === 'region' ? t('Region', 'Region') : kind === 'district' ? t('Stadsdel', 'District') : '';
 }
 /** A suggestion the page can offer: a name to show and a receipt to send back. */
 export function isPlaceSuggestion(row) {

@@ -106,7 +106,7 @@ test('Latin native names and native-script queries keep the native name',async()
  assert.deepEqual([munich.title,munich.query.split(',')[0]],['München','München']);
  const native=(await paged([settlement(1,'東京都')],[settlement(1,'Tokyo')])('東京都',{language:'en'})).choices[0];
  assert.deepEqual([native.title,native.query],['東京都','東京都, 日本']);
- const okina=(await paged([settlement(1,'Oʻahu')],[settlement(1,'Oahu')])('Oahu',{language:'en'})).choices[0];
+ const okina=(await paged([settlement(1,'Oʻahu')],[settlement(1,'Oahu')])('Oahu',{language:'en'})).choices.find(choice=>choice.kind==='settlement');
  assert.equal(okina.title,'Oʻahu','a modifier letter is not another script');
 });
 test('a native-script area asks for its English page even when the page is short',async()=>{
