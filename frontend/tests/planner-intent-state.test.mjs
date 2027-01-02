@@ -8,7 +8,7 @@ const defaults = ["food", "culture", "views"];
 test("priority normalization preserves neutral legacy defaults and only known selected keys", () => {
   const quick = ANYWHERE_PREFERENCES.map(({ key }) => key);
   const grouped = intent.PLANNER_INTEREST_GROUPS.flatMap(({ options }) => options.map(({ key }) => key));
-  assert.equal(new Set(grouped).size, 21);
+  assert.equal(new Set(grouped).size, 22);
   assert.deepEqual(new Set(intent.PLANNER_PREFERENCE_KEYS), new Set([...quick, ...grouped]));
   for (const value of [undefined, null, [], "food,culture,views", ["unknown"], ["fika"]]) {
     assert.deepEqual(intent.normalizePreferencePriority(value, defaults), []);

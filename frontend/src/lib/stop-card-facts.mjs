@@ -20,6 +20,7 @@ const TYPE_LABELS = {
   bar: { sv: "Bar", en: "Bar" },
   viewpoint: { sv: "Utsikt", en: "Viewpoint" },
   market: { sv: "Marknad", en: "Market" },
+  "night-market": { sv: "Nattmarknad", en: "Night market" },
   "street-food": { sv: "Street food", en: "Street food" },
   beach: { sv: "Strand", en: "Beach" },
   promenade: { sv: "Promenad", en: "Promenade" },
@@ -47,6 +48,7 @@ const HOURS_RELEVANT_TYPES = new Set([
   "bakery",
   "bar",
   "market",
+  "night-market",
   "vintage-shop",
   "street-food",
   "castle",
@@ -180,6 +182,7 @@ const PLACE_KINDS = {
   nature_reserve: { type: 'park', sv: 'Naturreservat', en: 'Nature reserve' },
   farmers_market: { type: 'market', sv: 'Bondemarknad', en: "Farmers' market" },
   flea_market: { type: 'market', sv: 'Loppmarknad', en: 'Flea market' },
+  evening_market: { type: 'night-market', sv: 'Kvällsmarknad', en: 'Evening market' },
 };
 const placeAddress = (value) => typeof value === 'string' && value.trim().length <= 160 &&
   !/[\u0000-\u001f\u007f]/.test(value) && value.trim() ? value.trim() : null;

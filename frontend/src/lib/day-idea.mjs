@@ -11,7 +11,7 @@ const THEMES = {
 };
 const TYPE_THEME = { museum: 'culture', gallery: 'culture', park: 'green', garden: 'green',
   viewpoint: 'views', promenade: 'views', cafe: 'fika', restaurant: 'food', 'street-food': 'food',
-  market: 'markets', 'vintage-shop': 'second_hand', bar: 'evening', beach: 'coast', castle: 'history' };
+  market: 'markets', 'night-market': 'markets', 'vintage-shop': 'second_hand', bar: 'evening', beach: 'coast', castle: 'history' };
 function theme(stop) {
   if (stop?.is_live_event) return null;
   if (stop?.type === 'museum' && stop.place_details?.kind === 'art_museum' ||
