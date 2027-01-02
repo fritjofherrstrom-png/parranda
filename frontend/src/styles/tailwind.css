@@ -631,6 +631,26 @@
   pointer-events: none;
 }
 
+/* Towns to choose between (RouteMap `choices`): smaller stations, so those of a
+   whole island stand on their own places. The rows beside the map are what is
+   tapped; here a tap only finds the row. */
+.route-map-frame[data-choices] :is(.route-map-target, .route-map-marker-shell, .route-map-marker) {
+  width: 24px;
+  height: 24px;
+}
+.route-map-frame[data-choices] .route-map-marker {
+  font-size: 0.72rem;
+}
+.route-map-frame[data-choices] .route-map-marker::before {
+  inset: 1px;
+  border-width: 2px;
+}
+.route-map-frame[data-choices] .route-map-marker--group {
+  width: max-content;
+  min-width: 24px;
+  padding-inline: 7px;
+}
+
 /* A woven live event is a transfer: the Live colour, ringed in paper. */
 .route-map-marker--event::before {
   border-color: rgb(var(--p-color-paper));

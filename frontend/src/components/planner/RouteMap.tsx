@@ -53,6 +53,10 @@ const MARKER_RADIUS = 15;
 // fit leaves it that room wherever it sits.
 const PHOTO_MARKER_RADIUS = 26;
 const DOT_RADIUS = 7;
+// Towns to choose between lie much closer on the map than a day's stops do on
+// theirs, and the list beside it is what is tapped: smaller pins, so a whole
+// island's towns stand on their own places instead of in one heap.
+const TOWN_PINS = { radius: 12, gap: 0, mergeDistance: 6, maxShift: 12 };
 // Every footprint stays this far inside the map edge (so a marker's whole 44px
 // icon and target stay on the map) and this far from any control.
 const EDGE_GAP = 7;
@@ -278,6 +282,7 @@ export default function RouteMap({
   positionCentreRequest = 0,
   onLocate,
   onStopLocation,
+  choices = false,
   t,
 }: {
   hasPrimaryRoute: boolean;
@@ -313,6 +318,9 @@ export default function RouteMap({
   positionCentreRequest?: number;
   onLocate?: () => void;
   onStopLocation?: () => void;
+  /** The numbered places are towns to choose between: nothing is walked from
+   *  one to the next, so no word of a walking path or of stops is said. */
+  choices?: boolean;
   t: Translate;
 }) {
   const walkingPath = useMemo(() => routeDisplayPath(primaryRoute?.map_path_points, {
@@ -423,6 +431,7 @@ export default function RouteMap({
   const landingRef = useRef<{ until: number; delays: Map<number, number> }>({ until: 0, delays: new Map() });
   // The zoom of the map's own fit: group pins appear only below it.
   const fittedZoomRef = useRef<number>(-Infinity);
+  const pinLayout = choices ? TOWN_PINS : undefined;
   const layoutRef = useRef<() => void>(() => {});
   const refitRef = useRef<() => void>(() => {});
   layoutRef.current = () => {
@@ -437,7 +446,7 @@ export default function RouteMap({
     // apart share one group pin (route-map-presentation).
     // Plain JS on purpose: tests/route-map-origin-fallback.test.js runs it.
     const pins = screenPinPresentation(points, {
-      width, height, keepouts: controlBoxes(frameRef.current, mapRef.current), previous: pinShiftsRef.current,
+      width, height, keepouts: controlBoxes(frameRef.current, mapRef.current), previous: pinShiftsRef.current, ...pinLayout,
     });
     setLayoutCrowded(pins === null);
     const groups = new Map();
@@ -511,8 +520,10 @@ export default function RouteMap({
       const label = pinGroupLabel(group.members);
       const names = group.members.map((i) => `${i + 1}. ${badgesRef.current[i].name}`).join(", ");
       const action = canSeparate() ? t("Zooma in för att skilja dem åt.", "Zoom in to separate them.")
+        : choices ? t("Visa orterna i gruppen.", "Show the towns in this group.")
         : t("Visa stoppen i gruppen.", "Inspect the stops in this group.");
-      const accessibleName = t(`Stopp ${label}: ${names}. ${action}`, `Stops ${label}: ${names}. ${action}`);
+      const accessibleName = choices ? t(`Orter ${label}: ${names}. ${action}`, `Towns ${label}: ${names}. ${action}`)
+        : t(`Stopp ${label}: ${names}. ${action}`, `Stops ${label}: ${names}. ${action}`);
       let pin = groupPinsRef.current.get(key);
       if (!pin) {
         const element = document.createElement("div");
@@ -639,10 +650,14 @@ export default function RouteMap({
 
       if (!instanceRef.current) {
         let map: any;
+        const style = basemapStyle(currentTheme());
+        // The list names the towns; the basemap's own names would lie half
+        // hidden under the numbers and name others that are not offered.
+        if (choices) style.layers = style.layers.filter((layer: { id: string }) => layer.id !== "place-town");
         try {
           map = new ml.Map({
             container: mapRef.current,
-            style: basemapStyle(currentTheme()),
+            style,
             center: [10, 30],
             zoom: 1,
             attributionControl: false,
@@ -781,7 +796,7 @@ export default function RouteMap({
           const shiftX = 0;
           const shiftY = 0;
           const photo = pinPhotoSrc(stop);
-          marks.push({ lat: stop.lat, lng: stop.lng, radius: photo ? PHOTO_MARKER_RADIUS : MARKER_RADIUS });
+          marks.push({ lat: stop.lat, lng: stop.lng, radius: photo ? PHOTO_MARKER_RADIUS : pinLayout?.radius ?? MARKER_RADIUS });
           const markerName = stopTitleText(stop, t("sv", "en"));
           const badgeIndex = badgesRef.current.length;
           const open = (interaction: "hover" | "focus" | "click", event?: MouseEvent) => {
@@ -798,7 +813,9 @@ export default function RouteMap({
             const badge = badgesRef.current[badgeIndex];
             const point = map.project([stop.lng, stop.lat]);
             tipAnchorRef.current = { index: badgeIndex, interaction };
-            setTip({ name: markerName, x: point.x + (badge as any).x, y: point.y + (badge as any).y, direction: (badge as any).direction });
+            // A stop inside a group pin was never given a side of its own: take the one with room.
+            const x = point.x + (badge as any).x;
+            setTip({ name: markerName, x, y: point.y + (badge as any).y, direction: x < map.getContainer().clientWidth / 2 ? "right" : "left" });
           };
           const close = (boundary: "leave" | "blur") => {
             const anchor = tipAnchorRef.current;
@@ -1153,7 +1170,7 @@ export default function RouteMap({
   </>;
   // A failed map can leave a detached attribution host behind. Render the
   // same credit below the error, never into that no-longer-visible host.
-  const walkingLegend = hasPrimaryRoute && (
+  const walkingLegend = hasPrimaryRoute && !choices && (
     <p className="mt-1 break-words text-13 leading-relaxed text-parranda-ink-meta">
       {hasWalkingPath
         ? t("Gångväg", "Walking route")
@@ -1164,7 +1181,10 @@ export default function RouteMap({
   if (mapFailed) {
     const failed = (
       <><p role="status" className="rounded-parranda bg-parranda-fill px-4 py-3 text-15 leading-relaxed text-parranda-ink-muted">
-        {mapFailed === "download"
+        {choices
+          ? mapFailed === "download" ? t("Kartan kunde inte laddas. Orterna finns i listan.", "The map couldn't be loaded. The towns are in the list.")
+            : t("Kartan kan inte visas i den här webbläsaren. Orterna finns i listan.", "The map can't be shown in this browser. The towns are in the list.")
+          : mapFailed === "download"
           ? hasPrimaryRoute
             ? t("Kartan kunde inte laddas. Stoppen och Maps-rutten fungerar som vanligt.", "The map couldn't be loaded. The stops and the Maps route work as usual.")
             : t("Kartan kunde inte laddas. Platser i närheten finns kvar i listan.", "The map couldn't be loaded. Nearby places are still listed.")
@@ -1181,24 +1201,25 @@ export default function RouteMap({
     return heightClass === "h-full" ? <div className="p-4">{failed}</div> : failed;
   }
 
+  const groupTitle = choices ? t("Orter i gruppen", "Towns in this group") : t("Stopp i gruppen", "Stops in this group");
   // A name shown for the open stop beside its photo pin (see PHOTO_MARKER_RADIUS).
   const tipBadge = tip && tipAnchorRef.current ? badgesRef.current[tipAnchorRef.current.index] : null;
   const tipBesidePhoto = Boolean(tipBadge?.photo && tipBadge.routeIndex === selectedStopIndex);
 
   return (
     <div className={heightClass === "h-full" ? "flex h-full min-h-0 flex-col [&>.route-map-frame~*]:px-4 [&>.route-map-frame~*:last-child]:pb-2" : undefined}>
-    <div ref={frameRef} data-route-map="" data-still={still || undefined} className={`route-map-frame relative w-full overflow-hidden rounded-parranda border-line border-parranda-line-faint motion-safe:transition-[height] motion-safe:duration-300 motion-safe:ease-in-out ${heightClass === "h-full" ? "min-h-0 flex-1" : heightClass}`}>
+    <div ref={frameRef} data-route-map="" data-still={still || undefined} data-choices={choices || undefined} className={`route-map-frame relative w-full overflow-hidden rounded-parranda border-line border-parranda-line-faint motion-safe:transition-[height] motion-safe:duration-300 motion-safe:ease-in-out ${heightClass === "h-full" ? "min-h-0 flex-1" : heightClass}`}>
       {/* Screen layout keeps each numbered touch footprint independently visible. */}
       <div ref={mapRef} className="h-full w-full" />
       {groupPicker && (
         <div
           ref={groupPickerRef}
           role="dialog"
-          aria-label={t("Stopp i gruppen", "Stops in this group")}
+          aria-label={groupTitle}
           className="route-map-group-picker absolute left-2 top-2 z-(--p-z-map-overlay) max-h-[calc(100%_-_1rem)] w-64 max-w-[calc(100%_-_1rem)] overflow-y-auto rounded-parranda border-line border-parranda-line bg-parranda-paper p-2 text-parranda-ink shadow-control"
         >
           <div className="flex items-center justify-between gap-2 pl-2">
-            <strong className="text-sm">{t("Stopp i gruppen", "Stops in this group")}</strong>
+            <strong className="text-sm">{groupTitle}</strong>
             <button type="button" className="min-h-11 min-w-11 rounded-parranda"
               aria-label={t("Stäng", "Close")}
               onClick={() => {
@@ -1246,7 +1267,7 @@ export default function RouteMap({
           keepout like them, so no station is set under it: it stands from the
           map's creation (with the credit host), before the first fit. Taps
           pass through. */}
-      {creditHost && hasPrimaryRoute && !hasWalkingPath && (
+      {creditHost && hasPrimaryRoute && !hasWalkingPath && !choices && (
         <div data-map-control="" data-map-path-note=""
           className="pointer-events-none absolute left-2.5 z-(--p-z-map-control) flex min-h-11 max-w-[calc(100%_-_8.5rem)] items-center"
           style={{ bottom: `${attribHeight + 8}px` }}>
@@ -1300,6 +1321,8 @@ export default function RouteMap({
       <p role="status" className="mt-1 text-13 text-parranda-ink-meta">
         {hasWalkingPath
           ? t("Kartbakgrunden kunde inte hämtas — rutten och stoppen visas ändå.", "The map background couldn't be loaded — the route and stops are still shown.")
+          : choices
+          ? t("Kartbakgrunden kunde inte hämtas — orterna visas ändå.", "The map background couldn't be loaded — the towns are still shown.")
           : hasPrimaryRoute
           ? t("Kartbakgrunden kunde inte hämtas — stoppen visas ändå.", "The map background couldn't be loaded — the stops are still shown.")
           : t("Kartbakgrunden kunde inte hämtas. Platser i närheten visas ändå.", "The map background couldn't be loaded. Nearby places are still shown.")}

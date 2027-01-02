@@ -80,7 +80,7 @@ test('hung response bodies time out and release the provider queue',async()=>{
 test('same-name localities in same-name counties retain their distinct states in labels and context',async()=>{
  const a=feature('Washington',null,48.85,10);Object.assign(a.properties,{county:'Washington County',state:'First State',country:'United States'});
  const b=structuredClone(a);Object.assign(b.properties,{osm_id:11,state:'Second State'});
- const out=await provider([a,b])('wash');assert.notEqual(out.choices[0].query,out.choices[1].query);assert.match(out.choices[0].context,/First State/);assert.match(out.choices[1].context,/Second State/);
+ const towns=(await provider([a,b])('wash')).choices.filter(choice=>choice.kind==='district');assert.notEqual(towns[0].query,towns[1].query);assert.match(towns[0].context,/First State/);assert.match(towns[1].context,/Second State/);
 });
 test('prefix cache stays in bounded memory even when the deployment has a persistent cache directory',async()=>{
  const fs=require('node:fs');const path=require('node:path');const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'suggestion-cache-'));
