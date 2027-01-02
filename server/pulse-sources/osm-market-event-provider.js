@@ -80,22 +80,24 @@ function mapOsmMarketSchedule(place, { reference, anchor, radiusM = 3000,
   const url = `https://www.openstreetmap.org/${identity[1]}/${identity[2]}`;
   if (!place.sources?.some(source => source.provider === "osm" && source.url === url)) return [];
   const rule = normalizeOpeningHours(place.opening_hours);
-  // A bare clock range and 24/7 are permanent opening hours. Seasonal,
-  // holiday, comment, overlapping and overnight grammar remains unsupported.
-  if (!rule || !/\b(?:Mo|Tu|We|Th|Fr|Sa|Su)\b/.test(rule)) return [];
+  // A bare clock range and 24/7 are permanent opening hours. Holiday, comment,
+  // overlapping and overnight grammar remains unsupported.
+  if (!rule || !/\b(?:Mo|Tu|We|Th|Fr|Sa|Su)\b/.test(rule) || /\bPH\b/.test(rule)) return [];
   const clockPairs = [...rule.matchAll(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/g)];
   if (clockPairs.some(([, start, end]) => end === "24:00" || minutes(end) <= minutes(start))) return [];
-  const week = Array.from({ length: 7 }, (_, weekday) => buildSelectedDayHoursFact(rule, { weekday }));
-  if (week.some(fact => !fact || fact.all_day) || week.every(fact => fact.status === "known")) return [];
+  // Pad for venue local dates; the existing selected-date gates choose the
+  // real requested day. Hours may hold for part of the year, so each date is
+  // read by itself, and one the source does not settle has no market.
+  const days = Array.from({ length: 10 }, (_, index) => addCalendarDays(reference, index - 1))
+    .map(day => ({ day, fact: buildSelectedDayHoursFact(rule, { weekday: new Date(`${day}T12:00:00Z`).getUTCDay(), date: day }) }))
+    .filter(({ fact }) => fact);
+  if (days.some(({ fact }) => fact.all_day) || days.every(({ fact }) => fact.status === "known")) return [];
   const timezone = normalizeIanaTimezone(timezoneResolver(place.lat, place.lng));
   if (!timezone) return [];
   const groups = new Map();
-  // Pad for venue local dates; the existing selected-date gates choose the
-  // real requested day. Project only explicitly stated weekdays and clocks.
-  for (let offset = -1; offset <= 8; offset++) {
-    const day = addCalendarDays(reference, offset);
-    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
-    for (const window of week[weekday].windows) {
+  // Project only explicitly stated days and clocks.
+  for (const { day, fact } of days) {
+    for (const window of fact.windows) {
       if (!normalizeSourceEventDateTime(`${day}T${window.opens}`, { timezone })
         || !normalizeSourceEventDateTime(`${day}T${window.closes}`, { timezone })) continue;
       const key = `${window.opens}-${window.closes}`;
