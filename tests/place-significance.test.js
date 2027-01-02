@@ -5,7 +5,7 @@ const test = require('node:test');
 
 const { createPlaceSignificanceSource, createCachedPlaceSignificanceSource, significanceRank, normalizeSignificance, kindOf, mapArticles } =
   require('../server/place-candidates/place-significance');
-const { mapOsmElement, composeOpenDataLoaders } = require('../server/place-candidates/open-data-loader');
+const { mapOsmElement, composeOpenDataLoaders, createMapGraphGate, createMapGraphSource, createOpenDataLoader } = require('../server/place-candidates/open-data-loader');
 const { publicSourceUrlsForRecords, attestPublicPlaceRecords } = require('../server/place-candidates/source-url-evidence');
 const { createExternalOpenProvider } = require('../server/place-candidates/external-open-provider');
 const { resolveCandidateIdentity } = require('../server/candidates/entity-resolution');
@@ -89,6 +89,102 @@ test('without the map graph the entities\' own map links are looked up instead',
   // Without the shared queue the lookup service is not asked at all.
   assert.equal((await load({ graph: false, calls })).source_error, 'fetch_error');
   assert.equal(calls.some(url => url.includes('nominatim')), false);
+});
+
+// The same objects as the map server prints them.
+const SERVER_OBJECTS = [...OBJECTS.reduce((byId, row) => {
+  const [type, id] = row.o.value.split('/').slice(-2);
+  const element = byId.get(row.o.value) || { type, id: Number(id), tags: {} };
+  element.tags[row.p.value.split('Key:')[1]] = row.v.value;
+  return byId.set(row.o.value, element);
+}, new Map()).values()];
+
+test('when the map graph refuses, the map server is asked for the same identities and the day loses nothing', async () => {
+  const asked = [], looked = [];
+  const whole = await load();
+  const rows = await createPlaceSignificanceSource({ mapElement: mapOsmElement, fetcher: services({ graph: false }),
+    askMap: async query => { asked.push(query); return { elements: [...SERVER_OBJECTS, { type: 'area', id: 1 }, null] }; },
+    lookup: async ids => { looked.push(ids); return []; } })(AT);
+  assert.deepEqual(rows, whole);
+  // The whole answer, so it is kept like one; and the last way is not needed.
+  assert.equal(rows.partial, undefined);
+  assert.deepEqual(looked, []);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /^\[out:json\]\[timeout:9\];nwr\["wikidata"~"\^\(Q1\|Q8\|Q5\|Q3\|Q6\|Q2\|Q4\)\$"\]\(around:3000,41\.1496,-8\.6110\);out tags qt;$/);
+});
+
+test('a graph that answers is enough; one that is slow does not hold the day', async () => {
+  const asked = [];
+  const askMap = async query => { asked.push(query); return { elements: SERVER_OBJECTS }; };
+  assert.equal((await createPlaceSignificanceSource({ mapElement: mapOsmElement, fetcher: services(), askMap })(AT)).length, 3);
+  assert.deepEqual(asked, []);
+  const slow = async (url, options) => url.startsWith('https://qlever.')
+    ? new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')))) : services()(url);
+  const rows = await createPlaceSignificanceSource({ mapElement: mapOsmElement, fetcher: slow, askMap, secondAskMs: 5, stepTimeoutMs: 200 })(AT);
+  assert.deepEqual([rows.length, asked.length], [3, 1]);
+  // Both ways silent: the few objects the entities link to, used for a while only.
+  const few = await createPlaceSignificanceSource({ mapElement: mapOsmElement, fetcher: services({ graph: false }), askMap: async () => null,
+    lookup: async () => (await services()('https://lookup.example/')).json() })(AT);
+  assert.deepEqual([few.map(row => row.id), few.partial], [['osm-relation-11'], true]);
+});
+
+test('a refusal from the map graph is obeyed by every question to it', async () => {
+  let clock = 1_000_000;
+  const gate = createMapGraphGate({ now: () => clock, maxWaitMs: 50 });
+  const graphCalls = [];
+  const refusing = async url => {
+    if (!url.startsWith('https://qlever.')) return services()(url);
+    graphCalls.push(url);
+    return { ok: false, status: 429, headers: { get: name => (name === 'retry-after' ? '600' : null) } };
+  };
+  const sights = createPlaceSignificanceSource({ mapElement: mapOsmElement, fetcher: refusing, graphGate: gate, askMap: async () => ({ elements: SERVER_OBJECTS }) });
+  assert.equal((await sights(AT)).length, 3);
+  assert.equal((await sights(AT)).length, 3);
+  assert.equal(graphCalls.length, 1, 'not asked again before the pause is over');
+  const kinds = createMapGraphSource({ gate, now: () => clock, fetcher: refusing });
+  assert.ok((await kinds.load(AT, { intents: ['museums'], radiusKm: 2 })).source_error);
+  assert.equal(graphCalls.length, 1, 'the other question to the same service waits too');
+  clock += 601_000;
+  await sights(AT);
+  assert.equal(graphCalls.length, 2);
+});
+
+test('the loader answers another question through its own servers and gate', async () => {
+  const urls = [];
+  const loader = createOpenDataLoader({ endpoints: ['https://one.example/', 'https://two.example/'], fetcher: async (url, { body }) => {
+    urls.push([url, decodeURIComponent(body)]);
+    return url.includes('one.') ? { ok: false, status: 429, headers: { get: () => '60' } } : { ok: true, json: async () => ({ elements: [] }) };
+  } });
+  assert.deepEqual(await loader.askMap('out;'), { elements: [] });
+  assert.deepEqual(await loader.askMap('out;'), { elements: [] });
+  assert.deepEqual(urls, [['https://one.example/', 'data=out;'], ['https://two.example/', 'data=out;'], ['https://two.example/', 'data=out;']]);
+});
+
+test('the map a day is made from goes first: the other question waits its turn and joins no long queue', async () => {
+  const order = [], open = [];
+  const loader = createOpenDataLoader({ endpoint: 'https://one.example/', timeoutMs: 500, fetcher: (_url, { body }) => new Promise(resolve => {
+    order.push(decodeURIComponent(body).includes('nwr["wikidata"') ? 'sights' : 'map');
+    open.push(() => resolve({ ok: true, json: async () => ({ elements: [] }) }));
+  }) });
+  const turn = () => new Promise(resolve => setTimeout(resolve, 75));
+  let ready = false;
+  const day = loader(AT).then(() => { ready = true; });
+  await turn();
+  const asks = Array.from({ length: 6 }, () => loader.askMap('nwr["wikidata"~"^(Q1)$"];'));
+  await turn();
+  assert.deepEqual(order, ['map']);
+  // An empty answer makes the day look further out at once, before anyone else.
+  while (!ready) { open.shift()?.(); await new Promise(resolve => setTimeout(resolve, 5)); }
+  await day;
+  assert.ok(order.length > 1 && order.every(kind => kind === 'map'), order.join());
+  const maps = order.length;
+  for (let i = 0; i < 4; i += 1) { await turn(); assert.equal(open.length, 1, 'one at a time'); open.shift()(); }
+  assert.deepEqual((await Promise.all(asks)).map(Boolean), [true, true, true, true, false, false]);
+  assert.deepEqual(order.slice(maps), ['sights', 'sights', 'sights', 'sights']);
+});
+
+test('a Thai, Lao or Khmer wat is a temple by its class alone', () => {
+  assert.equal(kindOf(['Q427287'], {}), 'temple');
 });
 
 test('the lookup waits in the same queue as every place search and honours its cooldown', async t => {
